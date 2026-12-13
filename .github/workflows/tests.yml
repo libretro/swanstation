@@ -38,10 +38,11 @@ jobs:
       - name: Save state fuzzer
         run: tests/run_tests.sh swanstation_libretro.so statefuzz 1 4 150
 
-      - name: MDEC and timing event save state checks
+      - name: MDEC, timing event and GPU save state checks
         run: |
           tests/run_tests.sh swanstation_libretro.so mdecstate
           tests/run_tests.sh swanstation_libretro.so eventstate
+          tests/run_tests.sh swanstation_libretro.so gpustate
 
   sanitizers:
     name: ASan and UBSan
@@ -76,10 +77,11 @@ jobs:
           FE_CPU=Recompiler tests/run_tests.sh swanstation_libretro.so statefuzz 1 4 150
           FE_CPU=Interpreter tests/run_tests.sh swanstation_libretro.so statefuzz 5 8 150
 
-      - name: MDEC and timing event save state checks
+      - name: MDEC, timing event and GPU save state checks
         run: |
           tests/run_tests.sh swanstation_libretro.so mdecstate
           tests/run_tests.sh swanstation_libretro.so eventstate
+          tests/run_tests.sh swanstation_libretro.so gpustate
 
   thread-sanitizer:
     name: TSan
@@ -103,3 +105,4 @@ jobs:
           tests/run_tests.sh swanstation_libretro.so statefuzz 1 2 100
           tests/run_tests.sh swanstation_libretro.so mdecstate
           tests/run_tests.sh swanstation_libretro.so eventstate
+          tests/run_tests.sh swanstation_libretro.so gpustate

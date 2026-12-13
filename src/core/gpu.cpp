@@ -237,10 +237,11 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
                  m_drawing_offset.y == TruncateGPUVertexPosition(m_drawing_offset.y) &&
                  m_blitter_state <= BlitterState::DrawingPolyLine;
 
-    /* Only a VRAM write or a poly-line in progress holds words in the blit buffer. */
+    /* Only a VRAM write or a poly-line in progress holds words in the blit buffer; a poly-line
+     * holds at least its first vertex, and its terminator dispatches the saved command. */
     if (m_blitter_state == BlitterState::DrawingPolyLine)
-      valid = valid && !m_blit_buffer.empty() &&
-              m_blit_buffer.size() <= (MAX_POLYLINE_VERTICES * 2u + MAX_FIFO_SIZE);
+      valid = valid && m_render_command.primitive == GPUPrimitive::Line && m_render_command.polyline &&
+              !m_blit_buffer.empty() && m_blit_buffer.size() <= (MAX_POLYLINE_VERTICES * 2u + MAX_FIFO_SIZE);
     else if (m_blitter_state != BlitterState::WritingVRAM)
       valid = valid && m_blit_buffer.empty();
 

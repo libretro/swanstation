@@ -13,6 +13,9 @@
 #                                     time, and a GPU CRTC event postponed past a CPU slice or with
 #                                     another period or interval, must be rejected; in-range ones and
 #                                     real states loaded at the lowest and highest clocks; all must save
+#   gpustate                          poly-lines in progress with no first vertex or whose saved command
+#                                     is not a poly-line must be rejected, real ones loaded and their
+#                                     terminator drawn; all must save
 #   rollback                          every byte of the CPU section head set to 0xFF in turn and
 #                                     loaded as a netplay rollback (no fallback copy); frames still run
 #                                     after each rejected load
@@ -229,6 +232,41 @@ case "$SUITE" in
       done
     done
     echo "eventstate: passed"
+    ;;
+
+  gpustate)
+    build_rom gpu_state
+    # GPU section with an empty FIFO: blitter state (1) at 135, blit buffer length at 164, render
+    # command after it (top byte at 175 when empty, 187 holding mode 1's three words). Bus+576 is
+    # RAM[0x200], which makes the ROM write a terminator. States: 0 Idle, 3 DrawingPolyLine.
+    go="Bus+576:1"
+    for c in \
+      "0 rejected GPU+135:3,GPU+175:48" \
+      "0 rejected GPU+135:3,GPU+175:58" \
+      "1 loaded -" \
+      "1 loaded GPU+187:58" \
+      "1 rejected GPU+135:0" \
+      "1 rejected GPU+187:40" \
+      "1 rejected GPU+187:50" \
+      "1 rejected GPU+187:3e" \
+      "1 rejected GPU+187:60" \
+      "1 rejected GPU+187:28"; do
+      mode=${c%% *}
+      rest=${c#* }
+      expect=${rest%% *}
+      patch=${rest#* }
+      [ "$patch" = "-" ] && patch=$go || patch="$patch,$go"
+      if ! STATEFUZZ=1 STATEFUZZ_PATCH="$patch" run_rom gpu_state 1 "$mode" 10; then
+        echo "gpustate: mode $mode, $patch failed"
+        exit 1
+      fi
+      if ! grep -q "patched state $expect" "$WORK/run.log" || ! grep -q "patched state saved" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "gpustate: mode $mode, $patch: expected $expect and saved"
+        exit 1
+      fi
+    done
+    echo "gpustate: passed"
     ;;
 
   rollback)
