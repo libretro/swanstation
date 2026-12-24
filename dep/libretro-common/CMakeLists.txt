@@ -6,6 +6,9 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path_io.c
 	${CMAKE_CURRENT_SOURCE_DIR}/file/retro_dirent.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_utf.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh3.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh64.c
+	${CMAKE_CURRENT_SOURCE_DIR}/features/features_cpu.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/data_transfer.c
 	${CMAKE_CURRENT_SOURCE_DIR}/memmap/memmap.c
 	${CMAKE_CURRENT_SOURCE_DIR}/queues/retro_spsc.c

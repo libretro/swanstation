@@ -7,10 +7,7 @@
 #include "core/host_interface.h"
 #include "host_interface.h"
 #include "settings.h"
-#include "xxhash.h"
-#if defined(CPU_X86) || defined(CPU_X64)
-#include "xxh_x86dispatch.h"
-#endif
+#include <encodings/xxh3.h>
 #include <cinttypes>
 #include <file/file_path.h>
 Log_SetChannel(TextureReplacements);
@@ -93,8 +90,9 @@ std::string TextureReplacements::GetSourceDirectory() const
 
 TextureReplacementHash TextureReplacements::GetVRAMWriteHash(uint32_t width, uint32_t height, const void* pixels) const
 {
-  XXH128_hash_t hash = XXH3_128bits(pixels, width * height * sizeof(uint16_t));
-  return {hash.low64, hash.high64};
+  TextureReplacementHash hash;
+  xxh3_128(pixels, width * height * sizeof(uint16_t), 0, &hash.low, &hash.high);
+  return hash;
 }
 
 void TextureReplacements::Reload()

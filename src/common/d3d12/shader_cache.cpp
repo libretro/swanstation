@@ -5,7 +5,7 @@
 
 #include <file/file_path.h>
 
-#include "xxhash.h"
+#include <encodings/xxh3.h>
 
 Log_SetChannel(D3D12::ShaderCache);
 
@@ -182,56 +182,56 @@ ShaderCache::CacheIndexKey ShaderCache::GetPipelineCacheKey(const D3D12_GRAPHICS
   // ID3D12PipelineLibrary entry name. XXH128_hash_t maps straight onto
   // the key's two uint64 fields. Far cheaper than a cryptographic digest
   // for a local cache key.
-  XXH3_state_t* state = XXH3_createState();
-  XXH3_128bits_reset(state);
+  xxh3_state_t state;
+  uint64_t hash_low, hash_high;
+  xxh3_reset(&state, 0);
   uint32_t length = sizeof(D3D12_GRAPHICS_PIPELINE_STATE_DESC);
 
   if (gpdesc.VS.BytecodeLength > 0)
   {
-    XXH3_128bits_update(state, gpdesc.VS.pShaderBytecode, static_cast<uint32_t>(gpdesc.VS.BytecodeLength));
+    xxh3_update(&state, gpdesc.VS.pShaderBytecode, static_cast<uint32_t>(gpdesc.VS.BytecodeLength));
     length += static_cast<uint32_t>(gpdesc.VS.BytecodeLength);
   }
   if (gpdesc.GS.BytecodeLength > 0)
   {
-    XXH3_128bits_update(state, gpdesc.GS.pShaderBytecode, static_cast<uint32_t>(gpdesc.GS.BytecodeLength));
+    xxh3_update(&state, gpdesc.GS.pShaderBytecode, static_cast<uint32_t>(gpdesc.GS.BytecodeLength));
     length += static_cast<uint32_t>(gpdesc.GS.BytecodeLength);
   }
   if (gpdesc.PS.BytecodeLength > 0)
   {
-    XXH3_128bits_update(state, gpdesc.PS.pShaderBytecode, static_cast<uint32_t>(gpdesc.PS.BytecodeLength));
+    xxh3_update(&state, gpdesc.PS.pShaderBytecode, static_cast<uint32_t>(gpdesc.PS.BytecodeLength));
     length += static_cast<uint32_t>(gpdesc.PS.BytecodeLength);
   }
 
-  XXH3_128bits_update(state, &gpdesc.BlendState, sizeof(gpdesc.BlendState));
-  XXH3_128bits_update(state, &gpdesc.SampleMask, sizeof(gpdesc.SampleMask));
-  XXH3_128bits_update(state, &gpdesc.RasterizerState, sizeof(gpdesc.RasterizerState));
-  XXH3_128bits_update(state, &gpdesc.DepthStencilState, sizeof(gpdesc.DepthStencilState));
+  xxh3_update(&state, &gpdesc.BlendState, sizeof(gpdesc.BlendState));
+  xxh3_update(&state, &gpdesc.SampleMask, sizeof(gpdesc.SampleMask));
+  xxh3_update(&state, &gpdesc.RasterizerState, sizeof(gpdesc.RasterizerState));
+  xxh3_update(&state, &gpdesc.DepthStencilState, sizeof(gpdesc.DepthStencilState));
 
   for (uint32_t i = 0; i < gpdesc.InputLayout.NumElements; i++)
   {
     const D3D12_INPUT_ELEMENT_DESC& ie = gpdesc.InputLayout.pInputElementDescs[i];
-    XXH3_128bits_update(state, ie.SemanticName, static_cast<uint32_t>(std::strlen(ie.SemanticName)));
-    XXH3_128bits_update(state, &ie.SemanticIndex, sizeof(ie.SemanticIndex));
-    XXH3_128bits_update(state, &ie.Format, sizeof(ie.Format));
-    XXH3_128bits_update(state, &ie.InputSlot, sizeof(ie.InputSlot));
-    XXH3_128bits_update(state, &ie.AlignedByteOffset, sizeof(ie.AlignedByteOffset));
-    XXH3_128bits_update(state, &ie.InputSlotClass, sizeof(ie.InputSlotClass));
-    XXH3_128bits_update(state, &ie.InstanceDataStepRate, sizeof(ie.InstanceDataStepRate));
+    xxh3_update(&state, ie.SemanticName, static_cast<uint32_t>(std::strlen(ie.SemanticName)));
+    xxh3_update(&state, &ie.SemanticIndex, sizeof(ie.SemanticIndex));
+    xxh3_update(&state, &ie.Format, sizeof(ie.Format));
+    xxh3_update(&state, &ie.InputSlot, sizeof(ie.InputSlot));
+    xxh3_update(&state, &ie.AlignedByteOffset, sizeof(ie.AlignedByteOffset));
+    xxh3_update(&state, &ie.InputSlotClass, sizeof(ie.InputSlotClass));
+    xxh3_update(&state, &ie.InstanceDataStepRate, sizeof(ie.InstanceDataStepRate));
     length += sizeof(D3D12_INPUT_ELEMENT_DESC);
   }
 
-  XXH3_128bits_update(state, &gpdesc.IBStripCutValue, sizeof(gpdesc.IBStripCutValue));
-  XXH3_128bits_update(state, &gpdesc.PrimitiveTopologyType, sizeof(gpdesc.PrimitiveTopologyType));
-  XXH3_128bits_update(state, &gpdesc.NumRenderTargets, sizeof(gpdesc.NumRenderTargets));
-  XXH3_128bits_update(state, gpdesc.RTVFormats, sizeof(gpdesc.RTVFormats));
-  XXH3_128bits_update(state, &gpdesc.DSVFormat, sizeof(gpdesc.DSVFormat));
-  XXH3_128bits_update(state, &gpdesc.SampleDesc, sizeof(gpdesc.SampleDesc));
-  XXH3_128bits_update(state, &gpdesc.Flags, sizeof(gpdesc.Flags));
+  xxh3_update(&state, &gpdesc.IBStripCutValue, sizeof(gpdesc.IBStripCutValue));
+  xxh3_update(&state, &gpdesc.PrimitiveTopologyType, sizeof(gpdesc.PrimitiveTopologyType));
+  xxh3_update(&state, &gpdesc.NumRenderTargets, sizeof(gpdesc.NumRenderTargets));
+  xxh3_update(&state, gpdesc.RTVFormats, sizeof(gpdesc.RTVFormats));
+  xxh3_update(&state, &gpdesc.DSVFormat, sizeof(gpdesc.DSVFormat));
+  xxh3_update(&state, &gpdesc.SampleDesc, sizeof(gpdesc.SampleDesc));
+  xxh3_update(&state, &gpdesc.Flags, sizeof(gpdesc.Flags));
 
-  const XXH128_hash_t h = XXH3_128bits_digest(state);
-  XXH3_freeState(state);
+  xxh3_digest128(&state, &hash_low, &hash_high);
 
-  return CacheIndexKey{h.low64, h.high64, length, EntryType::GraphicsPipeline};
+  return CacheIndexKey{hash_low, hash_high, length, EntryType::GraphicsPipeline};
 }
 
 ShaderCache::ComPtr<ID3D12PipelineState> ShaderCache::GetPipelineState(ID3D12Device* device,

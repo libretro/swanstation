@@ -5,7 +5,7 @@
 
 #include <file/file_path.h>
 
-#include "xxhash.h"
+#include <encodings/xxh3.h>
 
 Log_SetChannel(GL::ShaderCache);
 
@@ -214,25 +214,13 @@ ShaderCache::CacheIndexKey ShaderCache::GetCacheKey(const std::string_view& vert
   uint64_t fragment_low = 0, fragment_high = 0;
 
   if (!vertex_shader.empty())
-  {
-    const XXH128_hash_t h = XXH3_128bits(vertex_shader.data(), vertex_shader.length());
-    vertex_low = h.low64;
-    vertex_high = h.high64;
-  }
+    xxh3_128(vertex_shader.data(), vertex_shader.length(), 0, &vertex_low, &vertex_high);
 
   if (!geometry_shader.empty())
-  {
-    const XXH128_hash_t h = XXH3_128bits(geometry_shader.data(), geometry_shader.length());
-    geometry_low = h.low64;
-    geometry_high = h.high64;
-  }
+    xxh3_128(geometry_shader.data(), geometry_shader.length(), 0, &geometry_low, &geometry_high);
 
   if (!fragment_shader.empty())
-  {
-    const XXH128_hash_t h = XXH3_128bits(fragment_shader.data(), fragment_shader.length());
-    fragment_low = h.low64;
-    fragment_high = h.high64;
-  }
+    xxh3_128(fragment_shader.data(), fragment_shader.length(), 0, &fragment_low, &fragment_high);
 
   return CacheIndexKey{vertex_low,   vertex_high,   static_cast<uint32_t>(vertex_shader.length()),
                        geometry_low, geometry_high, static_cast<uint32_t>(geometry_shader.length()),

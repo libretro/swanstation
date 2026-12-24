@@ -214,7 +214,6 @@ LIBCHDR_DIR       := $(DEPS_DIR)/libchdr
 GLAD_DIR          := $(DEPS_DIR)/glad
 VULKAN_LOADER_DIR := $(DEPS_DIR)/vulkan-loader
 STB_DIR           := $(DEPS_DIR)/stb
-XXHASH_DIR        := $(DEPS_DIR)/xxhash
 OPENBIOS_DIR      := $(DEPS_DIR)/openbios
 XBYAK_DIR         := $(DEPS_DIR)/xbyak
 VIXL_DIR          := $(DEPS_DIR)/vixl
@@ -237,7 +236,6 @@ INCFLAGS := \
    -I$(GLAD_DIR)/include \
    -I$(VULKAN_LOADER_DIR)/include \
    -I$(STB_DIR)/include \
-   -I$(XXHASH_DIR)/include \
    -I$(OPENBIOS_DIR)
 
 ifeq ($(CPU_ARCH),x64)
@@ -436,6 +434,9 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/compat/compat_strl.c \
    $(LIBRETRO_COMM_DIR)/compat/fopen_utf8.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_utf.c \
+   $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh3.c \
+   $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh64.c \
+   $(LIBRETRO_COMM_DIR)/features/features_cpu.c \
    $(LIBRETRO_COMM_DIR)/file/file_path.c \
    $(LIBRETRO_COMM_DIR)/file/file_path_io.c \
    $(LIBRETRO_COMM_DIR)/file/retro_dirent.c \
@@ -465,15 +466,6 @@ endif
 SOURCES_C += \
    $(STB_DIR)/src/stb_image.c \
    $(STB_DIR)/src/stb_image_resize.c
-
-# ---------------------------------------------------------------------
-# dep/xxhash
-# ---------------------------------------------------------------------
-SOURCES_C += $(XXHASH_DIR)/src/xxhash.c
-ifneq (,$(filter $(CPU_ARCH),x86 x64))
-   SOURCES_C += $(XXHASH_DIR)/src/xxh_x86dispatch.c
-   FLAGS += -DXXH_X86DISPATCH_ALLOW_AVX
-endif
 
 # ---------------------------------------------------------------------
 # dep/libchdr (and bundled lzma / miniz / zstd)

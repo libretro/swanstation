@@ -29,6 +29,9 @@
 #                                     path/label queries with missing, empty and short buffers
 #   reload                            the core re-initialized under a new environment, with a
 #                                     second logger and then none; no call reaches a replaced logger
+#   hash                              XXH3's 128-bit hash and XXH64 against known answers, one-shot
+#                                     and streamed, with and without a seed; texture replacement
+#                                     names, cache keys and game codes are made of them
 #   vulkan                            the Vulkan renderer's device negotiated as RetroArch does (v2,
 #                                     made through the frontend's wrapper) and as a frontend without
 #                                     v2 does (v1), under the validation layer; needs a Vulkan
@@ -318,6 +321,19 @@ case "$SUITE" in
       exit 1
     fi
     grep "reload test:" "$WORK/run.log"
+    ;;
+
+  hash)
+    lrc="$TESTS/../dep/libretro-common"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$lrc/include" "$TESTS/harness/hash.c" "$lrc/encodings/encoding_xxh3.c" \
+      "$lrc/encodings/encoding_xxh64.c" "$lrc/features/features_cpu.c" "$lrc/time/rtime.c" -o "$WORK/hash"
+    if ! timeout "$TIMEOUT" "$WORK/hash" > "$WORK/run.log" 2>&1 ||
+      grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+      cat "$WORK/run.log"
+      echo "hash: failed"
+      exit 1
+    fi
+    cat "$WORK/run.log"
     ;;
 
   vulkan)

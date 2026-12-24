@@ -34,7 +34,7 @@
 #include "spu.h"
 #include "texture_replacements.h"
 #include "timers.h"
-#include "xxhash.h"
+#include <encodings/xxh64.h>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -252,14 +252,13 @@ static std::string GetGameHashCodeForImage(CDImage* cdi)
 
   const uint32_t track_1_length = cdi->GetTrackLength(1);
 
-  XXH64_state_t* state = XXH64_createState();
-  XXH64_reset(state, 0x4242D00C);
-  XXH64_update(state, exe_name.c_str(), exe_name.size());
-  XXH64_update(state, exe_buffer.data(), exe_buffer.size());
-  XXH64_update(state, &iso.GetPVD(), sizeof(ISOReader::ISOPrimaryVolumeDescriptor));
-  XXH64_update(state, &track_1_length, sizeof(track_1_length));
-  const uint64_t hash = XXH64_digest(state);
-  XXH64_freeState(state);
+  xxh64_state_t state;
+  xxh64_reset(&state, 0x4242D00C);
+  xxh64_update(&state, exe_name.c_str(), exe_name.size());
+  xxh64_update(&state, exe_buffer.data(), exe_buffer.size());
+  xxh64_update(&state, &iso.GetPVD(), sizeof(ISOReader::ISOPrimaryVolumeDescriptor));
+  xxh64_update(&state, &track_1_length, sizeof(track_1_length));
+  const uint64_t hash = xxh64_digest(&state);
   return StringUtil::StdStringFromFormat("HASH-%" PRIX64, hash);
 }
 
