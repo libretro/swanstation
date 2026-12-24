@@ -156,7 +156,7 @@ private:
   // rebuild path, and directly from UpdateSettings's
   // only_dim_changed branch to bypass the non-batch rebuild on
   // warm filter cycling.
-  bool PrecompileBatchPrograms(ShaderCompileProgressTracker& progress);
+  bool PrecompileBatchPrograms();
 
   // Lazy batch-program compile path. The libretro hardware-renderer
   // protocol gives us a single GL context bound to the runloop

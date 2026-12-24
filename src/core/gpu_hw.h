@@ -245,23 +245,6 @@ protected:
     uint32_t u_pad0;
   };
 
-  class ShaderCompileProgressTracker
-  {
-  public:
-    ShaderCompileProgressTracker(std::string title, uint32_t total);
-
-    void Increment();
-
-  private:
-    std::string m_title;
-    uint64_t m_min_time;
-    uint64_t m_update_interval;
-    uint64_t m_start_time;
-    uint64_t m_last_update_time;
-    uint32_t m_progress;
-    uint32_t m_total;
-  };
-
   static constexpr std::tuple<float, float, float, float> RGBA8ToFloat(uint32_t rgba)
   {
     return std::make_tuple(static_cast<float>(rgba & UINT32_C(0xFF)) * (1.0f / 255.0f),
@@ -418,29 +401,6 @@ protected:
     return true;
   }
 
-  /// Total reachable cell count in the batch shader matrix, for sizing the
-  /// progress tracker upfront in Enabled mode.
-  static uint32_t CountReachableBatchShaders(bool supports_dual_source_blend)
-  {
-    uint32_t count = 0;
-    for (uint8_t rm = 0; rm < 4; rm++)
-    {
-      for (uint8_t tm = 0; tm < 9; tm++)
-      {
-        for (uint8_t d = 0; d < 2; d++)
-        {
-          for (uint8_t i = 0; i < 2; i++)
-          {
-            (void)d;
-            (void)i;
-            if (IsBatchShaderReachable(static_cast<BatchRenderMode>(rm), tm, supports_dual_source_blend))
-              count++;
-          }
-        }
-      }
-    }
-    return count;
-  }
 
   /// Returns true if the specified VRAM fill is oversized.
   ALWAYS_INLINE static bool IsVRAMFillOversized(uint32_t x, uint32_t y, uint32_t width, uint32_t height)

@@ -1041,26 +1041,6 @@ bool GPU_HW_D3D12::CompilePipelines()
   // here.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
   const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
-  // Reachable cell counts for each matrix - see IsBatchShaderReachable
-  // in gpu_hw.h. The PSO matrix multiplies by 2 (depth_test) * 5
-  // (transparency_mode); these axes don't affect reachability, so the
-  // per-(render_mode, texture_mode) skip rule is independent of them.
-  const uint32_t reachable_batch_cells = CountReachableBatchShaders(m_supports_dual_source_blend);
-  const uint32_t batch_shader_progress_units = precompile_sync ? reachable_batch_cells : 0u;
-  const uint32_t batch_pipeline_progress_units =
-    precompile_sync ? reachable_batch_cells * 2u * 5u : 0u;
-  // Non-batch units only counted when we build them upfront. The
-  // VRAM fill (4), VRAM copy (2), VRAM write (2), VRAM update depth
-  // (1), VRAM readback (1), display (6) and copy/blit (1) sum to 17
-  // - one tick per pipeline so the progress bar tracks the actual
-  // work being done. (Down from 18 since the fullscreen-quad VS no
-  // longer compiles - statically linked from
-  // src/common/d3d12/embedded_dxbc/ via GetFullscreenQuadVertexShader.)
-  const uint32_t non_batch_progress_units = precompile_sync ? 17u : 0u;
-
-  ShaderCompileProgressTracker progress("Compiling Pipelines",
-                                        batch_shader_progress_units + batch_pipeline_progress_units +
-                                          non_batch_progress_units);
 
   // The batch vertex shaders are pre-baked too (consumed directly by
   // GetBatchPipeline via PickBatchVertexShader, the same way the
@@ -1103,35 +1083,6 @@ bool GPU_HW_D3D12::CompilePipelines()
     // user later flips the filter setting and UpdateSettings calls
     // CompilePipelines again).
     const GPUTextureFilter cur_filter = m_texture_filtering;
-    for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
-    {
-      for (uint8_t texture_mode = 0; texture_mode < 9; texture_mode++)
-      {
-        if (!IsBatchShaderReachable(static_cast<BatchRenderMode>(render_mode), texture_mode, dual_source))
-          continue;
-
-        // All batch FS variants are pre-baked as of the e07ce04 +
-        // <this-commit> arc completion. No shadergen + D3DCompile
-        // call needed during precompile_sync's warmup; the
-        // GetBatchPipeline path consumes pre-baked DXBC via
-        // D3DCommon::EmbeddedShaders pickers in all cases:
-        //   - Untextured (texture_mode == Disabled): commits
-        //     9e6f933 / b6d1903 / c01f8ae (re-bake).
-        //   - Textured + Nearest: commits 9e4c33d + a7f5717.
-        //   - Textured + Bilinear / BilinearBinAlpha: commits
-        //     269a2a0 + f2ae92a.
-        //   - Textured + JINC2 / JINC2BinAlpha: commits
-        //     17a0c66 + 6afe8c2.
-        //   - Textured + xBR / xBRBinAlpha: commits e07ce04 +
-        //     this one.
-        // progress.Increment ticks for each reachable cell so the
-        // user-facing progress bar reads the same count it did pre-
-        // pre-bake; the cells just complete quickly because no
-        // D3DCompile runs.
-        progress.Increment();
-      }
-    }
-
     for (uint8_t depth_test = 0; depth_test < 2; depth_test++)
     {
       for (uint8_t render_mode = 0; render_mode < 4; render_mode++)
@@ -1147,7 +1098,6 @@ bool GPU_HW_D3D12::CompilePipelines()
               GetBatchPipeline(cur_filter, depth_test, render_mode, texture_mode, transparency_mode);
             if (!pso)
               return false;
-            progress.Increment();
           }
         }
       }
@@ -1162,10 +1112,7 @@ bool GPU_HW_D3D12::CompilePipelines()
   // readback, display, copy/blit). On 'Enabled' build them all
   // upfront here through the lazy helpers so the helpers' GetXxx
   // slot-fill machinery is exercised the same way it would be at
-  // draw time. The progress bar ticks per pipeline so the user sees
-  // a "4 + 2 + 2 + 1 + 1 + 6 + 1 = 17 unit" count. (Was 18 before
-  // the fullscreen-quad VS moved to pre-baked DXBC, which has no
-  // compilation step to tick for.)
+  // draw time.
   //
   // On 'Lazy' the worker thread reaches these via the same helpers
   // before walking the batch matrix. On 'Disabled' nothing happens
@@ -1177,8 +1124,7 @@ bool GPU_HW_D3D12::CompilePipelines()
     // (No fullscreen-quad VS step here - it's pre-baked DXBC now,
     // statically linked from src/common/d3d12/embedded_dxbc/, so
     // there's nothing to compile or fault in. See
-    // GetFullscreenQuadVertexShader. Progress unit count below drops
-    // by 1 accordingly.)
+    // GetFullscreenQuadVertexShader.)
 
     for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
     {
@@ -1186,39 +1132,32 @@ bool GPU_HW_D3D12::CompilePipelines()
       {
         if (!GetVRAMFillPipeline(wrapped, interlaced))
           return false;
-        progress.Increment();
       }
     }
     for (uint8_t depth_test = 0; depth_test < 2; depth_test++)
     {
       if (!GetVRAMCopyPipeline(depth_test))
         return false;
-      progress.Increment();
     }
     for (uint8_t depth_test = 0; depth_test < 2; depth_test++)
     {
       if (!GetVRAMWritePipeline(depth_test))
         return false;
-      progress.Increment();
     }
     if (!GetVRAMUpdateDepthPipeline())
       return false;
-    progress.Increment();
     if (!GetVRAMReadbackPipeline())
       return false;
-    progress.Increment();
     for (uint8_t depth_24 = 0; depth_24 < 2; depth_24++)
     {
       for (uint8_t interlace_mode = 0; interlace_mode < 3; interlace_mode++)
       {
         if (!GetDisplayPipeline(depth_24, interlace_mode))
           return false;
-        progress.Increment();
       }
     }
     if (!GetCopyPipeline())
       return false;
-    progress.Increment();
   }
 
   if (precompile_mode == GPUShaderPrecompileMode::Lazy)

@@ -1658,27 +1658,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // still build everything upfront here.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
   const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
-  // Reachable cell counts for each matrix - see IsBatchShaderReachable
-  // in gpu_hw.h. The PSO matrix multiplies by 3 (depth_test) * 5
-  // (transparency_mode); these axes don't affect reachability, so the
-  // per-(render_mode, texture_mode) skip rule is independent of them.
-  const uint32_t reachable_batch_cells = CountReachableBatchShaders(m_supports_dual_source_blend);
-  const uint32_t batch_shader_progress_units = precompile_sync ? reachable_batch_cells : 0u;
-  const uint32_t batch_pipeline_progress_units =
-    precompile_sync ? reachable_batch_cells * 3u * 5u : 0u;
-  // Non-batch units only counted when we build them upfront. The
-  // fullscreen-quad VS (1), VRAM fill (4), VRAM copy (2), VRAM
-  // write (2), VRAM update depth (1), VRAM readback (1), display
-  // (6), and the optional downsample group sum to 17 base + at
-  // most 4 downsample = 21. One tick per pipeline so the progress
-  // bar tracks the actual work being done.
-  const uint32_t non_batch_progress_units = precompile_sync ?
-    (17u + (m_downsample_mode == GPUDownsampleMode::Adaptive ? 4u : (m_downsample_mode == GPUDownsampleMode::Box ? 1u : 0u))) :
-    0u;
-
-  ShaderCompileProgressTracker progress("Compiling Pipelines",
-                                        2 + batch_shader_progress_units + batch_pipeline_progress_units +
-                                          non_batch_progress_units);
 
   // Pre-baked batch VS: 18 blobs cover the structural axes (attribute
   // layout x interpolation x perspective). The per-session state
@@ -1699,10 +1678,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   for (uint8_t textured = 0; textured < 2; textured++)
   {
     if (m_batch_vertex_shaders[textured].Load() != VK_NULL_HANDLE)
-    {
-      progress.Increment();
       continue;
-    }
 
     const Vulkan::EmbeddedShaders::EmbeddedShaderBlob& blob =
       Vulkan::EmbeddedShaders::GetBatchVertexShaderBlob(textured != 0, msaa, per_sample_shading,
@@ -1717,7 +1693,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
     }
 
     m_batch_vertex_shaders[textured].Store(shader);
-    progress.Increment();
   }
 
   // Batch fragment shader matrix and PSO matrix. Behaviour depends
@@ -1760,7 +1735,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
                                      static_cast<bool>(dithering), static_cast<bool>(interlacing));
             if (shader == VK_NULL_HANDLE)
               return false;
-            progress.Increment();
           }
         }
       }
@@ -1787,7 +1761,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
                                    static_cast<bool>(dithering), static_cast<bool>(interlacing), false);
                 if (pipeline == VK_NULL_HANDLE)
                   return false;
-                progress.Increment();
               }
             }
           }
@@ -1804,8 +1777,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // readback, display, downsample, fullscreen-quad / UV-quad VS).
   // On 'Enabled' build them all upfront here through the lazy
   // helpers so the helpers' GetXxx slot-fill machinery is
-  // exercised the same way it would be at draw time. The progress
-  // bar continues to tick per pipeline.
+  // exercised the same way it would be at draw time.
   //
   // On 'Lazy' the main thread pre-fills them below (before
   // spawning the worker) - see the Lazy branch comment for why
@@ -1819,7 +1791,6 @@ bool GPU_HW_Vulkan::CompilePipelines()
   {
     if (GetFullscreenQuadVertexShader() == VK_NULL_HANDLE)
       return false;
-    progress.Increment();
 
     for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
     {
@@ -1827,34 +1798,28 @@ bool GPU_HW_Vulkan::CompilePipelines()
       {
         if (GetVRAMFillPipeline(wrapped, interlaced) == VK_NULL_HANDLE)
           return false;
-        progress.Increment();
       }
     }
     for (uint8_t depth_test = 0; depth_test < 2; depth_test++)
     {
       if (GetVRAMCopyPipeline(depth_test) == VK_NULL_HANDLE)
         return false;
-      progress.Increment();
     }
     for (uint8_t depth_test = 0; depth_test < 2; depth_test++)
     {
       if (GetVRAMWritePipeline(depth_test) == VK_NULL_HANDLE)
         return false;
-      progress.Increment();
     }
     if (GetVRAMUpdateDepthPipeline() == VK_NULL_HANDLE)
       return false;
-    progress.Increment();
     if (GetVRAMReadbackPipeline() == VK_NULL_HANDLE)
       return false;
-    progress.Increment();
     for (uint8_t depth_24 = 0; depth_24 < 2; depth_24++)
     {
       for (uint8_t interlace_mode = 0; interlace_mode < 3; interlace_mode++)
       {
         if (GetDisplayPipeline(depth_24, interlace_mode) == VK_NULL_HANDLE)
           return false;
-        progress.Increment();
       }
     }
 
@@ -1865,16 +1830,11 @@ bool GPU_HW_Vulkan::CompilePipelines()
           GetDownsampleBlurPassPipeline() == VK_NULL_HANDLE ||
           GetDownsampleCompositePassPipeline() == VK_NULL_HANDLE)
         return false;
-      progress.Increment();
-      progress.Increment();
-      progress.Increment();
-      progress.Increment();
     }
     else if (m_downsample_mode == GPUDownsampleMode::Box)
     {
       if (GetDownsampleFirstPassPipeline() == VK_NULL_HANDLE)
         return false;
-      progress.Increment();
     }
   }
 
@@ -2002,8 +1962,8 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // worker's first pass over it hits the lock-free fast-return on
   // every cell - effectively a free walk that confirms the cache
   // and then moves on. The real work is populating the OTHER six
-  // sub-cubes so any later filter swap is instant (no progress bar,
-  // no driver compile, no destroy / recreate).
+  // sub-cubes so any later filter swap is instant (no driver
+  // compile, no destroy / recreate).
   //
   // In Lazy mode the worker is also responsible for the current
   // filter's sub-cube; nothing has populated it yet. The main

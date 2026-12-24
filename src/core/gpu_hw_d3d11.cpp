@@ -686,20 +686,14 @@ void GPU_HW_D3D11::UpdateSettings()
       // batch FS only. They keep working with the handles they
       // already have, so a full CompileShaders pass here would just
       // re-wrap the same pre-baked DXBC blobs into identical ComPtrs
-      // for no functional benefit. Instead, build a progress tracker
-      // sized for the batch matrix only and call PrecompileBatchShaders
+      // for no functional benefit. Instead, call PrecompileBatchShaders
       // directly. PrecompileBatchShaders walks the new filter sub-
       // cube via GetBatchPixelShader (which is dim-cache aware -
       // already-populated cells from a previous visit short-circuit on
       // the lock-free atomic load, and unvisited cells wrap their
       // pre-baked DXBC via the EmbeddedShaders pickers) and relaunches
       // the Lazy worker for the new filter.
-      const uint32_t batch_progress_units =
-        (g_settings.gpu_shader_precompile_mode == GPUShaderPrecompileMode::Enabled)
-          ? CountReachableBatchShaders(m_supports_dual_source_blend)
-          : 0u;
-      ShaderCompileProgressTracker progress("Compiling Shaders", batch_progress_units);
-      (void)PrecompileBatchShaders(progress);
+      (void)PrecompileBatchShaders();
     }
     else
     {
@@ -1066,21 +1060,6 @@ bool GPU_HW_D3D11::CompileShaders()
   // to fill in).
   StopShaderCompileThread();
 
-  // Whether to walk the full batch-fragment-shader matrix
-  // synchronously from this thread, hand it to a background thread,
-  // or skip it entirely. See the comment on GPUShaderPrecompileMode
-  // in core/types.h.
-  const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-  const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
-  // batch_progress_units counts only reachable cells in the (render,
-  // texture, dither, interlace) matrix - see IsBatchShaderReachable in
-  // gpu_hw.h. This lets the progress bar end at exactly the number of
-  // compiles the precompile loop will perform.
-  const uint32_t batch_progress_units =
-    precompile_sync ? CountReachableBatchShaders(m_supports_dual_source_blend) : 0u;
-
-  ShaderCompileProgressTracker progress("Compiling Shaders",
-                                        1 + 1 + 2 + batch_progress_units + 1 + (2 * 2) + 4 + (2 * 3) + 1);
 
   // input layout
   {
@@ -1117,7 +1096,6 @@ bool GPU_HW_D3D11::CompileShaders()
     }
   }
 
-  progress.Increment();
 
   {
     // screen-quad VS: byte-equivalent to the fullscreen-quad VS on D3D
@@ -1134,7 +1112,6 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_screen_quad_vertex_shader || !m_uv_quad_vertex_shader)
     return false;
 
-  progress.Increment();
 
   for (uint8_t textured = 0; textured < 2; textured++)
   {
@@ -1147,16 +1124,14 @@ bool GPU_HW_D3D11::CompileShaders()
     if (!m_batch_vertex_shaders[textured])
       return false;
 
-    progress.Increment();
   }
 
   // Batch fragment shader matrix - see PrecompileBatchShaders for
   // the Enabled / Lazy / Disabled behaviour, the
   // Reserved_*Direct16Bit dedup, the IsBatchShaderReachable filter,
   // and the dim cache's "walk current m_texture_filtering sub-cube
-  // only" rule. progress is sized so the bar lands at 100% across
-  // the reachable cell count (CountReachableBatchShaders).
-  if (!PrecompileBatchShaders(progress))
+  // only" rule.
+  if (!PrecompileBatchShaders())
     return false;
   // Lazy worker launch lives inside PrecompileBatchShaders now -
   // safe to start before the non-batch builds below because the
@@ -1169,7 +1144,6 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_copy_pixel_shader)
     return false;
 
-  progress.Increment();
 
   for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
   {
@@ -1182,7 +1156,6 @@ bool GPU_HW_D3D11::CompileShaders()
       if (!m_vram_fill_pixel_shaders[wrapped][interlaced])
         return false;
 
-      progress.Increment();
     }
   }
 
@@ -1194,7 +1167,6 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_vram_read_pixel_shader)
     return false;
 
-  progress.Increment();
 
   {
     const auto bc = D3DCommon::EmbeddedShaders::PickVRAMWriteFS(m_pgxp_depth_buffer);
@@ -1204,7 +1176,6 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_vram_write_pixel_shader)
     return false;
 
-  progress.Increment();
 
   {
     const auto bc = D3DCommon::EmbeddedShaders::PickVRAMCopyFS(m_pgxp_depth_buffer);
@@ -1214,7 +1185,6 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_vram_copy_pixel_shader)
     return false;
 
-  progress.Increment();
 
   {
     const auto bc = D3DCommon::EmbeddedShaders::PickVRAMUpdateDepthFS(m_multisamples > 1);
@@ -1224,17 +1194,14 @@ bool GPU_HW_D3D11::CompileShaders()
   if (!m_vram_update_depth_pixel_shader)
     return false;
 
-  progress.Increment();
 
   if (!RebuildDisplayPixelShaders())
     return false;
   for (uint8_t i = 0; i < 6; i++)
-    progress.Increment();
 
   if (!CompileDownsampleShaders())
     return false;
 
-  progress.Increment();
 
 #undef UPDATE_PROGRESS
 
@@ -1609,7 +1576,7 @@ bool GPU_HW_D3D11::RebuildDisplayPixelShaders()
   return true;
 }
 
-bool GPU_HW_D3D11::PrecompileBatchShaders(ShaderCompileProgressTracker& progress)
+bool GPU_HW_D3D11::PrecompileBatchShaders()
 {
   // Walk the current m_texture_filtering sub-cube of
   // m_batch_pixel_shader_fastpath synchronously in Enabled mode; launch the
@@ -1636,8 +1603,6 @@ bool GPU_HW_D3D11::PrecompileBatchShaders(ShaderCompileProgressTracker& progress
   // Structurally unreachable cells (reserved texture modes, two-pass
   // fallback modes for untextured polys, single-pass dual-source
   // on hardware that lacks it) are skipped via IsBatchShaderReachable.
-  // Progress is ticked once per reachable cell so the bar lands at
-  // batch_progress_units = CountReachableBatchShaders(dual_source).
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
   const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
 
@@ -1669,8 +1634,6 @@ bool GPU_HW_D3D11::PrecompileBatchShaders(ShaderCompileProgressTracker& progress
                                                             static_cast<bool>(interlacing));
             if (!shader)
               return false;
-
-            progress.Increment();
           }
         }
       }

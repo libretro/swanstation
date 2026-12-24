@@ -546,7 +546,7 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
 		                                 int progress_max /*= -1*/, int progress_value /*= -1*/)
 {
   // Render progress feedback through the libretro frontend so that
-  // long-running setup steps (shader precompilation, texture preload)
+  // long-running setup steps (texture preload)
   // don't look like the core has hung.
   //
   // The DuckStation HostInterface contract is documented at the
@@ -555,8 +555,6 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
   // and is throttled by the caller to ~10 Hz. Callers in
   // swanstation are:
   //
-  //   - GPU_HW::ShaderCompileProgressTracker::Increment (every
-  //     compiled shader, throttled to >=100ms)
   //   - texture_replacements.cpp preload loop (every replacement
   //     texture)
   //   - HostInterfaceProgressCallback (legacy generic progress)
@@ -570,7 +568,7 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
   // == 0, i.e. cores running on RA builds pre-2020 or other
   // frontends that haven't adopted v1), fall back to plain
   // SET_MESSAGE with the formatted progress text in the message
-  // body, so the user still sees "Compiling Shaders 47/112"
+  // body, so the user still sees "Preloading replacement textures... 47/112"
   // instead of a frozen window.
   if (!message || !*message)
     return;

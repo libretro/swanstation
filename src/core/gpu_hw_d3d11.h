@@ -150,7 +150,7 @@ private:
   // CompileShaders itself for the initial / full-rebuild path, and
   // directly from UpdateSettings's only_dim_changed branch to
   // bypass the non-batch rebuild on warm filter cycling.
-  bool PrecompileBatchShaders(ShaderCompileProgressTracker& progress);
+  bool PrecompileBatchShaders();
 
   // Lazy batch-fragment-shader compile path. The shader matrix
   // starts all-null; GetBatchPixelShader fills a slot on demand

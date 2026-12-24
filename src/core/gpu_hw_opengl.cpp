@@ -879,8 +879,7 @@ void GPU_HW_OpenGL::UpdateSettings()
       // no functional benefit.
       //
       // Instead, reconstruct m_shadergen so future calls into it
-      // see current settings, build a progress tracker sized for
-      // the batch matrix only, and call PrecompileBatchPrograms
+      // see current settings and call PrecompileBatchPrograms
       // directly. PrecompileBatchPrograms walks the new filter sub-
       // cube via GetBatchProgram (which is dim-cache aware -
       // already-populated cells from a previous visit short-circuit
@@ -890,12 +889,7 @@ void GPU_HW_OpenGL::UpdateSettings()
         m_scaled_dithering, m_texture_filtering, m_using_uv_limits, m_pgxp_depth_buffer, m_disable_color_perspective,
         m_supports_dual_source_blend);
 
-      const uint32_t batch_progress_units =
-        (g_settings.gpu_shader_precompile_mode == GPUShaderPrecompileMode::Enabled)
-          ? CountReachableBatchShaders(m_supports_dual_source_blend)
-          : 0u;
-      ShaderCompileProgressTracker progress("Compiling Programs", batch_progress_units);
-      (void)PrecompileBatchPrograms(progress);
+      (void)PrecompileBatchPrograms();
     }
     else
     {
@@ -1237,17 +1231,7 @@ bool GPU_HW_OpenGL::CompilePrograms()
   // Structurally unreachable cells (reserved texture modes, two-pass
   // fallback modes for untextured polys, single-pass dual-source on
   // hardware that lacks it) are skipped via IsBatchShaderReachable.
-  // batch_progress_units is sized to the same reachable count so the
-  // progress bar lands at 100%.
-  const uint32_t batch_progress_units =
-    (g_settings.gpu_shader_precompile_mode == GPUShaderPrecompileMode::Enabled)
-      ? CountReachableBatchShaders(m_supports_dual_source_blend)
-      : 0u;
-
-  ShaderCompileProgressTracker progress("Compiling Programs",
-                                        batch_progress_units + (2 * 3) + (2 * 2) + 1 + 1 + 1 + 1 + 1);
-
-  if (!PrecompileBatchPrograms(progress))
+  if (!PrecompileBatchPrograms())
     return false;
   // For Lazy and Disabled: m_render_programs stays default-
   // constructed (program id 0); each cell is filled on first draw
@@ -1255,9 +1239,6 @@ bool GPU_HW_OpenGL::CompilePrograms()
 
   if (!RebuildDisplayPrograms())
     return false;
-  for (uint8_t i = 0; i < 6; i++)
-    progress.Increment();
-
   for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
   {
     for (uint8_t interlaced = 0; interlaced < 2; interlaced++)
@@ -1276,7 +1257,6 @@ bool GPU_HW_OpenGL::CompilePrograms()
         prog->BindUniformBlock("UBOBlock", 1);
 
       m_vram_fill_programs[wrapped][interlaced] = std::move(*prog);
-      progress.Increment();
     }
   }
 
@@ -1296,7 +1276,6 @@ bool GPU_HW_OpenGL::CompilePrograms()
     prog->Uniform1i("samp0", 0);
   }
   m_vram_read_program = std::move(*prog);
-  progress.Increment();
 
   prog =
     shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {}, shadergen.GenerateVRAMCopyFragmentShader(),
@@ -1314,7 +1293,6 @@ bool GPU_HW_OpenGL::CompilePrograms()
     prog->Uniform1i("samp0", 0);
   }
   m_vram_copy_program = std::move(*prog);
-  progress.Increment();
 
   prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {},
                                  shadergen.GenerateVRAMUpdateDepthFragmentShader());
@@ -1324,7 +1302,6 @@ bool GPU_HW_OpenGL::CompilePrograms()
   prog->Bind();
   prog->Uniform1i("samp0", 0);
   m_vram_update_depth_program = std::move(*prog);
-  progress.Increment();
 
   if (m_use_texture_buffer_for_vram_writes || m_use_ssbo_for_vram_writes)
   {
@@ -1346,12 +1323,10 @@ bool GPU_HW_OpenGL::CompilePrograms()
     m_vram_write_program = std::move(*prog);
   }
 
-  progress.Increment();
 
   if (!CompileDownsampleProgram())
     return false;
 
-  progress.Increment();
 #undef UPDATE_PROGRESS
 
   return true;
@@ -1450,7 +1425,7 @@ bool GPU_HW_OpenGL::RebuildDisplayPrograms()
   return true;
 }
 
-bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progress)
+bool GPU_HW_OpenGL::PrecompileBatchPrograms()
 {
   // Walk the current m_texture_filtering sub-cube of m_render_programs
   // synchronously in Enabled mode; do nothing in Lazy / Disabled
@@ -1478,9 +1453,7 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
   // Structurally unreachable cells (reserved texture modes, two-
   // pass fallback modes for untextured polys, single-pass dual-
   // source on hardware that lacks it) are skipped via
-  // IsBatchShaderReachable. Progress is ticked once per reachable
-  // cell so the bar lands at batch_progress_units =
-  // CountReachableBatchShaders(dual_source).
+  // IsBatchShaderReachable.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
   if (precompile_mode != GPUShaderPrecompileMode::Enabled)
     return true;
@@ -1502,7 +1475,6 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms(ShaderCompileProgressTracker& progre
                                                     static_cast<bool>(interlacing));
           if (!prog)
             return false;
-          progress.Increment();
         }
       }
     }
