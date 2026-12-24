@@ -12,6 +12,7 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/rthreads/retro_eventcount.c
 	${CMAKE_CURRENT_SOURCE_DIR}/rthreads/rthreads.c
 	${CMAKE_CURRENT_SOURCE_DIR}/streams/file_stream.c
+	${CMAKE_CURRENT_SOURCE_DIR}/string/rstrtod.c
 	${CMAKE_CURRENT_SOURCE_DIR}/string/stdstring.c
 	${CMAKE_CURRENT_SOURCE_DIR}/time/rtime.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_implementation.c

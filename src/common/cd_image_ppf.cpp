@@ -2,9 +2,10 @@
 #include "cd_subchannel_replacement.h"
 #include "file_system.h"
 #include "log.h"
-#include <formats/data_transfer.h>
+#include <streams/file_stream.h>
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <unordered_map>
@@ -50,39 +51,32 @@ CDImagePPF::~CDImagePPF() = default;
 bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_image)
 {
   // A PPF is thousands of 5-9 byte entry headers followed by short
-  // payloads; parsed through the stream API that was three unbuffered
-  // VFS reads per entry.  Pull the whole patch through a
-  // data_transfer prefix instead - one open, a few large reads - and
-  // parse from the base pointer with explicit bounds.  The transfer
-  // reports a short file as failure with an honest byte count rather
-  // than as completion, and on reserve-capable platforms the
-  // uncommitted tail past avail() is hardware-protected, so a parser
-  // overrun faults instead of consuming garbage.
-  data_transfer_t* dt = data_transfer_open_prefix(filename, 0);
-  if (!dt)
-  {
-    Log_ErrorPrintf("Failed to open '%s'", filename);
-    return false;
-  }
-
-  data_transfer_iterate(dt, 0);
-  if (!data_transfer_complete(dt))
+  // payloads, parsed from the base pointer with explicit bounds. The
+  // patch is borrowed from the file's mapping where the VFS has one,
+  // so nothing is read or copied ahead of the parse; otherwise it is
+  // read whole into a buffer owned here.
+  void* file_data = nullptr;
+  int64_t file_len = 0;
+  RFILE* mapped = nullptr;
+  if (!filestream_read_file_or_map(filename, &file_data, &file_len, RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS,
+                                   &mapped))
   {
     Log_ErrorPrintf("Failed to read '%s'", filename);
-    data_transfer_free(dt);
     return false;
   }
 
-  size_t data_len_sz = 0;
-  const uint8_t* data = data_transfer_ptr(dt, &data_len_sz);
-  if (!data || data_len_sz < sizeof(uint32_t) || data_len_sz > UINT32_MAX)
+  const uint8_t* data = static_cast<const uint8_t*>(file_data);
+  if (!data || file_len < static_cast<int64_t>(sizeof(uint32_t)) || file_len > static_cast<int64_t>(UINT32_MAX))
   {
     Log_ErrorPrintf("Invalid ppf file '%s'", filename);
-    data_transfer_free(dt);
+    if (mapped)
+      filestream_close(mapped);
+    else
+      std::free(file_data);
     return false;
   }
 
-  const uint32_t data_len = static_cast<uint32_t>(data_len_sz);
+  const uint32_t data_len = static_cast<uint32_t>(file_len);
 
   uint32_t magic;
   std::memcpy(&magic, data, sizeof(magic));
@@ -108,7 +102,10 @@ bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_imag
   else
     Log_ErrorPrintf("Unknown PPF magic %08X", magic);
 
-  data_transfer_free(dt);
+  if (mapped)
+    filestream_close(mapped);
+  else
+    std::free(file_data);
   return result;
 }
 

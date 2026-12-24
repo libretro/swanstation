@@ -30,6 +30,13 @@
 #include <stdint.h>
 #include <retro_inline.h>
 #include <retro_miscellaneous.h>
+#ifdef HAVE_THREAD_STORAGE
+#include <retro_atomic.h>
+#elif defined(_MSC_VER)
+#define RTHREADS_COMPILER_TLS __declspec(thread)
+#elif defined(__GNUC__) && !defined(__APPLE__) && (defined(_WIN32) || defined(__unix__) || defined(__ANDROID__))
+#define RTHREADS_COMPILER_TLS __thread
+#endif
 
 RETRO_BEGIN_DECLS
 
@@ -45,6 +52,17 @@ typedef struct scond scond_t;
 #ifdef HAVE_THREAD_STORAGE
 /** Platform-agnostic handle to thread-local storage. */
 typedef unsigned sthread_tls_t;
+
+/* A zero-initialized, process-lifetime key. Concurrent first users
+ * share one key. Never delete the returned handle individually.
+ * Returns NULL on creation failure; a later call may retry. */
+typedef struct sthread_tls_once
+{
+   retro_atomic_int_t state;
+   sthread_tls_t key;
+} sthread_tls_once_t;
+
+sthread_tls_t *sthread_tls_get_key(sthread_tls_once_t *slot);
 #endif
 
 /**
@@ -325,7 +343,9 @@ void scond_wait(scond_t *cond, slock_t *lock);
  * @return \c false if \c timeout_us elapses
  * before \c cond is signaled or broadcast, otherwise \c true.
  */
+#ifndef RETRO_DISABLE_HOST_CLOCK
 bool scond_wait_timeout(scond_t *cond, slock_t *lock, int64_t timeout_us);
+#endif
 
 /**
  * Unblocks all threads waiting on the specified condition variable.

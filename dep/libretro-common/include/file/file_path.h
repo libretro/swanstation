@@ -37,6 +37,7 @@ RETRO_BEGIN_DECLS
 
 #define PATH_REQUIRED_VFS_VERSION 3
 #define STAT64_REQUIRED_VFS_VERSION 4
+#define METADATA_REQUIRED_VFS_VERSION 5
 
 void path_vfs_init(const struct retro_vfs_interface_info* vfs_info);
 
@@ -83,6 +84,10 @@ void path_linked_list_add_path(struct path_linked_list *in_path_linked_list, cha
  * Returns: true (1) if path is a compressed file, otherwise false (0).
  **/
 bool path_is_compressed_file(const char *path);
+
+/* path_is_compressed_file() for an extension already found with
+ * path_get_extension() */
+bool path_extension_is_compressed(const char *ext);
 
 /**
  * path_contains_compressed_file:
@@ -223,6 +228,41 @@ size_t path_parent_dir(char *s, size_t len);
 char *path_resolve_realpath(char *s, size_t len, bool resolve_symlinks);
 
 /**
+ * path_resolve_realpath_weak:
+ * @s                  : input and output buffer for path
+ * @len                : size of buffer
+ *
+ * Resolves @s as std::filesystem::weakly_canonical does: the longest
+ * leading part that exists with its symlinks resolved, the rest (which
+ * need not exist) appended and ".", ".." and repeated separators
+ * resolved by their text.  A relative path is rebased on the current
+ * working dir.  Built in cores as well as RetroArch; it is in
+ * file_path_io.c, on retro_vfs_resolve_path_impl().
+ *
+ * @return @s if successful, NULL otherwise (and on consoles, UWP and Xbox).
+ **/
+char *path_resolve_realpath_weak(char *s, size_t len);
+
+#if !defined(RARCH_CONSOLE) && !defined(_WIN32)
+/**
+ * path_resolve_lexical:
+ * @s                  : input and output buffer for path
+ * @len                : size of buffer
+ *
+ * Resolves ".", ".." and repeated slashes in @s by its text alone,
+ * rebasing a relative path on the current working directory; no
+ * component needs to exist.
+ *
+ * @return @s, or NULL when the result would not fit or a ".." would
+ * climb above the root.
+ **/
+char *path_resolve_lexical(char *s, size_t len);
+
+/* Output must be a separate PATH_MAX_LENGTH buffer, valid on success. */
+bool path_resolve_lexical_into(const char *s, char *out);
+#endif
+
+/**
  * path_relative_to:
  * @s                  : buffer to write the relative path to
  * @path               : path to be expressed relatively
@@ -272,12 +312,9 @@ bool path_is_absolute(const char *path);
  * E.g.: in_path = "/foo/bar/baz/boo.c", replace = ""     =>
  * s = "/foo/bar/baz/boo"
  *
- * Hidden non-leaf function cost:
- * - calls strlcpy 2x
- * - calls strrchr
- * - calls strlcat
+ * An empty replacement removes the extension without a second copy.
  *
- * @return Length of the string copied into @s
+ * @return Length of the stored stem plus the full replacement length.
  */
 size_t fill_pathname(char *s, const char *in_path,
       const char *replace, size_t len);
@@ -300,7 +337,9 @@ size_t fill_pathname(char *s, const char *in_path,
  * - Calls strlcpy
  *
  **/
+#ifndef RETRO_DISABLE_HOST_CLOCK
 size_t fill_dated_filename(char *s, const char *ext, size_t len);
+#endif
 
 /**
  * fill_str_dated_filename:
@@ -323,7 +362,9 @@ size_t fill_dated_filename(char *s, const char *ext, size_t len);
  *
  * @return Length of the string copied into @s
  **/
+#ifndef RETRO_DISABLE_HOST_CLOCK
 size_t fill_str_dated_filename(char *s, const char *in_str, const char *ext, size_t len);
+#endif
 
 /**
  * find_last_slash:
@@ -527,6 +568,8 @@ size_t fill_pathname_join_delim(char *s, const char *dir,
 size_t fill_pathname_expand_special(char *s,
       const char *in_path, size_t len);
 
+/* Includes the abbreviation prefix in the returned length.
+ * A result >= len indicates truncation. */
 size_t fill_pathname_abbreviate_special(char *s,
       const char *in_path, size_t len);
 
@@ -545,20 +588,10 @@ size_t fill_pathname_abbreviate_special(char *s,
 size_t fill_pathname_abbreviated_or_relative(char *s,
 		const char *in_refpath, const char *in_path, size_t len);
 
-/**
- * sanitize_path_part:
- *
- * @path_part          : directory or filename
- * @len                : length of path_part
- *
- * Takes single part of a path eg. single filename
- * or directory, and removes any special chars that are
- * unavailable.
- *
- * @returns newly allocated string that has been sanitized.
- * Caller is responsible for freeing the returned string.
- **/
-char *sanitize_path_part(const char *path_part, size_t len);
+/* Copy dir and append a sanitized filename when part is nonempty.
+ * The output buffer must not overlap either input. */
+void fill_pathname_join_sanitized(char *s, const char *dir,
+      const char *part, size_t len);
 
 /**
  * pathname_conform_slashes_to_os:
@@ -661,6 +694,47 @@ size_t fill_pathname_home_dir(char *s, size_t len);
 bool path_mkdir(const char *dir);
 
 /**
+ * path_rmdir:
+ * @dir                : directory path.
+ *
+ * Removes the empty directory @dir.
+ *
+ * @return true if the directory was removed, otherwise false -
+ * including a directory that is not empty, and platforms with no
+ * directory removal, where an empty directory is simply left.
+ **/
+bool path_rmdir(const char *dir);
+
+/**
+ * path_remove_tree:
+ * @path               : file or directory path.
+ *
+ * Removes @path: a file, or a directory with everything in it,
+ * hidden entries included.  A link is removed, not followed, where
+ * the platform tells a link from what it points to.
+ *
+ * @return true if nothing is left at @path, including when there
+ * was nothing there to begin with.
+ **/
+bool path_remove_tree(const char *path);
+
+/**
+ * path_copy_tree:
+ * @src                : file or directory to copy.
+ * @dst                : path of the copy.
+ *
+ * Copies the file @src to @dst, or the directory @src with
+ * everything in it into the directory @dst, which is made as needed.
+ * Files already at the destination are replaced; anything else
+ * there is left.  Each file is copied with the platform's own copy
+ * (a clone where the file system can make one).  @dst must not lie
+ * inside @src.
+ *
+ * @return true if everything was copied.
+ **/
+bool path_copy_tree(const char *src, const char *dst);
+
+/**
  * path_is_directory:
  * @path               : path
  *
@@ -670,9 +744,30 @@ bool path_mkdir(const char *dir);
  */
 bool path_is_directory(const char *path);
 
-/* Time format strings with AM-PM designation require special
- * handling due to platform dependence
- * @return Length of the string written to @s
+/**
+ * path_is_empty_directory:
+ * @dir                : path
+ *
+ * @return true if @dir is a directory holding nothing but "." and "..",
+ * false if it holds anything else or cannot be opened.
+ */
+bool path_is_empty_directory(const char *dir);
+
+/**
+ * path_get_free_space:
+ * @path               : an existing file or directory
+ *
+ * @return bytes available to the caller on the volume holding @path,
+ * or -1 when that cannot be determined (no such path, or a platform
+ * without a free-space query).
+ */
+int64_t path_get_free_space(const char *path);
+
+/* strftime() under the host's LC_TIME, which the first call sets, so
+ * %p and the names come out localized; the result is UTF-8. Allocates
+ * nothing; any thread.
+ * @return Length of the string written to @s, or 0 with @s empty when
+ * it does not fit
  */
 size_t strftime_am_pm(char *s, size_t len, const char* format,
       const void* timeptr);
@@ -682,6 +777,61 @@ bool path_is_character_special(const char *path);
 int path_stat(const char *path);
 
 bool path_is_valid(const char *path);
+
+/**
+ * path_set_private:
+ * @path               : file
+ *
+ * Restricts @path to the owning user (0600 on POSIX). Use for files
+ * that hold secrets. A no-op that returns true on platforms where
+ * the location is already private or has no permission model.
+ *
+ * @return true if the permissions are restricted (or nothing needed
+ * doing), false if the platform supports it and it failed.
+ **/
+bool path_set_private(const char *path);
+
+/**
+ * path_is_readonly:
+ * @path               : path
+ *
+ * Whether the current user cannot write to @path. Reads the
+ * RETRO_VFS_STAT_IS_READONLY flag, which frontends older than
+ * VFS API v5 never set, so the answer there is always false.
+ *
+ * @return true if @path exists and is read-only.
+ **/
+bool path_is_readonly(const char *path);
+
+/**
+ * path_set_readonly:
+ * @path               : path
+ * @readonly           : true to make read-only, false to make writable
+ *
+ * POSIX: toggles the write bits. Windows: FILE_ATTRIBUTE_READONLY.
+ *
+ * @return true on success, false if unsupported on this platform,
+ * the file system, or the negotiated VFS version (< 5).
+ **/
+bool path_set_readonly(const char *path, bool readonly);
+
+/**
+ * path_get_mtime:
+ * @path               : path
+ * @mtime              : receives seconds since 1970-01-01T00:00:00Z
+ *
+ * @return true on success, false if unavailable.
+ **/
+bool path_get_mtime(const char *path, int64_t *mtime);
+
+/**
+ * path_set_mtime:
+ * @path               : path
+ * @mtime              : seconds since 1970-01-01T00:00:00Z
+ *
+ * @return true on success, false if unsupported or it failed.
+ **/
+bool path_set_mtime(const char *path, int64_t mtime);
 
 int64_t path_get_size(const char *path);
 
