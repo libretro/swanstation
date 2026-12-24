@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../types.h"
-#include "vulkan_loader.h"
+#include <vulkan/vulkan_symbol_wrapper.h>
 #include <deque>
 #include <memory>
 

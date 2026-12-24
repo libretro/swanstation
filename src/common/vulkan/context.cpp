@@ -51,10 +51,7 @@ Context::~Context()
     DisableDebugUtils();
 
   if (m_owns_device)
-  {
     vkDestroyInstance(m_instance, nullptr);
-    Vulkan::UnloadVulkanLibrary();
-  }
 }
 
 Context::GPUList Context::EnumerateGPUs(VkInstance instance)
@@ -328,7 +325,7 @@ bool Context::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer, c
   }
 
   // With the device created, we can fill the remaining entry points.
-  if (!LoadVulkanDeviceFunctions(m_device))
+  if (!vulkan_symbol_wrapper_load_core_device_symbols(m_device))
     return false;
 
   // Grab the graphics and present queues.

@@ -10,7 +10,7 @@ add_library(swanstation_libretro SHARED
   libretro_settings_interface.h
 )
 
-target_link_libraries(swanstation_libretro PRIVATE core common glad vulkan-loader libretro-common)
+target_link_libraries(swanstation_libretro PRIVATE core common glad libretro-common)
 
 # no lib prefix
 set_target_properties(swanstation_libretro PROPERTIES PREFIX "")

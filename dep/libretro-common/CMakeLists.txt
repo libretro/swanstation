@@ -20,6 +20,7 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/time/rtime.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_implementation.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_hybrid.c
+	${CMAKE_CURRENT_SOURCE_DIR}/vulkan/vulkan_symbol_wrapper.c
 )
 
 add_library(libretro-common ${SRCS})
@@ -38,3 +39,6 @@ target_link_libraries(libretro-common PUBLIC Threads::Threads)
 
 target_include_directories(libretro-common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/")
 target_include_directories(libretro-common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include/")
+
+# The Vulkan headers vulkan_symbol_wrapper is declared against.
+target_include_directories(libretro-common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../vulkan-headers/include")

@@ -1,5 +1,5 @@
 #pragma once
-#include "vulkan_loader.h"
+#include <vulkan/vulkan_symbol_wrapper.h>
 #include <memory>
 #include <string>
 #include <string_view>

@@ -339,7 +339,7 @@ case "$SUITE" in
   vulkan)
     build_rom gpu_polyline
     python3 "$TESTS/make_disc.py" "$WORK"
-    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" -I"$TESTS/../dep/vulkan-loader/include" \
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" -I"$TESTS/../dep/vulkan-headers/include" \
       "$TESTS/harness/vk_negotiate.c" -o "$WORK/vk_negotiate" -ldl
     # Each frontend: RetroArch's (negotiation v2: the device must be made through
     # its wrapper), and one that predates v2.

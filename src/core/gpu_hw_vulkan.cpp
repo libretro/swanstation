@@ -13,7 +13,7 @@
 #include "host_interface.h"
 #include "core/host_interface.h"
 #include "system.h"
-#include "vulkan_loader.h"
+#include <vulkan/vulkan_symbol_wrapper.h>
 #include <cstring>
 Log_SetChannel(GPU_HW_Vulkan);
 
@@ -171,14 +171,19 @@ static bool RetroCreateVulkanDeviceCommon(struct retro_vulkan_context* context, 
                                           const VkPhysicalDeviceFeatures* required_features,
                                           retro_vulkan_create_device_wrapper_t create_device_wrapper, void* opaque)
 {
-  // We need some module functions.
-  vkGetInstanceProcAddr = get_instance_proc_addr;
-  if (!Vulkan::LoadVulkanInstanceFunctions(instance))
+  // Everything is resolved through the frontend's loader.
+  vulkan_symbol_wrapper_init(get_instance_proc_addr);
+  if (!vulkan_symbol_wrapper_load_core_instance_symbols(instance))
   {
     Log_ErrorPrintf("Failed to load Vulkan instance functions");
-    Vulkan::ResetVulkanLibraryFunctionPointers();
     return false;
   }
+
+  // Optional: absent ones are left null and checked where they are used.
+  VULKAN_SYMBOL_WRAPPER_LOAD_INSTANCE_EXTENSION_SYMBOL(instance, vkGetPhysicalDeviceSurfaceSupportKHR);
+  VULKAN_SYMBOL_WRAPPER_LOAD_INSTANCE_EXTENSION_SYMBOL(instance, vkCreateDebugUtilsMessengerEXT);
+  VULKAN_SYMBOL_WRAPPER_LOAD_INSTANCE_EXTENSION_SYMBOL(instance, vkDestroyDebugUtilsMessengerEXT);
+  VULKAN_SYMBOL_WRAPPER_LOAD_INSTANCE_EXTENSION_SYMBOL(instance, vkSubmitDebugUtilsMessageEXT);
 
   if (gpu == VK_NULL_HANDLE)
   {
@@ -186,7 +191,6 @@ static bool RetroCreateVulkanDeviceCommon(struct retro_vulkan_context* context, 
     if (gpus.empty())
     {
       g_host_interface_storage.ReportError("No GPU provided and none available, cannot create device");
-      Vulkan::ResetVulkanLibraryFunctionPointers();
       return false;
     }
 
@@ -198,7 +202,6 @@ static bool RetroCreateVulkanDeviceCommon(struct retro_vulkan_context* context, 
         instance, gpu, surface, false, false, false, required_device_extensions, num_required_device_extensions,
         required_device_layers, num_required_device_layers, required_features, create_device_wrapper, opaque))
   {
-    Vulkan::ResetVulkanLibraryFunctionPointers();
     return false;
   }
 
@@ -329,7 +332,6 @@ void LibretroVulkanHostDisplay::DestroyRenderDevice()
 
   Vulkan::ShaderCache::Destroy();
   Vulkan::Context::Destroy();
-  Vulkan::ResetVulkanLibraryFunctionPointers();
 }
 
 bool LibretroVulkanHostDisplay::CreateResources()

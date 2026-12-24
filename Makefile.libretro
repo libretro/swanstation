@@ -166,8 +166,8 @@ else ifeq ($(platform), win)
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    LDFLAGS += -static-libgcc -static-libstdc++
    # winmm: timeBeginPeriod (used by core), d3d11/dxgi for D3D11
-   # The bundled vulkan-loader resolves the Vulkan ICD at runtime through
-   # LoadLibrary, so no -lvulkan-1 is required at link time.
+   # Vulkan entry points come from the frontend at runtime, so no -lvulkan-1
+   # is required at link time.
    LDFLAGS += -lwinmm -ld3d11 -ldxgi -lopengl32 -lgdi32 -luser32 -lkernel32
 
 # Generic Windows fallback (covers e.g. `make platform=win-x86_64`)
@@ -212,7 +212,7 @@ SRC_DIR      := $(CORE_DIR)/src
 LIBRETRO_COMM_DIR := $(DEPS_DIR)/libretro-common
 LIBCHDR_DIR       := $(DEPS_DIR)/libchdr
 GLAD_DIR          := $(DEPS_DIR)/glad
-VULKAN_LOADER_DIR := $(DEPS_DIR)/vulkan-loader
+VULKAN_HEADERS_DIR := $(DEPS_DIR)/vulkan-headers
 STB_DIR           := $(DEPS_DIR)/stb
 OPENBIOS_DIR      := $(DEPS_DIR)/openbios
 XBYAK_DIR         := $(DEPS_DIR)/xbyak
@@ -234,7 +234,7 @@ INCFLAGS := \
    -I$(LIBCHDR_DIR)/deps/miniz-3.1.1 \
    -I$(LIBCHDR_DIR)/deps/zstd-1.5.7 \
    -I$(GLAD_DIR)/include \
-   -I$(VULKAN_LOADER_DIR)/include \
+   -I$(VULKAN_HEADERS_DIR)/include \
    -I$(STB_DIR)/include \
    -I$(OPENBIOS_DIR)
 
@@ -450,7 +450,8 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/string/stdstring.c \
    $(LIBRETRO_COMM_DIR)/time/rtime.c \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_hybrid.c \
-   $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c
+   $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c \
+   $(LIBRETRO_COMM_DIR)/vulkan/vulkan_symbol_wrapper.c
 
 # ---------------------------------------------------------------------
 # dep/glad - OpenGL loader
@@ -488,11 +489,6 @@ SOURCES_C += \
    $(LIBCHDR_DIR)/src/libchdr_codec_zstd.c \
    $(LIBCHDR_DIR)/src/libchdr_flac.c \
    $(LIBCHDR_DIR)/src/libchdr_huffman.c
-
-# ---------------------------------------------------------------------
-# dep/vulkan-loader
-# ---------------------------------------------------------------------
-SOURCES_CXX += $(VULKAN_LOADER_DIR)/src/vulkan_loader.cpp
 
 # ---------------------------------------------------------------------
 # dep/vixl - aarch32 / aarch64 only
