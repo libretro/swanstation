@@ -1864,7 +1864,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   // we add the ticks *after* the add here, since we counted incorrectly, then correct for it below
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
-  m_delayed_cycles_add += Bus::RAM_READ_TICKS;
+  m_delayed_cycles_add += RAM_READ_TICKS;
 
   EmitLoadGuestMemorySlowmem(cbi, address, size, result, true);
 
@@ -1889,15 +1889,15 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
     switch (size)
     {
       case RegSize_8:
-        EmitFunctionCall(&result, &Thunks::ReadMemoryByte, address);
+        EmitFunctionCall(&result, &cpu_thunk_read_memory_byte, address);
         break;
 
       case RegSize_16:
-        EmitFunctionCall(&result, &Thunks::ReadMemoryHalfWord, address);
+        EmitFunctionCall(&result, &cpu_thunk_read_memory_halfword, address);
         break;
 
       case RegSize_32:
-        EmitFunctionCall(&result, &Thunks::ReadMemoryWord, address);
+        EmitFunctionCall(&result, &cpu_thunk_read_memory_word, address);
         break;
 
       default:
@@ -1933,15 +1933,15 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
     switch (size)
     {
       case RegSize_8:
-        EmitFunctionCall(&result, &Thunks::UncheckedReadMemoryByte, address);
+        EmitFunctionCall(&result, &cpu_thunk_unchecked_read_memory_byte, address);
         break;
 
       case RegSize_16:
-        EmitFunctionCall(&result, &Thunks::UncheckedReadMemoryHalfWord, address);
+        EmitFunctionCall(&result, &cpu_thunk_unchecked_read_memory_halfword, address);
         break;
 
       case RegSize_32:
-        EmitFunctionCall(&result, &Thunks::UncheckedReadMemoryWord, address);
+        EmitFunctionCall(&result, &cpu_thunk_unchecked_read_memory_word, address);
         break;
 
       default:
@@ -2081,7 +2081,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
     m_emit->shr(GetHostReg32(RARG1), 12);
     m_emit->and_(GetHostReg32(RARG2), HOST_PAGE_OFFSET_MASK);
     m_emit->mov(GetHostReg64(RARG1),
-                m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8 + (Bus::FASTMEM_LUT_NUM_PAGES * 8)]);
+                m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8 + (FASTMEM_LUT_NUM_PAGES * 8)]);
     bpi.host_pc = GetCurrentNearCodePointer();
 
     switch (size)
@@ -2155,15 +2155,15 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     switch (size)
     {
       case RegSize_8:
-        EmitFunctionCall(&result, &Thunks::WriteMemoryByte, address, value);
+        EmitFunctionCall(&result, &cpu_thunk_write_memory_byte, address, value);
         break;
 
       case RegSize_16:
-        EmitFunctionCall(&result, &Thunks::WriteMemoryHalfWord, address, value);
+        EmitFunctionCall(&result, &cpu_thunk_write_memory_halfword, address, value);
         break;
 
       case RegSize_32:
-        EmitFunctionCall(&result, &Thunks::WriteMemoryWord, address, value);
+        EmitFunctionCall(&result, &cpu_thunk_write_memory_word, address, value);
         break;
 
       default:
@@ -2197,15 +2197,15 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     switch (size)
     {
       case RegSize_8:
-        EmitFunctionCall(nullptr, &Thunks::UncheckedWriteMemoryByte, address, value);
+        EmitFunctionCall(nullptr, &cpu_thunk_unchecked_write_memory_byte, address, value);
         break;
 
       case RegSize_16:
-        EmitFunctionCall(nullptr, &Thunks::UncheckedWriteMemoryHalfWord, address, value);
+        EmitFunctionCall(nullptr, &cpu_thunk_unchecked_write_memory_halfword, address, value);
         break;
 
       case RegSize_32:
-        EmitFunctionCall(nullptr, &Thunks::UncheckedWriteMemoryWord, address, value);
+        EmitFunctionCall(nullptr, &cpu_thunk_unchecked_write_memory_word, address, value);
         break;
 
       default:
@@ -2517,12 +2517,12 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
     VirtualMemoryAddress current_pc = m_pc & ICACHE_TAG_ADDRESS_MASK;
     for (uint32_t i = 0; i < m_block->icache_line_count; i++, current_pc += ICACHE_LINE_SIZE)
     {
-      const VirtualMemoryAddress tag = GetICacheTagForAddress(current_pc);
-      const TickCount fill_ticks = GetICacheFillTicks(current_pc);
+      const VirtualMemoryAddress tag = (current_pc & ICACHE_TAG_ADDRESS_MASK);
+      const TickCount fill_ticks = cpu_icache_fill_ticks(current_pc);
       if (fill_ticks <= 0)
         continue;
 
-      const uint32_t line = GetICacheLine(current_pc);
+      const uint32_t line = CPU_ICACHE_LINE(current_pc);
       const uint32_t offset = offsetof(State, icache_tags) + (line * sizeof(uint32_t));
       Xbyak::Label cache_hit;
 

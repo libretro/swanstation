@@ -58,21 +58,6 @@ std::string_view GetFileTitleFromPath(const std::string_view& path);
 bool FindFiles(const char* Path, const char* Pattern, uint32_t Flags, FindResultsArray* pResults);
 
 
-/// A whole file, read-only, for as long as it is held: the VFS's mapping of
-/// it where there is one, so nothing is read or copied ahead of use, and a
-/// buffer read once otherwise.
-struct BorrowedFile
-{
-  const uint8_t* data;
-  size_t size;
-  RFILE* mapping; // the handle that owns the mapping, or nullptr
-  void* buffer;   // the malloc'd contents when there is no mapping
-};
-
-/// False, with nothing to release, when the file cannot be read.
-bool BorrowFile(BorrowedFile* file, const char* filename);
-void ReturnFile(BorrowedFile* file);
-
 bool WriteBinaryFile(const char* filename, const void* data, size_t data_length);
 
 RFILE *OpenRFile(const char* filename, const char* mode);

@@ -12,9 +12,6 @@
 
 class Controller;
 
-struct CheatCode;
-class CheatList;
-
 /* An image and its release, for the owners still held in C++. */
 struct CDImageDeleter
 {
@@ -81,8 +78,6 @@ std::string GetGameCodeForImage(cd_image_t* cdi, bool fallback_to_hash);
 DiscRegion GetRegionForCode(std::string_view code);
 DiscRegion GetRegionFromSystemArea(cd_image_t* cdi);
 DiscRegion GetRegionForImage(cd_image_t* cdi);
-DiscRegion GetRegionForExe(const char* path);
-DiscRegion GetRegionForPsf(const char* path);
 
 State GetState();
 bool IsShutdown();
@@ -105,7 +100,6 @@ void UpdateOverclock();
 
 /// Injects a PS-EXE into memory at its specified load location. If patch_loader is set, the BIOS will be patched to
 /// direct execution to this executable.
-bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_loader = true);
 
 uint32_t GetFrameNumber();
 void FrameDone();
@@ -166,12 +160,6 @@ std::string GetMediaSubImagePath(uint32_t index);
 
 /// Switches to the specified media/disc playlist index.
 bool SwitchMediaSubImage(uint32_t index);
-
-/// Accesses the current cheat list.
-CheatList* GetCheatList();
-
-/// Sets or clears the provided cheat list, applying every frame.
-void SetCheatList(std::unique_ptr<CheatList> cheats);
 
 //////////////////////////////////////////////////////////////////////////
 // Memory Save States (Runahead)

@@ -14,6 +14,7 @@
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "dma.h"
+#include "exe_loader.h"
 #include "gpu.h"
 #include "gte.h"
 #include "host_display.h"
@@ -25,7 +26,6 @@
 #include "openbios.bin.h"
 #include "pad.h"
 #include "pgxp.h"
-#include "psf_loader.h"
 #include "save_state_version.h"
 #include "sio.h"
 #include "spu.h"
@@ -63,7 +63,6 @@ struct MemorySaveState
 static bool SaveMemoryState(MemorySaveState* mss);
 static bool LoadMemoryState(const MemorySaveState& mss);
 
-static bool LoadEXE(const char* filename);
 
 /// Opens CD image, preloading if needed.
 static CDImagePtr OpenCDImage(const char* path, char* error, bool force_preload,
@@ -103,7 +102,6 @@ static std::string s_running_game_title;
 
 static float s_vertical_frequency = 60.0f;
 
-static std::unique_ptr<CheatList> s_cheat_list;
 
 static std::deque<MemorySaveState> s_runahead_states;
 static bool s_runahead_replay_pending = false;
@@ -449,31 +447,6 @@ DiscRegion GetRegionForImage(cd_image_t* cdi)
   return GetRegionForCode(code);
 }
 
-DiscRegion GetRegionForExe(const char* path)
-{
-  BIOS::PSEXEHeader header;
-  RFILE *fp = FileSystem::OpenRFile(path, "rb");
-  if (!fp)
-    return DISC_REGION_OTHER;
-  if (rfread(&header, sizeof(header), 1, fp) != 1)
-  {
-    filestream_close(fp);
-    return DISC_REGION_OTHER;
-  }
-
-  filestream_close(fp);
-  return BIOS::GetPSExeDiscRegion(header);
-}
-
-DiscRegion GetRegionForPsf(const char* path)
-{
-  PSFLoader::File psf;
-  if (!psf.Load(path))
-    return DISC_REGION_OTHER;
-
-  return psf.GetRegion();
-}
-
 bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
 {
   ClearMemorySaveStates();
@@ -616,7 +589,7 @@ bool Boot(const SystemBootParameters& params)
       if (s_region == CONSOLE_REGION_AUTO)
       {
         const DiscRegion file_region =
-          (exe_boot ? GetRegionForExe(params.filename.c_str()) : GetRegionForPsf(params.filename.c_str()));
+          (exe_boot ? exe_region(params.filename.c_str()) : psf_region(params.filename.c_str()));
         Log_InfoPrintf("EXE/PSF Region: %s", settings_disc_region_display_name(file_region));
         s_region = GetConsoleRegionForDiscRegion(file_region);
       }
@@ -665,7 +638,7 @@ bool Boot(const SystemBootParameters& params)
   Log_InfoPrintf("Console Region: %s", settings_console_region_display_name(s_region));
 
   // Load BIOS image.
-  std::optional<BIOS::Image> bios_image = g_host_interface->GetBIOSImage(s_region);
+  const bool has_bios_image = g_host_interface->GetBIOSImage(s_region, g_bios);
 
   // Notify change of disc.
   UpdateRunningGame(media ? media->filename : params.filename.c_str(), media.get());
@@ -694,26 +667,23 @@ bool Boot(const SystemBootParameters& params)
   }
 
   // Load built-in copy of OpenBIOS if no BIOS could be found.
-  if (bios_image)
-    Bus::SetBIOS(bios_image->data(), bios_image->size());
-  else
-    Bus::SetBIOS(openbios, sizeof(openbios));
+  static_assert(sizeof(openbios) == BIOS_SIZE);
+  if (!has_bios_image)
+    std::memcpy(g_bios, openbios, BIOS_SIZE);
 
   UpdateControllers();
   UpdateMemoryCardTypes();
   UpdateMultitaps();
   Reset();
 
-  const BIOS::Hash bios_hash = BIOS::GetHash(Bus::g_bios, Bus::BIOS_SIZE);
-
   // Load EXE late after BIOS.
-  if (exe_boot && !LoadEXE(params.filename.c_str()))
+  if (exe_boot && !exe_load(params.filename.c_str()))
   {
     g_host_interface->ReportFormattedError("Failed to load EXE file '%s'", params.filename.c_str());
     Shutdown();
     return false;
   }
-  else if (psf_boot && !PSFLoader::Load(params.filename.c_str()))
+  else if (psf_boot && !psf_load(params.filename.c_str()))
   {
     g_host_interface->ReportFormattedError("Failed to load PSF file '%s'", params.filename.c_str());
     Shutdown();
@@ -726,7 +696,7 @@ bool Boot(const SystemBootParameters& params)
   if (cdrom_media() &&
       (params.override_fast_boot.has_value() ? params.override_fast_boot.value() : g_settings.bios_patch_fast_boot))
   {
-    BIOS::PatchBIOSFastBoot(Bus::g_bios, Bus::BIOS_SIZE, bios_hash);
+    bios_patch_fast_boot(g_bios);
   }
 
   // Good to go.
@@ -746,7 +716,7 @@ bool Initialize(bool force_software_renderer)
 
   CPU::Initialize();
 
-  if (!Bus::Initialize())
+  if (!bus_initialize())
   {
     CPU::Shutdown();
     return false;
@@ -754,7 +724,7 @@ bool Initialize(bool force_software_renderer)
 
   if (!CreateGPU(force_software_renderer ? GPU_RENDERER_SOFTWARE : g_settings.gpu_renderer))
   {
-    Bus::Shutdown();
+    bus_shutdown();
     CPU::Shutdown();
     return false;
   }
@@ -797,18 +767,12 @@ void Shutdown()
   dma_shutdown();
   PGXP::Shutdown();
   CPU::CodeCache::Shutdown();
-  Bus::Shutdown();
+  bus_shutdown();
   CPU::Shutdown();
   s_running_game_code.clear();
   s_running_game_path.clear();
   s_running_game_title.clear();
-  s_cheat_list.reset();
-  // Wipe the cheat scratch register file so leftover state from this
-  // session can't leak into the next game's cheats. This complements the
-  // reset in SetCheatList, which catches the path where a frontend
-  // explicitly resets cheats (e.g. libretro's retro_cheat_reset) without
-  // tearing the system down first.
-  CheatList::ResetSharedScratchRegisters();
+  cheats_clear();
   s_state = State::Shutdown;
 
   g_host_interface->OnRunningGameChanged(s_running_game_path, nullptr, s_running_game_code, s_running_game_title);
@@ -892,7 +856,7 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (sw->reading && g_settings.gpu_pgxp_enable && !is_memory_state)
     PGXP::Reset();
 
-  if (!state_do_marker(sw, "Bus") || !Bus::DoState(sw))
+  if (!state_do_marker(sw, "Bus") || !bus_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "DMA") || !dma_do_state(sw))
@@ -960,7 +924,7 @@ void Reset()
   if (g_settings.gpu_pgxp_enable)
     PGXP::Initialize();
 
-  Bus::Reset();
+  bus_reset();
   dma_reset();
   interrupt_controller_reset();
   g_gpu->Reset(true);
@@ -1247,8 +1211,7 @@ void DoRunFrame()
   // Generate any pending samples from the SPU before sleeping, this way we reduce the chances of underruns.
   spu_generate_pending_samples();
 
-  if (s_cheat_list)
-    s_cheat_list->Apply();
+  cheats_apply();
 
   g_gpu->ResetGraphicsAPIState();
 }
@@ -1266,166 +1229,23 @@ void SetVerticalFrequency(float frequency)
   s_vertical_frequency = frequency;
 }
 
-static bool LoadEXEToRAM(const char* filename, bool patch_bios)
-{
-  RFILE* fp = FileSystem::OpenRFile(filename, "rb");
-  if (!fp)
-  {
-    Log_ErrorPrintf("Failed to open exe file '%s'", filename);
-    return false;
-  }
-
-  rfseek(fp, 0, SEEK_END);
-  const uint32_t file_size = static_cast<uint32_t>(rftell(fp));
-  rfseek(fp, 0, SEEK_SET);
-
-  BIOS::PSEXEHeader header;
-  if (rfread(&header, sizeof(header), 1, fp) != 1 || !BIOS::IsValidPSExeHeader(header, file_size))
-  {
-    Log_ErrorPrintf("'%s' is not a valid PS-EXE", filename);
-    rfclose(fp);
-    return false;
-  }
-
-  if (header.memfill_size > 0)
-  {
-    const uint32_t words_to_write = header.memfill_size / 4;
-    uint32_t address = header.memfill_start & ~UINT32_C(3);
-    for (uint32_t i = 0; i < words_to_write; i++)
-    {
-      CPU::SafeWriteMemoryWord(address, 0);
-      address += sizeof(uint32_t);
-    }
-  }
-
-  const uint32_t file_data_size = std::min<uint32_t>(file_size - sizeof(BIOS::PSEXEHeader), header.file_size);
-  if (file_data_size >= 4)
-  {
-    std::vector<uint32_t> data_words((file_data_size + 3) / 4);
-    if (rfread(data_words.data(), file_data_size, 1, fp) != 1)
-    {
-      rfclose(fp);
-      return false;
-    }
-
-    const uint32_t num_words = file_data_size / 4;
-    uint32_t address = header.load_address;
-    for (uint32_t i = 0; i < num_words; i++)
-    {
-      CPU::SafeWriteMemoryWord(address, data_words[i]);
-      address += sizeof(uint32_t);
-    }
-  }
-
-  rfclose(fp);
-
-  // patch the BIOS to jump to the executable directly
-  const uint32_t r_pc = header.initial_pc;
-  const uint32_t r_gp = header.initial_gp;
-  const uint32_t r_sp = header.initial_sp_base + header.initial_sp_offset;
-  const uint32_t r_fp = header.initial_sp_base + header.initial_sp_offset;
-  return BIOS::PatchBIOSForEXE(Bus::g_bios, Bus::BIOS_SIZE, r_pc, r_gp, r_sp, r_fp);
-}
-
-bool LoadEXE(const char* filename)
-{
-  const std::string libps_path(FileSystem::BuildRelativePath(filename, "libps.exe"));
-  if (!libps_path.empty() && path_is_valid(libps_path.c_str()) && !LoadEXEToRAM(libps_path.c_str(), false))
-  {
-    Log_ErrorPrintf("Failed to load libps.exe from '%s'", libps_path.c_str());
-    return false;
-  }
-
-  return LoadEXEToRAM(filename, true);
-}
-
-bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bios)
-{
-  const uint8_t* buffer_ptr = static_cast<const uint8_t*>(buffer);
-  const uint8_t* buffer_end = static_cast<const uint8_t*>(buffer) + buffer_size;
-
-  BIOS::PSEXEHeader header;
-  if (buffer_size < sizeof(header))
-    return false;
-
-  std::memcpy(&header, buffer_ptr, sizeof(header));
-  buffer_ptr += sizeof(header);
-
-  const uint32_t file_size = static_cast<uint32_t>(buffer_end - buffer_ptr);
-  if (!BIOS::IsValidPSExeHeader(header, file_size))
-    return false;
-
-  if (header.memfill_size > 0)
-  {
-    const uint32_t words_to_write = header.memfill_size / 4;
-    uint32_t address = header.memfill_start & ~UINT32_C(3);
-    for (uint32_t i = 0; i < words_to_write; i++)
-    {
-      CPU::SafeWriteMemoryWord(address, 0);
-      address += sizeof(uint32_t);
-    }
-  }
-
-  const uint32_t file_data_size = std::min<uint32_t>(file_size - sizeof(BIOS::PSEXEHeader), header.file_size);
-  if (file_data_size >= 4)
-  {
-    std::vector<uint32_t> data_words((file_data_size + 3) / 4);
-    if (file_size < file_data_size)
-      return false;
-
-    std::memcpy(data_words.data(), buffer_ptr, file_data_size);
-
-    const uint32_t num_words = file_data_size / 4;
-    uint32_t address = header.load_address;
-    for (uint32_t i = 0; i < num_words; i++)
-    {
-      CPU::SafeWriteMemoryWord(address, data_words[i]);
-      address += sizeof(uint32_t);
-    }
-  }
-
-  // patch the BIOS to jump to the executable directly
-  if (patch_bios)
-  {
-    const uint32_t r_pc = header.initial_pc;
-    const uint32_t r_gp = header.initial_gp;
-    const uint32_t r_sp = header.initial_sp_base + header.initial_sp_offset;
-    const uint32_t r_fp = header.initial_sp_base + header.initial_sp_offset;
-    if (!BIOS::PatchBIOSForEXE(Bus::g_bios, Bus::BIOS_SIZE, r_pc, r_gp, r_sp, r_fp))
-      return false;
-  }
-
-  return true;
-}
-
 #if 0
 // currently not used until EXP1 is implemented
 
+static file_view_t s_expansion_rom;
+
 bool SetExpansionROM(const char* filename)
 {
-  RFILE* fp = FileSystem::OpenRFile(filename, "rb");
-  if (!fp)
+  bus_set_expansion_rom(nullptr, 0);
+  file_view_close(&s_expansion_rom);
+  if (!file_view_open(&s_expansion_rom, filename))
   {
     Log_ErrorPrintf("Failed to open '%s'", filename);
     return false;
   }
 
-  rfseek(fp, 0, SEEK_END);
-  const uint32_t size = static_cast<uint32_t>(rftell(fp));
-  rfseek(fp, 0, SEEK_SET);
-
-  std::vector<uint8_t> data(size);
-  if (rfread(data.data(), size, 1, fp) != 1)
-  {
-    Log_ErrorPrintf("Failed to read ROM data from '%s'", filename);
-    rfclose(fp);
-    return false;
-  }
-
-  rfclose(fp);
-
-  Log_InfoPrintf("Loaded expansion ROM from '%s': %u bytes", filename, size);
-  Bus::SetExpansionROM(std::move(data));
+  Log_InfoPrintf("Loaded expansion ROM from '%s': %u bytes", filename, static_cast<unsigned>(s_expansion_rom.size));
+  bus_set_expansion_rom(s_expansion_rom.data, s_expansion_rom.size);
   return true;
 }
 #endif
@@ -1685,7 +1505,7 @@ void UpdateRunningGame(const char* path, cd_image_t* image)
 
 bool CheckForSBIFile(cd_image_t* image)
 {
-  if (s_running_game_code.empty() || !LibcryptGameList::IsLibcryptGameCode(s_running_game_code) || !image ||
+  if (s_running_game_code.empty() || !libcrypt_is_game_code(s_running_game_code.c_str()) || !image ||
       cd_image_has_non_standard_subchannel(image))
   {
     return true;
@@ -1784,21 +1604,6 @@ bool SwitchMediaSubImage(uint32_t index)
 
   ClearMemorySaveStates();
   return true;
-}
-
-CheatList* GetCheatList()
-{
-  return s_cheat_list.get();
-}
-
-void SetCheatList(std::unique_ptr<CheatList> cheats)
-{
-  // Reset the shared cheat scratch registers used by D7/51/52 instruction
-  // families - the new cheat list (or null, for retro_cheat_reset) gets
-  // its own clean register state rather than inheriting whatever the
-  // previous list left behind.
-  CheatList::ResetSharedScratchRegisters();
-  s_cheat_list = std::move(cheats);
 }
 
 void ClearMemorySaveStates()

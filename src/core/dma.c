@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bus.h"
 #include "c_bridge.h"
 #include "cdrom.h"
 #include "cpu_core.h"

@@ -1,108 +1,108 @@
-#pragma once
-#include "common/bitfield.h"
-#include "common/memory_arena.h"
-#include "c_bridge.h"
-#include "types.h"
-#include <array>
-#include <bitset>
-#include <optional>
-#include <string>
-#include <vector>
+#ifndef SWANSTATION_CORE_BUS_H
+#define SWANSTATION_CORE_BUS_H
 
+#include <stddef.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
+#include "bios.h"
+#include "c_types.h"
 #include "common/state_wrapper.h"
 
-namespace Bus {
+RETRO_BEGIN_DECLS
 
-inline constexpr uint32_t RAM_2MB_SIZE = 0x200000, RAM_2MB_MASK = RAM_2MB_SIZE - 1,
-                     RAM_8MB_SIZE = 0x800000, RAM_8MB_MASK = RAM_8MB_SIZE - 1, RAM_MIRROR_END = 0x800000,
-                     EXP1_BASE = 0x1F000000, EXP1_SIZE = 0x800000, EXP1_MASK = EXP1_SIZE - 1, MEMCTRL_BASE = 0x1F801000,
-                     MEMCTRL_SIZE = 0x40, MEMCTRL_MASK = MEMCTRL_SIZE - 1, PAD_BASE = 0x1F801040, PAD_SIZE = 0x10,
-                     PAD_MASK = PAD_SIZE - 1, SIO_BASE = 0x1F801050, SIO_SIZE = 0x10, SIO_MASK = SIO_SIZE - 1,
-                     MEMCTRL2_BASE = 0x1F801060, MEMCTRL2_SIZE = 0x10, MEMCTRL2_MASK = MEMCTRL2_SIZE - 1,
-                     INTERRUPT_CONTROLLER_BASE = 0x1F801070, INTERRUPT_CONTROLLER_SIZE = 0x10,
-                     INTERRUPT_CONTROLLER_MASK = INTERRUPT_CONTROLLER_SIZE - 1, DMA_BASE = 0x1F801080, DMA_SIZE = 0x80,
-                     DMA_MASK = DMA_SIZE - 1, TIMERS_BASE = 0x1F801100, TIMERS_SIZE = 0x40,
-                     TIMERS_MASK = TIMERS_SIZE - 1, CDROM_BASE = 0x1F801800, CDROM_SIZE = 0x10,
-                     CDROM_MASK = CDROM_SIZE - 1, GPU_BASE = 0x1F801810, GPU_SIZE = 0x10, GPU_MASK = GPU_SIZE - 1,
-                     MDEC_BASE = 0x1F801820, MDEC_SIZE = 0x10, MDEC_MASK = MDEC_SIZE - 1, SPU_BASE = 0x1F801C00,
-                     SPU_SIZE = 0x400, SPU_MASK = 0x3FF, EXP2_BASE = 0x1F802000, EXP2_SIZE = 0x2000,
-                     EXP2_MASK = EXP2_SIZE - 1, EXP3_BASE = 0x1FA00000, EXP3_SIZE = 0x1, EXP3_MASK = EXP3_SIZE - 1,
-                     BIOS_BASE = 0x1FC00000, BIOS_SIZE = 0x80000, BIOS_MASK = 0x7FFFF;
+#define RAM_2MB_SIZE     0x200000u
+#define RAM_8MB_SIZE     0x800000u
+#define RAM_MIRROR_END   0x800000u /* RAM repeats up to here. */
+#define RAM_READ_TICKS   6
+#define RAM_MAX_NUM_PAGES (RAM_8MB_SIZE / HOST_PAGE_SIZE)
 
-inline constexpr uint32_t MEMCTRL_REG_COUNT = 9;
+#define BUS_IS_RAM_ADDRESS(physical_address)  ((physical_address) < RAM_MIRROR_END)
+#define BUS_RAM_PAGE_INDEX(physical_address)  (((physical_address) & g_ram_mask) / HOST_PAGE_SIZE)
 
-inline constexpr TickCount RAM_READ_TICKS = 6;
+/* What the mapped fastmem region covers: every 32-bit address. */
+#define FASTMEM_REGION_SIZE   ((uint64_t)1 << 32)
+/* The lookup table has a pointer for each page to read at, then one to write
+ * at. NULL: not RAM, or for writing, a page with code in it. */
+#define FASTMEM_LUT_NUM_PAGES 0x100000u
 
-inline constexpr size_t
-  // Our memory arena contains storage for RAM.
-  MEMORY_ARENA_SIZE = RAM_8MB_SIZE,
+extern uint8_t *g_ram; /* 2 to 8 MB */
+extern uint32_t g_ram_size;
+extern uint32_t g_ram_mask; /* the address bits in use */
+extern uint8_t g_bios[BIOS_SIZE];
+/* Pages of RAM that code was compiled from; writing there has to say so. */
+extern uint8_t g_ram_code_pages[RAM_MAX_NUM_PAGES];
 
-  // Offsets within the memory arena.
-  MEMORY_ARENA_RAM_OFFSET = 0
+bool bus_initialize(void);
+void bus_shutdown(void);
+void bus_reset(void);
+bool bus_do_state(state_wrapper_t *sw);
+/* A ROM in the expansion slot. It is borrowed; NULL takes it out. */
+void bus_set_expansion_rom(const uint8_t *data, size_t size);
 
-#ifdef WITH_MMAP_FASTMEM
-  // Fastmem region size is 4GB to cover the entire 32-bit address space.
-  ,
-  FASTMEM_REGION_SIZE = UINT64_C(0x100000000)
+/* What generated code finds RAM with, NULL without fastmem. */
+uint8_t *bus_fastmem_base(void);
+void bus_update_fastmem_views(CPUFastmemMode mode);
+bool bus_can_use_fastmem_for_address(VirtualMemoryAddress address);
+
+void bus_set_ram_code_page(uint32_t index);
+void bus_clear_ram_code_page(uint32_t index);
+void bus_clear_ram_code_pages(void);
+
+/*
+ * The CPU's side. These run the instruction cache, count the time an access
+ * takes, and raise an exception where the CPU would, after which they return
+ * false.
+ */
+
+bool cpu_fetch_instruction(void);
+/* Without the instruction cache, which generated code leaves stale. */
+bool cpu_fetch_instruction_uncached(void);
+bool cpu_read_memory_byte(VirtualMemoryAddress address, uint8_t *value);
+bool cpu_read_memory_halfword(VirtualMemoryAddress address, uint16_t *value);
+bool cpu_read_memory_word(VirtualMemoryAddress address, uint32_t *value);
+bool cpu_write_memory_byte(VirtualMemoryAddress address, uint32_t value);
+bool cpu_write_memory_halfword(VirtualMemoryAddress address, uint32_t value);
+bool cpu_write_memory_word(VirtualMemoryAddress address, uint32_t value);
+
+/* For generated code. Instead of raising it these return an exception: its
+ * number negated for reads, the number for writes. */
+uint64_t cpu_thunk_read_memory_byte(uint32_t address);
+uint64_t cpu_thunk_read_memory_halfword(uint32_t address);
+uint64_t cpu_thunk_read_memory_word(uint32_t address);
+uint32_t cpu_thunk_write_memory_byte(uint32_t address, uint32_t value);
+uint32_t cpu_thunk_write_memory_halfword(uint32_t address, uint32_t value);
+uint32_t cpu_thunk_write_memory_word(uint32_t address, uint32_t value);
+/* These know no exceptions. */
+uint32_t cpu_thunk_unchecked_read_memory_byte(uint32_t address);
+uint32_t cpu_thunk_unchecked_read_memory_halfword(uint32_t address);
+uint32_t cpu_thunk_unchecked_read_memory_word(uint32_t address);
+void cpu_thunk_unchecked_write_memory_byte(uint32_t address, uint32_t value);
+void cpu_thunk_unchecked_write_memory_halfword(uint32_t address, uint32_t value);
+void cpu_thunk_unchecked_write_memory_word(uint32_t address, uint32_t value);
+
+/* RAM, scratchpad and, for reading, the BIOS, at any alignment and with no
+ * side effects; false for everything else. */
+bool cpu_safe_read_instruction(VirtualMemoryAddress address, uint32_t *value);
+bool cpu_safe_read_memory_byte(VirtualMemoryAddress address, uint8_t *value);
+bool cpu_safe_read_memory_halfword(VirtualMemoryAddress address, uint16_t *value);
+bool cpu_safe_read_memory_word(VirtualMemoryAddress address, uint32_t *value);
+bool cpu_safe_write_memory_byte(VirtualMemoryAddress address, uint8_t value);
+bool cpu_safe_write_memory_halfword(VirtualMemoryAddress address, uint16_t value);
+bool cpu_safe_write_memory_word(VirtualMemoryAddress address, uint32_t value);
+
+/* Where that address is on the host, if generated code can go there directly;
+ * NULL otherwise. read_ticks may be NULL. */
+void *cpu_direct_read_pointer(VirtualMemoryAddress address, MemoryAccessSize size, TickCount *read_ticks);
+void *cpu_direct_write_pointer(VirtualMemoryAddress address);
+
+TickCount cpu_instruction_read_ticks(VirtualMemoryAddress address);
+TickCount cpu_icache_fill_ticks(VirtualMemoryAddress address);
+/* Goes through the cache lines of a block at pc, as if it was run. */
+void cpu_check_icache_tags(uint32_t line_count, TickCount uncached_ticks);
+void cpu_clear_icache(void);
+
+RETRO_END_DECLS
+
 #endif
-  ;
-
-inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = RAM_2MB_SIZE / HOST_PAGE_SIZE,
-                     RAM_8MB_CODE_PAGE_COUNT = RAM_8MB_SIZE / HOST_PAGE_SIZE,
-
-                     FASTMEM_LUT_NUM_PAGES = 0x100000, // 0x100000000 >> 12
-  FASTMEM_LUT_NUM_SLOTS = FASTMEM_LUT_NUM_PAGES * 2;
-
-bool Initialize();
-void Shutdown();
-void Reset();
-bool DoState(state_wrapper_t* sw);
-
-uint8_t* GetFastmemBase();
-void UpdateFastmemViews(CPUFastmemMode mode);
-bool CanUseFastmemForAddress(VirtualMemoryAddress address);
-
-void SetExpansionROM(std::vector<uint8_t> data);
-void SetBIOS(const uint8_t *image, size_t image_size);
-
-extern std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits;
-using ::g_ram;
-extern uint32_t g_ram_size;       // Active size of RAM.
-using ::g_ram_mask;
-extern uint8_t g_bios[BIOS_SIZE]; // 512K BIOS ROM
-
-/// Returns true if the address specified is writable (RAM).
-ALWAYS_INLINE static bool IsRAMAddress(PhysicalMemoryAddress address)
-{
-  return address < RAM_MIRROR_END;
-}
-
-/// Returns the code page index for a RAM address.
-ALWAYS_INLINE static uint32_t GetRAMCodePageIndex(PhysicalMemoryAddress address)
-{
-  return (address & g_ram_mask) / HOST_PAGE_SIZE;
-}
-
-/// Returns true if the specified page contains code.
-bool IsRAMCodePage(uint32_t index);
-
-/// Flags a RAM region as code, so we know when to invalidate blocks.
-void SetRAMCodePage(uint32_t index);
-
-/// Unflags a RAM region as code, the code cache will no longer be notified when writes occur.
-void ClearRAMCodePage(uint32_t index);
-
-/// Clears all code bits for RAM regions.
-void ClearRAMCodePageFlags();
-
-/// Returns the number of cycles stolen by DMA RAM access.
-ALWAYS_INLINE TickCount GetDMARAMTickCount(uint32_t word_count)
-{
-  // DMA is using DRAM Hyper Page mode, allowing it to access DRAM rows at 1 clock cycle per word (effectively around
-  // 17 clks per 16 words, due to required row address loading, probably plus some further minimal overload due to
-  // refresh cycles). This is making DMA much faster than CPU memory accesses (CPU DRAM access takes 1 opcode cycle
-  // plus 6 waitstates, ie. 7 cycles in total).
-  return static_cast<TickCount>(word_count + ((word_count + 15) / 16));
-}
-
-} // namespace Bus

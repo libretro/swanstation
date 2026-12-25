@@ -131,7 +131,7 @@ public:
   std::string GetBIOSDirectory();
 
   /// Loads the BIOS image for the specified region.
-  std::optional<std::vector<uint8_t>> GetBIOSImage(ConsoleRegion region);
+  bool GetBIOSImage(ConsoleRegion region, uint8_t* image);
 
   void OnRunningGameChanged(const std::string& path, cd_image_t* image, const std::string& game_code,
                             const std::string& game_title);
@@ -172,7 +172,7 @@ private:
   /// Updates software cursor state, based on controllers.
   void UpdateSoftwareCursor();
 
-  std::optional<std::vector<uint8_t>> FindBIOSImageInDirectory(ConsoleRegion region, const char* directory);
+  bool FindBIOSImageInDirectory(ConsoleRegion region, const char* directory, uint8_t* image);
   bool HasCoreVariablesChanged();
   void InitInterfaces();
   void InitLogging();

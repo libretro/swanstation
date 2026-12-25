@@ -1,61 +1,41 @@
-#pragma once
-#include "types.h"
-#include <cstring>
-#include <optional>
-#include <string>
-#include <vector>
-namespace BIOS {
+#ifndef SWANSTATION_CORE_BIOS_H
+#define SWANSTATION_CORE_BIOS_H
 
-inline constexpr uint32_t BIOS_BASE = 0x1FC00000, BIOS_SIZE = 0x80000, BIOS_SIZE_PS2 = 0x400000, BIOS_SIZE_PS3 = 0x3E66F0;
+#include <stddef.h>
 
-using Image = std::vector<uint8_t>;
+#include <boolean.h>
+#include <retro_common_api.h>
 
-struct Hash
+#include "c_types.h"
+
+RETRO_BEGIN_DECLS
+
+#define BIOS_BASE     0x1FC00000u
+#define BIOS_SIZE     0x80000u
+#define BIOS_MASK     (BIOS_SIZE - 1u)
+/* The files of these start with a BIOS of the usual size. */
+#define BIOS_SIZE_PS2 0x400000u
+#define BIOS_SIZE_PS3 0x3E66F0u
+
+typedef struct bios_info
 {
-  uint8_t bytes[16];
+   const char   *description;
+   ConsoleRegion region; /* CONSOLE_REGION_AUTO: any */
+   bool          patch_compatible;
+   uint8_t       hash[16]; /* MD5 */
+} bios_info_t;
 
-  ALWAYS_INLINE bool operator==(const Hash& bh) const { return (std::memcmp(bytes, bh.bytes, sizeof(bytes)) == 0); }
-};
+/* The first BIOS_SIZE bytes of a file, which has to have one of the sizes above. */
+bool bios_load_image(const char *path, uint8_t *image);
 
-struct ImageInfo
-{
-  const char* description;
-  ConsoleRegion region;
-  Hash hash;
-  bool patch_compatible;
-};
+/* All images are BIOS_SIZE bytes. NULL if it is not a known one. */
+const bios_info_t *bios_info(const uint8_t *image);
 
-#pragma pack(push, 1)
-struct PSEXEHeader
-{
-  char id[8];            // 0x000-0x007 PS-X EXE
-  char pad1[8];          // 0x008-0x00F
-  uint32_t initial_pc;        // 0x010
-  uint32_t initial_gp;        // 0x014
-  uint32_t load_address;      // 0x018
-  uint32_t file_size;         // 0x01C excluding 0x800-byte header
-  uint32_t unk0;              // 0x020
-  uint32_t unk1;              // 0x024
-  uint32_t memfill_start;     // 0x028
-  uint32_t memfill_size;      // 0x02C
-  uint32_t initial_sp_base;   // 0x030
-  uint32_t initial_sp_offset; // 0x034
-  uint32_t reserved[5];       // 0x038-0x04B
-  char marker[0x7B4];    // 0x04C-0x7FF
-};
-#pragma pack(pop)
+/* Skips the BIOS's intro; false if this one cannot be patched. */
+bool bios_patch_fast_boot(uint8_t *image);
+/* Starts the program at pc in place of the BIOS's shell. */
+void bios_patch_for_exe(uint8_t *image, uint32_t pc, uint32_t gp, uint32_t sp, uint32_t fp);
 
-Hash GetHash(const uint8_t *image, size_t image_size);
-std::optional<Image> LoadImageFromFile(const char* filename);
+RETRO_END_DECLS
 
-const ImageInfo* GetImageInfoForHash(const Hash& hash);
-const ImageInfo* GetImageInfo(const Image& image);
-
-void PatchBIOS(uint8_t* image, uint32_t image_size, uint32_t address, uint32_t value, uint32_t mask = UINT32_C(0xFFFFFFFF));
-
-bool PatchBIOSFastBoot(uint8_t* image, uint32_t image_size, const Hash& hash);
-bool PatchBIOSForEXE(uint8_t* image, uint32_t image_size, uint32_t r_pc, uint32_t r_gp, uint32_t r_sp, uint32_t r_fp);
-
-bool IsValidPSExeHeader(const PSEXEHeader& header, uint32_t file_size);
-DiscRegion GetPSExeDiscRegion(const PSEXEHeader& header);
-} // namespace BIOS
+#endif

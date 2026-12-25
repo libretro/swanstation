@@ -1,5 +1,6 @@
 #include "shader_cache.h"
 #include "../file_system.h"
+#include "../file_view.h"
 #include "../log.h"
 #include "context.h"
 #include "util.h"
@@ -162,8 +163,8 @@ bool ShaderCache::CreateNewPipelineCache()
 bool ShaderCache::ReadExistingPipelineCache()
 {
   // The driver copies what it keeps, so the file is lent to it for the call.
-  FileSystem::BorrowedFile file;
-  if (!FileSystem::BorrowFile(&file, m_pipeline_cache_filename.c_str()))
+  file_view_t file;
+  if (!file_view_open(&file, m_pipeline_cache_filename.c_str()))
     return false;
 
   bool result = false;
@@ -186,7 +187,7 @@ bool ShaderCache::ReadExistingPipelineCache()
     }
   }
 
-  FileSystem::ReturnFile(&file);
+  file_view_close(&file);
   return result;
 }
 

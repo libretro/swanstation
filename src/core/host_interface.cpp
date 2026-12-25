@@ -88,12 +88,11 @@ void HostInterface::AddFormattedOSDMessage(float duration, const char* format, .
   AddOSDMessage(std::move(message), duration);
 }
 
-std::optional<std::vector<uint8_t>> HostInterface::GetBIOSImage(ConsoleRegion region)
+bool HostInterface::GetBIOSImage(ConsoleRegion region, uint8_t* image)
 {
-  std::string bios_dir = GetBIOSDirectory();
-
+  const std::string bios_dir = GetBIOSDirectory();
   if (bios_dir.empty())
-    return std::nullopt;
+    return false;
 
   std::string bios_name;
   switch (region)
@@ -112,19 +111,13 @@ std::optional<std::vector<uint8_t>> HostInterface::GetBIOSImage(ConsoleRegion re
       break;
   }
 
-  //auto-detect
-  if (bios_name.empty())
-    return FindBIOSImageInDirectory(region, bios_dir.c_str());
-
-  // try the configured path
-  std::optional<BIOS::Image> image = BIOS::LoadImageFromFile(
-    StringUtil::StdStringFromFormat("%s" FS_OSPATH_SEPARATOR_STR "%s", bios_dir.c_str(), bios_name.c_str()).c_str());
-  if (!image.has_value())
-    return FindBIOSImageInDirectory(region, bios_dir.c_str());
-  return image;
+  // Without a configured one, or if it cannot be read, look for one.
+  if (!bios_name.empty() && bios_load_image((bios_dir + FS_OSPATH_SEPARATOR_STR + bios_name).c_str(), image))
+    return true;
+  return FindBIOSImageInDirectory(region, bios_dir.c_str(), image);
 }
 
-std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(ConsoleRegion region, const char* directory)
+bool HostInterface::FindBIOSImageInDirectory(ConsoleRegion region, const char* directory, uint8_t* image)
 {
   Log_InfoPrintf("Searching for a %s BIOS in '%s'...", settings_console_region_display_name(region), directory);
 
@@ -132,13 +125,13 @@ std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(Cons
   FileSystem::FindFiles(
     directory, "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES | FILESYSTEM_FIND_RELATIVE_PATHS, &results);
 
+  // A known one of another region.
   std::string fallback_path;
-  std::optional<BIOS::Image> fallback_image;
-  const BIOS::ImageInfo* fallback_info = nullptr;
+  const bios_info_t* fallback_info = nullptr;
 
   for (const FILESYSTEM_FIND_DATA& fd : results)
   {
-    if (fd.Size != BIOS::BIOS_SIZE && fd.Size != BIOS::BIOS_SIZE_PS2 && fd.Size != BIOS::BIOS_SIZE_PS3)
+    if (fd.Size != BIOS_SIZE && fd.Size != BIOS_SIZE_PS2 && fd.Size != BIOS_SIZE_PS3)
     {
       Log_WarningPrintf("Skipping '%s': incorrect size", fd.FileName.c_str());
       continue;
@@ -146,42 +139,33 @@ std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(Cons
 
     std::string full_path(
       StringUtil::StdStringFromFormat("%s" FS_OSPATH_SEPARATOR_STR "%s", directory, fd.FileName.c_str()));
-
-    std::optional<BIOS::Image> found_image = BIOS::LoadImageFromFile(full_path.c_str());
-    if (!found_image)
+    if (!bios_load_image(full_path.c_str(), image))
       continue;
 
-    const BIOS::ImageInfo* ii = BIOS::GetImageInfo(*found_image);
-
-    if (ii && (ii->region == CONSOLE_REGION_AUTO || ii->region == region))
+    const bios_info_t* info = bios_info(image);
+    if (info && (info->region == CONSOLE_REGION_AUTO || info->region == region))
     {
-      Log_InfoPrintf("Using BIOS '%s': %s", fd.FileName.c_str(), ii->description);
-      return found_image;
+      Log_InfoPrintf("Using BIOS '%s': %s", fd.FileName.c_str(), info->description);
+      return true;
     }
 
-    // don't let an unknown bios take precedence over a known one
-    if (!fallback_path.empty() && (fallback_info || !ii))
-      continue;
-
-    fallback_path = std::move(full_path);
-    fallback_image = std::move(found_image);
-    fallback_info = ii;
+    if (info && !fallback_info)
+    {
+      fallback_path = std::move(full_path);
+      fallback_info = info;
+    }
   }
 
-  if (!fallback_image.has_value())
+  // The images after it were read over it.
+  if (!fallback_info || !bios_load_image(fallback_path.c_str(), image))
   {
-    Log_InfoPrintf("No BIOS image found for %s region",
-      settings_console_region_display_name(region));
-    return std::nullopt;
+    Log_InfoPrintf("No BIOS image found for %s region", settings_console_region_display_name(region));
+    return false;
   }
-
-  if (!fallback_info)
-    return std::nullopt;
 
   Log_WarningPrintf("Falling back to possibly-incompatible image '%s': %s", fallback_path.c_str(),
-    fallback_info->description);
-
-  return fallback_image;
+                    fallback_info->description);
+  return true;
 }
 
 void HostInterface::FixIncompatibleSettings(bool display_osd_messages)
@@ -242,7 +226,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
         g_settings.cpu_fastmem_rewrite != old_settings.cpu_fastmem_rewrite)
     {
       CPU::CodeCache::Reinitialize();
-      CPU::ClearICache();
+      cpu_clear_icache();
     }
 
     if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER &&
@@ -257,7 +241,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
         CPU::CodeCache::Flush();
 
       if (g_settings.cpu_recompiler_icache != old_settings.cpu_recompiler_icache)
-        CPU::ClearICache();
+        cpu_clear_icache();
     }
 
     if (g_settings.gpu_resolution_scale != old_settings.gpu_resolution_scale ||

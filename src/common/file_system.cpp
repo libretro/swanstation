@@ -241,47 +241,6 @@ std::string BuildRelativePath(const std::string_view& filename, const std::strin
   return new_string;
 }
 
-bool BorrowFile(BorrowedFile* file, const char* filename)
-{
-  void* data = nullptr;
-  int64_t size = 0;
-
-  file->data = nullptr;
-  file->size = 0;
-  file->mapping = nullptr;
-  file->buffer = nullptr;
-
-  if (!filestream_read_file_or_map(filename, &data, &size, RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS,
-                                   &file->mapping))
-    return false;
-
-  if (!file->mapping)
-    file->buffer = data;
-
-  if (size < 0 || static_cast<uint64_t>(size) > SIZE_MAX)
-  {
-    ReturnFile(file);
-    return false;
-  }
-
-  file->data = static_cast<const uint8_t*>(data);
-  file->size = static_cast<size_t>(size);
-  return true;
-}
-
-void ReturnFile(BorrowedFile* file)
-{
-  if (file->mapping)
-    filestream_close(file->mapping);
-  else
-    std::free(file->buffer);
-
-  file->data = nullptr;
-  file->size = 0;
-  file->mapping = nullptr;
-  file->buffer = nullptr;
-}
-
 bool WriteBinaryFile(const char* filename, const void* data, size_t data_length)
 {
   RFILE *fp = OpenRFile(filename, "wb");

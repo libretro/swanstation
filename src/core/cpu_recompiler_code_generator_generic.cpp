@@ -28,7 +28,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
   if (address.IsConstant() && !SpeculativeIsCacheIsolated())
   {
     TickCount read_ticks;
-    void* ptr = GetDirectReadMemoryPointer(
+    void* ptr = cpu_direct_read_pointer(
       static_cast<uint32_t>(address.constant_value),
       (size == RegSize_8) ? MEMORY_ACCESS_SIZE_BYTE :
                             ((size == RegSize_16) ? MEMORY_ACCESS_SIZE_HALFWORD : MEMORY_ACCESS_SIZE_WORD),
@@ -37,10 +37,10 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
     {
       Value result = m_register_cache.AllocateScratch(size);
 
-      if (SETTINGS_USING_FASTMEM() && Bus::IsRAMAddress(static_cast<uint32_t>(address.constant_value)))
+      if (SETTINGS_USING_FASTMEM() && BUS_IS_RAM_ADDRESS(static_cast<uint32_t>(address.constant_value)))
       {
         // have to mask away the high bits for mirrors, since we don't map them in fastmem
-        EmitLoadGuestRAMFastmem(Value::FromConstantU32(static_cast<uint32_t>(address.constant_value) & Bus::g_ram_mask),
+        EmitLoadGuestRAMFastmem(Value::FromConstantU32(static_cast<uint32_t>(address.constant_value) & g_ram_mask),
                                 size, result);
       }
       else
@@ -56,7 +56,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
   Value result = m_register_cache.AllocateScratch(HostPointerSize);
 
   const bool use_fastmem =
-    (address_spec ? Bus::CanUseFastmemForAddress(*address_spec) : true) && !SpeculativeIsCacheIsolated();
+    (address_spec ? bus_can_use_fastmem_for_address(*address_spec) : true) && !SpeculativeIsCacheIsolated();
 
   if (SETTINGS_USING_FASTMEM() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
@@ -99,10 +99,7 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
 {
   if (address.IsConstant() && !SpeculativeIsCacheIsolated())
   {
-    void* ptr = GetDirectWriteMemoryPointer(
-      static_cast<uint32_t>(address.constant_value),
-      (size == RegSize_8) ? MEMORY_ACCESS_SIZE_BYTE :
-                            ((size == RegSize_16) ? MEMORY_ACCESS_SIZE_HALFWORD : MEMORY_ACCESS_SIZE_WORD));
+    void* ptr = cpu_direct_write_pointer(static_cast<uint32_t>(address.constant_value));
     if (ptr)
     {
       if (value.size != size)
@@ -115,7 +112,7 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
   }
 
   const bool use_fastmem =
-    (address_spec ? Bus::CanUseFastmemForAddress(*address_spec) : true) && !SpeculativeIsCacheIsolated();
+    (address_spec ? bus_can_use_fastmem_for_address(*address_spec) : true) && !SpeculativeIsCacheIsolated();
 
   if (SETTINGS_USING_FASTMEM() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {

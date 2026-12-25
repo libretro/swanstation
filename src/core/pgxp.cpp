@@ -22,6 +22,8 @@
 #include "bus.h"
 #include "cpu_core.h"
 #include "settings.h"
+#include <cstdio>
+#include <cstdlib>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -29,8 +31,8 @@ namespace PGXP {
 
 inline constexpr uint32_t VERTEX_CACHE_WIDTH = 0x800 * 2, VERTEX_CACHE_HEIGHT = 0x800 * 2,
                      VERTEX_CACHE_SIZE = VERTEX_CACHE_WIDTH * VERTEX_CACHE_HEIGHT,
-                     PGXP_MEM_SIZE = (Bus::RAM_8MB_SIZE + CPU::DCACHE_SIZE) / 4,
-                     PGXP_MEM_SCRATCH_OFFSET = Bus::RAM_8MB_SIZE / 4;
+                     PGXP_MEM_SIZE = (RAM_8MB_SIZE + CPU::DCACHE_SIZE) / 4,
+                     PGXP_MEM_SCRATCH_OFFSET = RAM_8MB_SIZE / 4;
 
 #define NONE 0
 #define ALL 0xFFFFFFFF
@@ -164,8 +166,8 @@ ALWAYS_INLINE_RELEASE PGXP_value* GetPtr(uint32_t addr)
     return &Mem[PGXP_MEM_SCRATCH_OFFSET + ((addr & CPU::DCACHE_OFFSET_MASK) >> 2)];
 
   const uint32_t paddr = (addr & CPU_PHYSICAL_MEMORY_ADDRESS_MASK);
-  if (paddr < Bus::RAM_MIRROR_END)
-    return &Mem[(paddr & Bus::g_ram_mask) >> 2];
+  if (paddr < RAM_MIRROR_END)
+    return &Mem[(paddr & g_ram_mask) >> 2];
   else
     return nullptr;
 }

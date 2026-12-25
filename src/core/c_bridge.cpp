@@ -2,6 +2,7 @@
 
 #include "bus.h"
 #include "cpu_code_cache.h"
+#include "cpu_core_private.h"
 #include "gpu.h"
 #include "host_display.h"
 #include "host_interface.h"
@@ -11,6 +12,46 @@
 #include <cstring>
 
 #include <compat/strl.h>
+
+void cpu_raise_exception(uint32_t excode)
+{
+  CPU::RaiseException(static_cast<CPU::Exception>(excode));
+}
+
+void cpu_raise_exception_at(uint32_t cause, uint32_t epc)
+{
+  CPU::RaiseException(cause, epc);
+}
+
+void cpu_update_fastmem_base(void)
+{
+  CPU::UpdateFastmemBase();
+}
+
+void cpu_code_cache_invalidate_page(uint32_t page_index)
+{
+  CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
+}
+
+uint32_t gpu_read_register(uint32_t offset)
+{
+  return g_gpu->ReadRegister(offset);
+}
+
+void gpu_write_register(uint32_t offset, uint32_t value)
+{
+  g_gpu->WriteRegister(offset, value);
+}
+
+void host_report_error(const char* message)
+{
+  g_host_interface->ReportError(message);
+}
+
+uint32_t system_frame_number(void)
+{
+  return System::GetFrameNumber();
+}
 
 void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count)
 {

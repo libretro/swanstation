@@ -3024,10 +3024,10 @@ CodeGenerator::SpeculativeValue CodeGenerator::SpeculativeReadMemory(VirtualMemo
     return value;
   }
 
-  if (Bus::IsRAMAddress(phys_addr))
+  if (BUS_IS_RAM_ADDRESS(phys_addr))
   {
-    uint32_t ram_offset = phys_addr & Bus::g_ram_mask;
-    std::memcpy(&value, &Bus::g_ram[ram_offset], sizeof(value));
+    uint32_t ram_offset = phys_addr & g_ram_mask;
+    std::memcpy(&value, &g_ram[ram_offset], sizeof(value));
     return value;
   }
 
@@ -3045,7 +3045,7 @@ void CodeGenerator::SpeculativeWriteMemory(uint32_t address, SpeculativeValue va
     return;
   }
 
-  if ((phys_addr & DCACHE_LOCATION_MASK) == DCACHE_LOCATION || Bus::IsRAMAddress(phys_addr))
+  if ((phys_addr & DCACHE_LOCATION_MASK) == DCACHE_LOCATION || BUS_IS_RAM_ADDRESS(phys_addr))
     m_speculative_constants.memory.emplace(address, value);
 }
 

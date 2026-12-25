@@ -22,42 +22,6 @@ ALWAYS_INLINE void CheckForPendingInterrupt()
 void DispatchInterrupt();
 void UpdateDebugDispatcherFlag();
 
-// icache stuff
-ALWAYS_INLINE bool IsCachedAddress(VirtualMemoryAddress address)
-{
-  // KUSEG, KSEG0
-  return (address >> 29) <= 4;
-}
-ALWAYS_INLINE uint32_t GetICacheLine(VirtualMemoryAddress address)
-{
-  return ((address >> 4) & 0xFFu);
-}
-ALWAYS_INLINE uint32_t GetICacheLineOffset(VirtualMemoryAddress address)
-{
-  return (address & (ICACHE_LINE_SIZE - 1));
-}
-ALWAYS_INLINE uint32_t GetICacheTagForAddress(VirtualMemoryAddress address)
-{
-  return (address & ICACHE_TAG_ADDRESS_MASK);
-}
-ALWAYS_INLINE uint32_t GetICacheTagMaskForAddress(VirtualMemoryAddress address)
-{
-  static const uint32_t mask[4] = {ICACHE_TAG_ADDRESS_MASK | 1, ICACHE_TAG_ADDRESS_MASK | 2, ICACHE_TAG_ADDRESS_MASK | 4,
-                              ICACHE_TAG_ADDRESS_MASK | 8};
-  return mask[(address >> 2) & 0x03u];
-}
-
-ALWAYS_INLINE bool CompareICacheTag(VirtualMemoryAddress address)
-{
-  const uint32_t line = GetICacheLine(address);
-  return ((g_state.icache_tags[line] & GetICacheTagMaskForAddress(address)) == GetICacheTagForAddress(address));
-}
-
-TickCount GetInstructionReadTicks(VirtualMemoryAddress address);
-TickCount GetICacheFillTicks(VirtualMemoryAddress address);
-uint32_t FillICache(VirtualMemoryAddress address);
-void CheckAndUpdateICacheTags(uint32_t line_count, TickCount uncached_ticks);
-
 ALWAYS_INLINE Segment GetSegmentForAddress(VirtualMemoryAddress address)
 {
   switch ((address >> 29))
@@ -86,19 +50,6 @@ ALWAYS_INLINE PhysicalMemoryAddress VirtualAddressToPhysical(VirtualMemoryAddres
 {
   return (address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK);
 }
-
-// defined in bus.cpp - memory access functions which return false if an exception was thrown.
-bool FetchInstruction();
-bool FetchInstructionForInterpreterFallback();
-bool SafeReadInstruction(VirtualMemoryAddress addr, uint32_t* value);
-bool ReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value);
-bool ReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value);
-bool ReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value);
-bool WriteMemoryByte(VirtualMemoryAddress addr, uint32_t value);
-bool WriteMemoryHalfWord(VirtualMemoryAddress addr, uint32_t value);
-bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
-void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size, TickCount* read_ticks);
-void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size);
 
 ALWAYS_INLINE void AddGTETicks(TickCount ticks)
 {

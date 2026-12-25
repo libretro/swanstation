@@ -1,7 +1,7 @@
 add_library(core
-    bios.cpp
+    bios.c
     bios.h
-    bus.cpp
+    bus.c
     bus.h
     c_bridge.cpp
     c_bridge.h
@@ -10,7 +10,7 @@ add_library(core
     cdrom.h
     cdrom_async_reader.c
     cdrom_async_reader.h
-    cheats.cpp
+    cheats.c
     cheats.h
     controller.c
     controller.h
@@ -23,6 +23,8 @@ add_library(core
     cpu_types.h
     dma.c
     dma.h
+    exe_loader.c
+    exe_loader.h
     gpu.cpp
     gpu.h
     gpu_backend.cpp
@@ -50,7 +52,7 @@ add_library(core
     host_interface.h
     interrupt_controller.c
     interrupt_controller.h
-    libcrypt_game_codes.cpp
+    libcrypt_game_codes.c
     libcrypt_game_codes.h
     mdec.c
     mdec.h
@@ -60,8 +62,6 @@ add_library(core
     pad.h
     pgxp.cpp
     pgxp.h
-    psf_loader.cpp
-    psf_loader.h
     resources.c
     resources.h
     save_state_version.h

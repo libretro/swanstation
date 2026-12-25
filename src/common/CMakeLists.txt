@@ -15,6 +15,8 @@ add_library(common
   fifo_queue.h
   file_system.cpp
   file_system.h
+  file_view.c
+  file_view.h
   image.cpp
   image.h
   gl/loader.c

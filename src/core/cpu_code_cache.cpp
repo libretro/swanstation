@@ -205,7 +205,7 @@ static void UnlinkBlock(CodeBlock* block);
 static void ClearState();
 
 static BlockMap s_blocks;
-static std::array<std::vector<CodeBlock*>, Bus::RAM_8MB_CODE_PAGE_COUNT> m_ram_block_map;
+static std::array<std::vector<CodeBlock*>, RAM_MAX_NUM_PAGES> m_ram_block_map;
 
 #ifdef WITH_RECOMPILER
 static HostCodeMap s_host_code_map;
@@ -246,7 +246,7 @@ void Initialize()
 
 void ClearState()
 {
-  Bus::ClearRAMCodePageFlags();
+  bus_clear_ram_code_pages();
   for (auto& it : m_ram_block_map)
     it.clear();
 
@@ -283,7 +283,7 @@ static void ExecuteImpl()
   {
     if (HasPendingInterrupt())
     {
-      SafeReadInstruction(g_state.regs.pc, &g_state.next_instruction.bits);
+      cpu_safe_read_instruction(g_state.regs.pc, &g_state.next_instruction.bits);
       DispatchInterrupt();
     }
 
@@ -302,7 +302,7 @@ static void ExecuteImpl()
 
     reexecute_block:
       if (g_settings.cpu_recompiler_icache)
-        CheckAndUpdateICacheTags(block->icache_line_count, block->uncached_fetch_ticks);
+        cpu_check_icache_tags(block->icache_line_count, block->uncached_fetch_ticks);
 
       InterpretCachedBlock<pgxp_mode>(*block);
 
@@ -510,7 +510,7 @@ bool RevalidateBlock(CodeBlock* block, bool allow_flush)
   for (const CodeBlockInstruction& cbi : block->instructions)
   {
     uint32_t new_code = 0;
-    SafeReadInstruction(cbi.pc, &new_code);
+    cpu_safe_read_instruction(cbi.pc, &new_code);
     if (cbi.instruction.bits != new_code)
       goto recompile;
   }
@@ -593,7 +593,7 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   for (;;)
   {
     CodeBlockInstruction cbi = {};
-    if (!SafeReadInstruction(pc, &cbi.instruction.bits) || !IsInvalidInstruction(cbi.instruction))
+    if (!cpu_safe_read_instruction(pc, &cbi.instruction.bits) || !IsInvalidInstruction(cbi.instruction))
       break;
 
     cbi.pc = pc;
@@ -608,13 +608,13 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     if (g_settings.cpu_recompiler_icache)
     {
-      const uint32_t icache_line = GetICacheLine(pc);
+      const uint32_t icache_line = CPU_ICACHE_LINE(pc);
       if (icache_line != last_cache_line)
       {
         block->icache_line_count++;
         last_cache_line = icache_line;
       }
-      block->uncached_fetch_ticks += GetInstructionReadTicks(pc);
+      block->uncached_fetch_ticks += cpu_instruction_read_ticks(pc);
     }
 
     block->contains_loadstore_instructions |= cbi.is_load_instruction;
@@ -784,7 +784,7 @@ void InvalidateBlocksWithPageIndex(uint32_t page_index)
 
   // Block will be re-added next execution.
   blocks.clear();
-  Bus::ClearRAMCodePage(page_index);
+  bus_clear_ram_code_page(page_index);
 }
 
 void InvalidateAll()
@@ -796,7 +796,7 @@ void InvalidateAll()
       InvalidateBlock(block, false);
   }
 
-  Bus::ClearRAMCodePageFlags();
+  bus_clear_ram_code_pages();
   for (auto& it : m_ram_block_map)
     it.clear();
 }
@@ -832,7 +832,7 @@ void AddBlockToPageMap(CodeBlock* block)
   for (uint32_t page = start_page; page <= end_page; page++)
   {
     m_ram_block_map[page].push_back(block);
-    Bus::SetRAMCodePage(page);
+    bus_set_ram_code_page(page);
   }
 }
 
@@ -958,7 +958,7 @@ bool InitializeFastmem()
     return false;
   }
 
-  Bus::UpdateFastmemViews(mode);
+  bus_update_fastmem_views(mode);
   CPU::UpdateFastmemBase();
   return true;
 }
@@ -966,7 +966,7 @@ bool InitializeFastmem()
 void ShutdownFastmem()
 {
   page_fault_handler_remove();
-  Bus::UpdateFastmemViews(CPU_FASTMEM_MODE_DISABLED);
+  bus_update_fastmem_views(CPU_FASTMEM_MODE_DISABLED);
   CPU::UpdateFastmemBase();
 }
 
@@ -975,7 +975,7 @@ void ShutdownFastmem()
 bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
 {
   if (static_cast<uint8_t*>(fault_address) < g_state.fastmem_base ||
-      (static_cast<uint8_t*>(fault_address) - g_state.fastmem_base) >= static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE))
+      (static_cast<uint8_t*>(fault_address) - g_state.fastmem_base) >= static_cast<ptrdiff_t>(FASTMEM_REGION_SIZE))
   {
     return false;
   }
@@ -1000,11 +1000,11 @@ bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write
     Recompiler::LoadStoreBackpatchInfo& lbi = *bpi_iter;
     if (lbi.host_pc == exception_pc)
     {
-      if (is_write && !g_state.cop0_regs.sr.Isc && Bus::IsRAMAddress(fastmem_address))
+      if (is_write && !g_state.cop0_regs.sr.Isc && BUS_IS_RAM_ADDRESS(fastmem_address))
       {
         // this is probably a code page, since we aren't going to fault due to requiring fastmem on RAM.
-        const uint32_t code_page_index = Bus::GetRAMCodePageIndex(fastmem_address);
-        if (Bus::IsRAMCodePage(code_page_index))
+        const uint32_t code_page_index = BUS_RAM_PAGE_INDEX(fastmem_address);
+        if (g_ram_code_pages[code_page_index])
         {
           if (++lbi.fault_count < CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM)
           {

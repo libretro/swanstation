@@ -41,6 +41,8 @@
 #                                     mirrors in every width before and after a save state
 #   cheats                            the codes of tests/cheats.txt, compared with
 #                                     tests/cheats.expected
+#   exe                               PS-EXE and PSF programs, with libraries, longer than their file
+#                                     and broken, against the words RAM must hold
 #   cdcommands                        the CD-ROM's commands, their answers and interrupts, seeks, data
 #                                     by register and by DMA, CD audio with reports and XA audio,
 #                                     compared with tests/cd_commands.expected, read ahead by a
@@ -425,6 +427,33 @@ case "$SUITE" in
 
   cheats)
     FE_CHEATS="$TESTS/cheats.txt" run_golden cheats 60 160 28
+    ;;
+
+  exe)
+    build_rom cheats
+    python3 "$TESTS/make_exe.py" "$WORK"
+    for c in one.exe=0x10000:1:0:1536,0x11800:0:0:16 tail.exe=0x10000:1:0:1536,0x11800:0:0:16 \
+      two.psf=0x10000:1:0:1536,0x11800:0:0:16 \
+      main.psf=0x10000:3:0:2048,0x12000:2:0:2048,0x14000:0:0:16,0x18000:4:0:1024 \
+      bad1.psf= bad2.psf= bad3.psf= bad4.psf=; do
+      file=${c%%=*}
+      want=${c#*=}
+      rc=0
+      RAMDUMP=0x10000:12288 run_rom cheats 1 0 20 "$WORK/$file" > /dev/null || rc=$?
+      if [ -z "$want" ]; then
+        # These must not load, and not crash either.
+        if ! grep -q "^load failed" "$WORK/run.log" || grep -qE "runtime error|Sanitizer" "$WORK/run.log"; then
+          cat "$WORK/run.log"
+          echo "exe: $file: expected not to load"
+          exit 1
+        fi
+      elif [ $rc -ne 0 ] || ! python3 "$TESTS/check_exe.py" "$WORK/run.log" $(echo "$want" | tr , ' '); then
+        grep -v "^0" "$WORK/run.log" || true
+        echo "exe: $file failed"
+        exit 1
+      fi
+    done
+    echo "exe: passed"
     ;;
 
   cdcommands)

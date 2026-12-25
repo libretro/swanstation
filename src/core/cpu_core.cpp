@@ -67,7 +67,7 @@ void Reset()
   g_state.load_delay_reg = CPU_REG_COUNT;
   g_state.next_load_delay_reg = CPU_REG_COUNT;
 
-  ClearICache();
+  cpu_clear_icache();
   UpdateFastmemBase();
 
   GTE::Reset();
@@ -111,7 +111,7 @@ bool DoState(state_wrapper_t* sw)
     return false;
 
   if (sw->version < 48)
-    ClearICache();
+    cpu_clear_icache();
   else
   {
     STATE_DO(sw, g_state.icache_tags);
@@ -142,7 +142,7 @@ void UpdateFastmemBase()
   if (g_state.cop0_regs.sr.Isc)
     g_state.fastmem_base = nullptr;
   else
-    g_state.fastmem_base = Bus::GetFastmemBase();
+    g_state.fastmem_base = bus_fastmem_base();
 }
 
 ALWAYS_INLINE_RELEASE void SetPC(uint32_t new_pc)
@@ -265,7 +265,7 @@ ALWAYS_INLINE_RELEASE static void FlushPipeline()
   g_state.current_instruction_pc = g_state.regs.pc;
 
   // prefetch the next instruction
-  FetchInstruction();
+  cpu_fetch_instruction();
 
   // and set it as the next one to execute
   g_state.current_instruction.bits = g_state.next_instruction.bits;
@@ -950,7 +950,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint8_t value;
-      if (!ReadMemoryByte(addr, &value))
+      if (!cpu_read_memory_byte(addr, &value))
         return;
 
       const uint32_t sxvalue = static_cast<uint32_t>(static_cast<int8_t>(value));
@@ -969,7 +969,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint16_t value;
-      if (!ReadMemoryHalfWord(addr, &value))
+      if (!cpu_read_memory_halfword(addr, &value))
         return;
 
       const uint32_t sxvalue = static_cast<uint32_t>(static_cast<int16_t>(value));
@@ -987,7 +987,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint32_t value;
-      if (!ReadMemoryWord(addr, &value))
+      if (!cpu_read_memory_word(addr, &value))
         return;
 
       WriteRegDelayed(inst.i.rt, value);
@@ -1004,7 +1004,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint8_t value;
-      if (!ReadMemoryByte(addr, &value))
+      if (!cpu_read_memory_byte(addr, &value))
         return;
 
       const uint32_t zxvalue = static_cast<uint32_t>(value);
@@ -1022,7 +1022,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint16_t value;
-      if (!ReadMemoryHalfWord(addr, &value))
+      if (!cpu_read_memory_halfword(addr, &value))
         return;
 
       const uint32_t zxvalue = static_cast<uint32_t>(value);
@@ -1042,7 +1042,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint32_t aligned_value;
-      if (!ReadMemoryWord(aligned_addr, &aligned_value))
+      if (!cpu_read_memory_word(aligned_addr, &aligned_value))
         return;
 
       // Bypasses load delay. No need to check the old value since this is the delay slot or it's not relevant.
@@ -1074,7 +1074,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
-      WriteMemoryByte(addr, value);
+      cpu_write_memory_byte(addr, value);
 
       if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SB(inst.bits, static_cast<uint8_t>(value), addr);
@@ -1088,7 +1088,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
-      WriteMemoryHalfWord(addr, value);
+      cpu_write_memory_halfword(addr, value);
 
       if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SH(inst.bits, static_cast<uint16_t>(value), addr);
@@ -1102,7 +1102,7 @@ restart_instruction:
         Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
-      WriteMemoryWord(addr, value);
+      cpu_write_memory_word(addr, value);
 
       if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SW(inst.bits, value, addr);
@@ -1120,7 +1120,7 @@ restart_instruction:
       const uint32_t reg_value = ReadReg(inst.i.rt);
       const uint8_t shift = (static_cast<uint8_t>(addr) & uint8_t(3)) * uint8_t(8);
       uint32_t mem_value;
-      if (!ReadMemoryWord(aligned_addr, &mem_value))
+      if (!cpu_read_memory_word(aligned_addr, &mem_value))
         return;
 
       uint32_t new_value;
@@ -1135,7 +1135,7 @@ restart_instruction:
         new_value = (mem_value & mem_mask) | (reg_value << shift);
       }
 
-      WriteMemoryWord(aligned_addr, new_value);
+      cpu_write_memory_word(aligned_addr, new_value);
 
       if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SW(inst.bits, new_value, addr);
@@ -1352,7 +1352,7 @@ restart_instruction:
 
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       uint32_t value;
-      if (!ReadMemoryWord(addr, &value))
+      if (!cpu_read_memory_word(addr, &value))
         return;
 
       StallUntilGTEComplete();
@@ -1375,7 +1375,7 @@ restart_instruction:
 
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt)));
-      WriteMemoryWord(addr, value);
+      cpu_write_memory_word(addr, value);
 
       if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SWC2(inst.bits, value, addr);
@@ -1399,7 +1399,7 @@ restart_instruction:
     default:
     {
       uint32_t ram_value;
-      if (SafeReadInstruction(g_state.current_instruction_pc, &ram_value) &&
+      if (cpu_safe_read_instruction(g_state.current_instruction_pc, &ram_value) &&
           ram_value != g_state.current_instruction.bits)
       {
         g_state.current_instruction.bits = ram_value;
@@ -1416,7 +1416,7 @@ void DispatchInterrupt()
 {
   // If the instruction we're about to execute is a GTE instruction, delay dispatching the interrupt until the next
   // instruction. For some reason, if we don't do this, we end up with incorrectly sorted polygons and flickering..
-  SafeReadInstruction(g_state.regs.pc, &g_state.next_instruction.bits);
+  cpu_safe_read_instruction(g_state.regs.pc, &g_state.next_instruction.bits);
   if (g_state.next_instruction.op == CPU_OP_COP2 && !CPU_INSTRUCTION_IS_COP_COMMON(g_state.next_instruction))
   {
     StallUntilGTEComplete();
@@ -1503,7 +1503,7 @@ static void ExecuteImpl()
       g_state.exception_raised = false;
 
       // fetch the next instruction - even if this fails, it'll still refetch on the flush so we can continue
-      if (!FetchInstruction())
+      if (!cpu_fetch_instruction())
         continue;
 
       // execute the instruction we previously fetched
@@ -1593,7 +1593,7 @@ template<PGXPMode pgxp_mode>
 void InterpretUncachedBlock()
 {
   g_state.regs.npc = g_state.regs.pc;
-  if (!FetchInstructionForInterpreterFallback())
+  if (!cpu_fetch_instruction_uncached())
     return;
 
   // At this point, pc contains the last address executed (in the previous block). The instruction has not been fetched
@@ -1616,7 +1616,7 @@ void InterpretUncachedBlock()
     const bool branch = IsBranchInstruction(g_state.current_instruction);
     if (!g_state.current_instruction_in_branch_delay_slot || branch)
     {
-      if (!FetchInstructionForInterpreterFallback())
+      if (!cpu_fetch_instruction_uncached())
         break;
     }
     else

@@ -1114,7 +1114,7 @@ void* HostInterface::retro_get_memory_data(unsigned id)
   {
     case RETRO_MEMORY_SYSTEM_RAM:
       if (!System::IsShutdown())
-        return Bus::g_ram;
+        return g_ram;
       break;
     case RETRO_MEMORY_SAVE_RAM:
     {
@@ -1137,7 +1137,7 @@ size_t HostInterface::retro_get_memory_size(unsigned id)
   switch (id)
   {
     case RETRO_MEMORY_SYSTEM_RAM:
-      return Bus::g_ram_size;
+      return g_ram_size;
 
     case RETRO_MEMORY_SAVE_RAM:
     {
@@ -1154,25 +1154,12 @@ size_t HostInterface::retro_get_memory_size(unsigned id)
 
 void HostInterface::retro_cheat_reset()
 {
-  System::SetCheatList(nullptr);
+  cheats_clear();
 }
 
 void HostInterface::retro_cheat_set(unsigned index, bool enabled, const char* code)
 {
-  CheatList* cl = System::GetCheatList();
-  if (!cl)
-  {
-    System::SetCheatList(std::make_unique<CheatList>());
-    cl = System::GetCheatList();
-  }
-
-  CheatCode cc;
-  cc.description = StringUtil::StdStringFromFormat("Cheat%u", index);
-  cc.enabled     = enabled;
-  if (!CheatList::ParseLibretroCheat(&cc, code))
-    Log_ErrorPrintf("Failed to parse cheat %u '%s'", index, code);
-
-  cl->SetCode(index, std::move(cc));
+  cheats_set(index, enabled, code);
 }
 
 void HostInterface::AcquireHostDisplay()

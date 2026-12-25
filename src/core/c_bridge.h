@@ -14,9 +14,14 @@
 
 RETRO_BEGIN_DECLS
 
-/* Bus */
-extern uint8_t *g_ram;      /* 2 to 8 MB */
-extern uint32_t g_ram_mask; /* the address bits in use */
+/* CPU */
+void cpu_raise_exception(uint32_t excode);
+/* With the bits of cause that say which exception it is, at epc. */
+void cpu_raise_exception_at(uint32_t cause, uint32_t epc);
+/* After RAM was moved. */
+void cpu_update_fastmem_base(void);
+/* Marks the code compiled from a page of RAM as stale. */
+void cpu_code_cache_invalidate_page(uint32_t page_index);
 
 /* Marks the code compiled from word_count words at address as stale. */
 void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count);
@@ -36,6 +41,8 @@ int system_console_region_for_disc_region(int disc_region);
 int system_disc_region_for_image(cd_image_t *image);
 
 /* GPU */
+uint32_t gpu_read_register(uint32_t offset);
+void gpu_write_register(uint32_t offset, uint32_t value);
 bool gpu_is_crtc_scanline_pending(void);
 void gpu_synchronize_crtc(void);
 void gpu_dma_read(uint32_t *words, uint32_t word_count);
@@ -49,6 +56,7 @@ bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, 
 TickCount gpu_crtc_frequency(void);
 
 /* Host */
+void host_report_error(const char *message);
 /* format has one %u. */
 void host_controller_message(const char *format, unsigned number);
 bool host_get_bool_setting(const char *section, const char *key, bool default_value);
@@ -61,6 +69,8 @@ void host_display_get_mouse_position(int32_t *x, int32_t *y);
 /* What controllers see of the mouse, so runahead is told if it moved. */
 void host_display_set_mouse_position(int32_t x, int32_t y);
 void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen);
+/* Frames since the start. */
+uint32_t system_frame_number(void);
 /* The input changed: frames run ahead are not valid any more. */
 void system_set_runahead_replay_flag(void);
 

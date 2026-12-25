@@ -14,6 +14,18 @@
 #define CPU_ICACHE_LINE_SIZE 16u
 #define CPU_ICACHE_LINES     (CPU_ICACHE_SIZE / CPU_ICACHE_LINE_SIZE)
 
+/* The data cache is memory at this physical address, but not in KSEG1. */
+#define CPU_DCACHE_LOCATION      0x1F800000u
+#define CPU_DCACHE_LOCATION_MASK 0xFFFFFC00u
+#define CPU_DCACHE_OFFSET_MASK   0x000003FFu
+
+/* A tag is the address of the line, with a bit set for each of its four words
+ * that is not valid. KUSEG and KSEG0 go through the cache. */
+#define CPU_ICACHE_TAG_ADDRESS_MASK 0xFFFFFFF0u
+#define CPU_ICACHE_INVALID_BITS     0x0Fu
+#define CPU_ICACHE_LINE(address)    (((address) >> 4) & 0xFFu)
+#define CPU_IS_CACHED_ADDRESS(address) (((address) >> 29) <= 4)
+
 typedef union cpu_cache_control
 {
    uint32_t bits;
@@ -133,12 +145,11 @@ namespace CPU {
 
 inline constexpr VirtualMemoryAddress RESET_VECTOR = UINT32_C(0xBFC00000);
 
-inline constexpr PhysicalMemoryAddress DCACHE_LOCATION = UINT32_C(0x1F800000),
-                                       DCACHE_LOCATION_MASK = UINT32_C(0xFFFFFC00),
-                                       DCACHE_OFFSET_MASK = UINT32_C(0x000003FF), DCACHE_SIZE = CPU_DCACHE_SIZE,
-                                       ICACHE_SIZE = CPU_ICACHE_SIZE,
-                                       ICACHE_LINE_SIZE = CPU_ICACHE_LINE_SIZE, ICACHE_LINES = ICACHE_SIZE / ICACHE_LINE_SIZE,
-                                       ICACHE_TAG_ADDRESS_MASK = 0xFFFFFFF0u, ICACHE_INVALID_BITS = 0x0Fu;
+inline constexpr PhysicalMemoryAddress DCACHE_LOCATION = CPU_DCACHE_LOCATION,
+                                       DCACHE_LOCATION_MASK = CPU_DCACHE_LOCATION_MASK,
+                                       DCACHE_OFFSET_MASK = CPU_DCACHE_OFFSET_MASK, DCACHE_SIZE = CPU_DCACHE_SIZE,
+                                       ICACHE_LINE_SIZE = CPU_ICACHE_LINE_SIZE, ICACHE_LINES = CPU_ICACHE_LINES,
+                                       ICACHE_TAG_ADDRESS_MASK = CPU_ICACHE_TAG_ADDRESS_MASK;
 
 typedef ::cpu_cache_control_t CacheControl;
 typedef ::cpu_state_t State;
@@ -149,7 +160,6 @@ void Initialize();
 void Shutdown();
 void Reset();
 bool DoState(state_wrapper_t* sw);
-void ClearICache();
 void UpdateFastmemBase();
 
 /// Executes interpreter loop.
@@ -177,18 +187,6 @@ ALWAYS_INLINE bool InUserMode()
 {
   return g_state.cop0_regs.sr.KUc;
 }
-
-// Memory reads variants which do not raise exceptions.
-// These methods do not support writing to MMIO addresses with side effects, and are
-// thus safe to call from the UI thread in debuggers, for example.
-bool SafeReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value);
-bool SafeReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value);
-bool SafeReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value);
-bool SafeWriteMemoryByte(VirtualMemoryAddress addr, uint8_t value);
-bool SafeWriteMemoryHalfWord(VirtualMemoryAddress addr, uint16_t value);
-bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
-
-// External IRQs
 
 // Breakpoints
 void ClearBreakpoints();
