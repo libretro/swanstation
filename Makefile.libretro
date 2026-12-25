@@ -370,19 +370,15 @@ SOURCES_C += \
 # ---------------------------------------------------------------------
 CORE_SRC_DIR := $(SRC_DIR)/core
 SOURCES_CXX += \
-   $(CORE_SRC_DIR)/analog_controller.cpp \
-   $(CORE_SRC_DIR)/analog_joystick.cpp \
    $(CORE_SRC_DIR)/bios.cpp \
    $(CORE_SRC_DIR)/bus.cpp \
    $(CORE_SRC_DIR)/c_bridge.cpp \
    $(CORE_SRC_DIR)/cdrom.cpp \
    $(CORE_SRC_DIR)/cdrom_async_reader.cpp \
    $(CORE_SRC_DIR)/cheats.cpp \
-   $(CORE_SRC_DIR)/controller.cpp \
    $(CORE_SRC_DIR)/cpu_code_cache.cpp \
    $(CORE_SRC_DIR)/cpu_core.cpp \
    $(CORE_SRC_DIR)/cpu_types.cpp \
-   $(CORE_SRC_DIR)/digital_controller.cpp \
    $(CORE_SRC_DIR)/gpu.cpp \
    $(CORE_SRC_DIR)/gpu_backend.cpp \
    $(CORE_SRC_DIR)/gpu_commands.cpp \
@@ -396,13 +392,8 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/host_display.cpp \
    $(CORE_SRC_DIR)/host_interface.cpp \
    $(CORE_SRC_DIR)/libcrypt_game_codes.cpp \
-   $(CORE_SRC_DIR)/namco_guncon.cpp \
-   $(CORE_SRC_DIR)/negcon.cpp \
-   $(CORE_SRC_DIR)/negcon_rumble.cpp \
    $(CORE_SRC_DIR)/pgxp.cpp \
-   $(CORE_SRC_DIR)/playstation_mouse.cpp \
    $(CORE_SRC_DIR)/psf_loader.cpp \
-   $(CORE_SRC_DIR)/resources.cpp \
    $(CORE_SRC_DIR)/settings.cpp \
    $(CORE_SRC_DIR)/shadergen.cpp \
    $(CORE_SRC_DIR)/spu.cpp \
@@ -410,11 +401,13 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
 
 SOURCES_C += \
+   $(CORE_SRC_DIR)/controller.c \
    $(CORE_SRC_DIR)/dma.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \
    $(CORE_SRC_DIR)/mdec.c \
    $(CORE_SRC_DIR)/memory_card.c \
    $(CORE_SRC_DIR)/pad.c \
+   $(CORE_SRC_DIR)/resources.c \
    $(CORE_SRC_DIR)/sio.c \
    $(CORE_SRC_DIR)/timers.c \
    $(CORE_SRC_DIR)/timing_event.c
@@ -465,6 +458,8 @@ SOURCES_CXX += \
    $(LIBRETRO_SRC_DIR)/libretro_host_display.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_host_interface.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_settings_interface.cpp
+
+SOURCES_C += $(LIBRETRO_SRC_DIR)/libretro_input.c
 
 # ---------------------------------------------------------------------
 # dep/libretro-common

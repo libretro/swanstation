@@ -6,6 +6,7 @@
 
 #include "c_types.h"
 #include "common/state_wrapper.h"
+#include "controller.h"
 #include "memory_card.h"
 
 RETRO_BEGIN_DECLS
@@ -21,10 +22,9 @@ void pad_shutdown(void);
 void pad_reset(void);
 bool pad_do_state(state_wrapper_t *sw);
 
-/* A controller is a Controller object of the C++ side until those are
- * converted. The pad owns what it is given and destroys what it replaces. */
-void *pad_get_controller(uint32_t slot);
-void pad_set_controller(uint32_t slot, void *controller);
+/* The pad owns what it is given and destroys what it replaces. */
+controller_t *pad_get_controller(uint32_t slot);
+void pad_set_controller(uint32_t slot, controller_t *controller);
 memory_card_t *pad_get_memory_card(uint32_t slot);
 void pad_set_memory_card(uint32_t slot, memory_card_t *card);
 

@@ -1,7 +1,7 @@
 #include "cheats.h"
 #include "bus.h"
 #include "common/log.h"
-#include "controller.h"
+#include "pad.h"
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "system.h"
@@ -64,11 +64,11 @@ static uint32_t GetControllerButtonBits()
   uint32_t bits = 0;
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = System::GetController(i);
+    const controller_t* controller = pad_get_controller(i);
     if (!controller)
       continue;
 
-    bits |= controller->GetButtonStateBits();
+    bits |= controller_button_bits(controller);
   }
 
   uint32_t translated_bits = 0;
@@ -98,20 +98,16 @@ static uint32_t GetControllerAnalogBits()
   uint8_t r_ypos = 0;
   uint8_t r_xpos = 0;
 
-  std::optional<uint32_t> analog = 0;
+  uint32_t analog = 0;
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = System::GetController(i);
-    if (!controller)
-      continue;
-
-    analog = controller->GetAnalogInputBytes();
-    if (analog.has_value())
+    const controller_t* controller = pad_get_controller(i);
+    if (controller && controller_analog_input_bytes(controller, &analog))
     {
-      l_ypos = static_cast<uint8_t>(analog.value() >> 24);
-      l_xpos = static_cast<uint8_t>(analog.value() >> 16);
-      r_ypos = static_cast<uint8_t>(analog.value() >> 8);
-      r_xpos = static_cast<uint8_t>(analog.value());
+      l_ypos = static_cast<uint8_t>(analog >> 24);
+      l_xpos = static_cast<uint8_t>(analog >> 16);
+      r_ypos = static_cast<uint8_t>(analog >> 8);
+      r_xpos = static_cast<uint8_t>(analog);
       if (l_ypos < 0x50)
         bits |= 0x100000;
       else if (l_ypos > 0xA0)

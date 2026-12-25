@@ -1,12 +1,17 @@
-#pragma once
-#include "types.h"
-#include <array>
+#ifndef SWANSTATION_CORE_RESOURCES_H
+#define SWANSTATION_CORE_RESOURCES_H
 
-namespace Resources {
+#include <stdint.h>
 
-// Adapted from https://icons8.com/icon/15970/target
-constexpr uint32_t CROSSHAIR_IMAGE_WIDTH = 96;
-constexpr uint32_t CROSSHAIR_IMAGE_HEIGHT = 96;
-extern const std::array<uint32_t, CROSSHAIR_IMAGE_WIDTH * CROSSHAIR_IMAGE_HEIGHT> CROSSHAIR_IMAGE_DATA;
+#include <retro_common_api.h>
 
-} // namespace Resources
+RETRO_BEGIN_DECLS
+
+/* Adapted from https://icons8.com/icon/15970/target */
+#define CROSSHAIR_IMAGE_WIDTH  96
+#define CROSSHAIR_IMAGE_HEIGHT 96
+extern const uint32_t g_crosshair_image[CROSSHAIR_IMAGE_WIDTH * CROSSHAIR_IMAGE_HEIGHT];
+
+RETRO_END_DECLS
+
+#endif

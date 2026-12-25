@@ -179,18 +179,9 @@ private:
   void InitInterfaces();
   void InitLogging();
   void InitDiskControlInterface();
-  void InitRumbleInterface();
 
   void LoadSettings();
   void UpdateSettings();
-  void UpdateControllers();
-  void UpdateControllersDigitalController(uint32_t index);
-  void UpdateControllersAnalogController(uint32_t index);
-  void UpdateControllersAnalogJoystick(uint32_t index);
-  void UpdateControllersNeGcon(uint32_t index);
-  void UpdateControllersNeGconRumble(uint32_t index);
-  void UpdateControllersNamcoGunCon(uint32_t index);
-  void UpdateControllersPlayStationMouse(uint32_t index);
   void GetSystemAVInfo(struct retro_system_av_info* info, bool use_resolution_scale);
   void UpdateGeometry();
   void UpdateLogging();
@@ -242,9 +233,6 @@ private:
   bool m_hw_render_callback_valid = false;
   bool m_using_hardware_renderer = false;
 
-  retro_rumble_interface m_rumble_interface = {};
-  bool m_rumble_interface_valid = false;
-  bool m_supports_input_bitmasks = false;
 
   DiskControlInfo m_disk_control_info = {};
 };
@@ -266,12 +254,10 @@ extern HostInterface g_host_interface_storage;
 extern HostInterface* g_host_interface;
 
 // libretro callbacks
-extern retro_environment_t g_retro_environment_callback;
+extern "C" retro_environment_t g_retro_environment_callback;
 extern retro_video_refresh_t g_retro_video_refresh_callback;
 extern retro_audio_sample_t g_retro_audio_sample_callback;
 extern retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
-extern retro_input_poll_t g_retro_input_poll_callback;
-extern retro_input_state_t g_retro_input_state_callback;
 
 // Per-frame A/V skip flags driven by RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE.
 // When the frontend is running ahead via single-instance runahead (or fast-

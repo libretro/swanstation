@@ -116,7 +116,6 @@ void RunFrame();
 void SetVerticalFrequency(float frequency);
 
 // Access controllers for simulating input.
-Controller* GetController(uint32_t slot);
 void UpdateControllers();
 void UpdateControllerSettings();
 void ResetControllers();

@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-#include "c_bridge.h"
 #include "interrupt_controller.h"
 #include "timing_event.h"
 
@@ -60,7 +59,7 @@ typedef struct multitap
 uint32_t g_pad_state;
 
 static timing_event_t s_transfer_event;
-static void *s_controllers[NUM_CONTROLLER_AND_CARD_PORTS];
+static controller_t *s_controllers[NUM_CONTROLLER_AND_CARD_PORTS];
 static memory_card_t *s_memory_cards[NUM_CONTROLLER_AND_CARD_PORTS];
 static multitap_t s_multitaps[NUM_MULTITAPS];
 
@@ -125,7 +124,7 @@ static bool multitap_do_state(multitap_t *tap, state_wrapper_t *sw)
 
 static bool multitap_transfer_controller(const multitap_t *tap, uint32_t slot, uint8_t data_in, uint8_t *data_out)
 {
-   void *controller = s_controllers[tap->base_index + slot];
+   controller_t *controller = s_controllers[tap->base_index + slot];
    if (!controller)
    {
       *data_out = 0xFF;
@@ -347,7 +346,7 @@ static void do_transfer(void)
    const uint32_t slot           = JOY_CTRL_SLOT(s_JOY_CTRL);
    multitap_t *tap               = &s_multitaps[slot];
    const uint32_t device_index   = s_multitaps[0].enabled ? 4u : slot;
-   void *controller              = s_controllers[device_index];
+   controller_t *controller      = s_controllers[device_index];
    memory_card_t *memory_card    = s_memory_cards[device_index];
    const uint8_t data_out        = s_transmit_value;
    uint8_t data_in               = 0xFF;
@@ -485,8 +484,10 @@ void pad_reset(void)
 
 static bool do_state_controller(state_wrapper_t *sw, uint32_t i)
 {
-   const uint32_t controller_type = s_controllers[i] ? controller_type_of(s_controllers[i]) : 0;
+   const uint32_t controller_type = s_controllers[i] ? s_controllers[i]->type : CONTROLLER_TYPE_NONE;
    uint32_t state_controller_type = controller_type;
+   bool result                    = true;
+   controller_t *dummy;
 
    STATE_DO(sw, state_controller_type);
 
@@ -496,7 +497,7 @@ static bool do_state_controller(state_wrapper_t *sw, uint32_t i)
       controller_reset(s_controllers[i]);
 
    /* The state has no more than the type for an empty port. */
-   if (state_controller_type == 0)
+   if (state_controller_type == CONTROLLER_TYPE_NONE)
       return true;
 
    if (!state_do_marker(sw, "Controller"))
@@ -506,7 +507,12 @@ static bool do_state_controller(state_wrapper_t *sw, uint32_t i)
       return controller_do_state(s_controllers[i], sw);
 
    /* What the state holds for its controller still has to be read past. */
-   return controller_do_state_of_type(state_controller_type, i, sw);
+   if ((dummy = controller_create(state_controller_type, i)))
+   {
+      result = controller_do_state(dummy, sw);
+      controller_destroy(dummy);
+   }
+   return result;
 }
 
 static bool do_state_memory_card(state_wrapper_t *sw, uint32_t i)
@@ -581,15 +587,14 @@ bool pad_do_state(state_wrapper_t *sw)
    return !sw->error;
 }
 
-void *pad_get_controller(uint32_t slot)
+controller_t *pad_get_controller(uint32_t slot)
 {
    return s_controllers[slot];
 }
 
-void pad_set_controller(uint32_t slot, void *controller)
+void pad_set_controller(uint32_t slot, controller_t *controller)
 {
-   if (s_controllers[slot])
-      controller_destroy(s_controllers[slot]);
+   controller_destroy(s_controllers[slot]);
    s_controllers[slot] = controller;
 }
 

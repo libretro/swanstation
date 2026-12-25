@@ -48,6 +48,10 @@
 #                                     it does not have leave RAM as it was
 #   memcard                           a memory card formatted, written and read through the serial
 #                                     protocol, saved to its file and opened again
+#   controllers                       every type of controller sent the poll and configuration commands
+#                                     with pseudo-random parameters and pseudo-random input held,
+#                                     alone in a port and behind multitaps, buttons read one at a
+#                                     time and as a mask, compared with tests/pad_commands_*.expected
 #   bitlayout                         every bit-field of the CPU, GTE and timer registers set alone, against
 #                                     the mask it has on the console; build it with -DMSB_FIRST for
 #                                     a big-endian host (CC and RUN choose the compiler and runner)
@@ -137,7 +141,8 @@ run_golden()
     echo "$1: run failed"
     exit 1
   fi
-  python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/${EXPECTED:-$1}.expected" "$4" ${5:-}
+  python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/${EXPECTED:-$1}.expected" "$4" ${5:-} ||
+    [ "${UPDATE_EXPECTED:-0}" = 1 ]
 }
 
 build_frontend
@@ -334,6 +339,22 @@ case "$SUITE" in
       exit 1
     fi
     grep "state fuzz:" "$WORK/run.log"
+    ;;
+
+  controllers)
+    # kind:devices:multitap mode
+    for c in pads:0x101,0x105:Disabled joysticks:0x205,0x405:Disabled negcon:0x305,0x102:Disabled \
+      guncon:0x104,0x104:Disabled multitap:0x105,0x405,0x205,0x101,0x305,0x105,0x102,0x101:BothPorts; do
+      kind=${c%%:*}
+      rest=${c#*:}
+      mode=${rest#*:}
+      export FE_DEVICES="${rest%%:*}" FE_INPUT=7
+      export FE_OPTIONS="ControllerPorts_MultitapMode=$mode;Controller1_TwistResponse=quadratic;Controller1_AnalogDPadInDigitalMode=true"
+      EXPECTED="pad_commands_$kind" run_golden pad_commands 400 160 16
+      if [ "${UPDATE_EXPECTED:-0}" != 1 ]; then
+        FE_BITMASKS=1 EXPECTED="pad_commands_$kind" run_golden pad_commands 400 160 16
+      fi
+    done
     ;;
 
   disk)

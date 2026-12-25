@@ -4,12 +4,15 @@
 #include "cdrom.h"
 #include "cpu_code_cache.h"
 #include "gpu.h"
-#include "controller.h"
+#include "host_display.h"
+#include "host_interface.h"
 #include "settings.h"
 #include "spu.h"
 #include "system.h"
 
 #include <cstring>
+
+#include <compat/strl.h>
 
 void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count)
 {
@@ -103,43 +106,80 @@ void spu_dma_write(const uint32_t* words, uint32_t word_count)
   g_spu.DMAWrite(words, word_count);
 }
 
-void controller_destroy(void* controller)
+bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
+                                            uint32_t* tick, uint32_t* line)
 {
-  delete static_cast<Controller*>(controller);
+  return g_gpu->ConvertScreenCoordinatesToBeamTicksAndLines(window_x, window_y, x_scale, y_scale, tick, line);
 }
 
-void controller_reset(void* controller)
+TickCount gpu_crtc_frequency(void)
 {
-  static_cast<Controller*>(controller)->Reset();
+  return g_gpu->GetCRTCFrequency();
 }
 
-void controller_reset_transfer_state(void* controller)
+void host_controller_message(const char* format, unsigned number)
 {
-  static_cast<Controller*>(controller)->ResetTransferState();
+  g_host_interface->AddFormattedOSDMessage(5.0f, format, number);
 }
 
-bool controller_transfer(void* controller, uint8_t data_in, uint8_t* data_out)
+bool host_get_bool_setting(const char* section, const char* key, bool default_value)
 {
-  return static_cast<Controller*>(controller)->Transfer(data_in, data_out);
+  return g_host_interface->GetBoolSettingValue(section, key, default_value);
 }
 
-uint32_t controller_type_of(void* controller)
+int32_t host_get_int_setting(const char* section, const char* key, int32_t default_value)
 {
-  return static_cast<uint32_t>(static_cast<Controller*>(controller)->GetType());
+  return g_host_interface->GetIntSettingValue(section, key, default_value);
 }
 
-bool controller_do_state(void* controller, state_wrapper_t* sw)
+float host_get_float_setting(const char* section, const char* key, float default_value)
 {
-  return static_cast<Controller*>(controller)->DoState(sw, false);
+  return g_host_interface->GetFloatSettingValue(section, key, default_value);
 }
 
-bool controller_do_state_of_type(uint32_t type, uint32_t index, state_wrapper_t* sw)
+void host_get_string_setting(const char* section, const char* key, char* value, size_t size)
 {
-  Controller* const dummy = Controller::Create(static_cast<ControllerType>(type), index).release();
-  if (!dummy)
-    return true;
+  strlcpy(value, g_host_interface->GetStringSettingValue(section, key).c_str(), size);
+}
 
-  const bool result = dummy->DoState(sw, false);
-  delete dummy;
-  return result;
+uint32_t settings_controller_analog_combo(void)
+{
+  return g_settings.controller_analog_combo;
+}
+
+bool settings_controller_enable_rumble(void)
+{
+  return g_settings.controller_enable_rumble;
+}
+
+void host_display_get_window_size(uint32_t* width, uint32_t* height)
+{
+  const HostDisplay* display = g_host_interface->GetDisplay();
+  *width = display->GetWindowWidth();
+  *height = display->GetWindowHeight();
+}
+
+void host_display_get_mouse_position(int32_t* x, int32_t* y)
+{
+  const HostDisplay* display = g_host_interface->GetDisplay();
+  *x = display->GetMousePositionX();
+  *y = display->GetMousePositionY();
+}
+
+void host_display_set_mouse_position(int32_t x, int32_t y)
+{
+  HostDisplay* display = g_host_interface->GetDisplay();
+  if (x != display->GetMousePositionX() || y != display->GetMousePositionY())
+    System::SetRunaheadReplayFlag();
+  display->SetMousePosition(x, y);
+}
+
+void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen)
+{
+  g_host_interface->GetDisplay()->SetLightgunState(raw_x, raw_y, offscreen);
+}
+
+void system_set_runahead_replay_flag(void)
+{
+  System::SetRunaheadReplayFlag();
 }

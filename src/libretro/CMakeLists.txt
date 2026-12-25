@@ -6,6 +6,8 @@ add_library(swanstation_libretro SHARED
   libretro_host_display.cpp
   libretro_host_display.h
   libretro_host_interface.cpp
+  libretro_input.c
+  libretro_input.h
   libretro_settings_interface.cpp
   libretro_settings_interface.h
 )

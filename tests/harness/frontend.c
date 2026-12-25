@@ -32,6 +32,13 @@
  *                         frame matches the original run, in the running game
  *                         and in a freshly loaded one
  * FE_PADS=1 plugs the same two pads without running PADTEST.
+ * FE_DEVICES=a,b,... plugs device a into port 1, b into port 2 and so on.
+ * FE_INPUT=seed holds pseudo-random buttons, axes and pointer positions on
+ *                         every port, and offers a rumble interface whose
+ *                         changes are summed up at the end; FE_INPUT_VARY=1
+ *                         changes them every frame, and FE_BITMASKS=1 hands
+ *                         the buttons over as one mask
+ * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
  * Core options come from FE_CPU, FE_FASTMEM, FE_GPUTHREAD and FE_OVERCLOCK
@@ -92,6 +99,50 @@ static void log_cb_second(enum retro_log_level level, const char* fmt, ...)
     second_log_calls++;
 }
 
+/* FE_INPUT: what is held is a function of the seed, the frame if it varies, and what is asked for. */
+static uint32_t input_seed;
+static uint32_t input_polls;
+static uint32_t rumble_hash;
+static uint32_t rumble_changes;
+static uint16_t rumble_last[8][2];
+
+static bool set_rumble_cb(unsigned port, enum retro_rumble_effect effect, uint16_t strength)
+{
+  if (port < 8 && rumble_last[port][effect & 1] != strength)
+  {
+    rumble_last[port][effect & 1] = strength;
+    rumble_hash = rumble_hash * 31u + port * 4u + (unsigned)effect + ((uint32_t)strength << 8);
+    rumble_changes++;
+  }
+  return true;
+}
+
+/* The value of option key in FE_OPTIONS, or NULL. */
+static const char* extra_option(const char* key)
+{
+  static char values[16][64];
+  static unsigned next;
+  const char* p = getenv("FE_OPTIONS");
+  const char* prefix = "swanstation_";
+  const size_t len = strlen(key) - strlen(prefix);
+
+  key += strlen(prefix);
+  while (p && *p)
+  {
+    const char* end = strchr(p, ';');
+    const size_t n = end ? (size_t)(end - p) : strlen(p);
+    if (n > len + 1 && n - len - 1 < sizeof(values[0]) && !strncmp(p, key, len) && p[len] == '=')
+    {
+      char* value = values[next++ % 16];
+      memcpy(value, p + len + 1, n - len - 1);
+      value[n - len - 1] = 0;
+      return value;
+    }
+    p = end ? end + 1 : NULL;
+  }
+  return NULL;
+}
+
 static bool env_cb(unsigned cmd, void* data)
 {
   switch (cmd)
@@ -112,6 +163,13 @@ static bool env_cb(unsigned cmd, void* data)
     case RETRO_ENVIRONMENT_SET_VARIABLES:
     case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
       return true;
+    case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE:
+      if (!input_seed)
+        return false;
+      ((struct retro_rumble_interface*)data)->set_rumble_state = set_rumble_cb;
+      return true;
+    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+      return getenv("FE_BITMASKS") != NULL;
     case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
       if (!getenv("FE_STATE_CONTEXT") || strcmp(getenv("FE_STATE_CONTEXT"), "rollback") != 0)
         return false;
@@ -148,6 +206,8 @@ static bool env_cb(unsigned cmd, void* data)
         v->value = getenv("FE_OVERCLOCK");
       else if (!strcmp(v->key, "swanstation_Hacks_OldMDECRoutines"))
         v->value = getenv("FE_OLDMDEC");
+      else if (getenv("FE_OPTIONS"))
+        v->value = extra_option(v->key);
       return v->value != NULL;
     }
     default:
@@ -175,10 +235,58 @@ static size_t audio_batch_cb(const int16_t* d, size_t f)
 /* Port 1 holds L1 + R1 + L3 + R3, the analog combo the core uses with no option set, while this is set. */
 static int press_analog_combo = 0;
 
-static void input_poll_cb(void) {}
+static void input_poll_cb(void)
+{
+  input_polls++;
+}
+
+static int16_t random_input(unsigned p, unsigned d, unsigned i, unsigned id)
+{
+  uint32_t v = input_seed * 2654435761u + p * 40503u + d * 7919u + i * 104729u + id * 1299709u;
+  if (getenv("FE_INPUT_VARY"))
+    v += input_polls * 15485863u;
+  v = (v ^ (v >> 15)) * 2246822519u;
+  v = (v ^ (v >> 13)) * 3266489917u;
+  v ^= v >> 16;
+
+  if (d == RETRO_DEVICE_JOYPAD || (d == RETRO_DEVICE_LIGHTGUN && id != RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X &&
+                                   id != RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y))
+    return (int16_t)(v & 1u);
+  if (d == RETRO_DEVICE_MOUSE)
+  {
+    if (id != RETRO_DEVICE_ID_MOUSE_X && id != RETRO_DEVICE_ID_MOUSE_Y)
+      return (int16_t)(v & 1u);
+    /* With input that does not vary the mouse moves once, before the guest first looks. */
+    return (input_polls == 1 || getenv("FE_INPUT_VARY")) ? (int16_t)((v % 301u) - 150) : 0;
+  }
+  /* A stick only has its two axes. */
+  if (i != RETRO_DEVICE_INDEX_ANALOG_BUTTON && id > RETRO_DEVICE_ID_ANALOG_Y)
+    return 0;
+  switch (v & 15u)
+  {
+    case 0:
+      return 0;
+    case 1:
+      return 32767;
+    case 2:
+      return -32768;
+    default:
+      return (int16_t)(v >> 16);
+  }
+}
+
 static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
 {
-  (void)i;
+  if (input_seed)
+  {
+    int16_t mask = 0;
+    unsigned k;
+    if (d != RETRO_DEVICE_JOYPAD || id != RETRO_DEVICE_ID_JOYPAD_MASK)
+      return random_input(p, d, i, id);
+    for (k = 0; k < 16; k++)
+      mask |= (int16_t)(random_input(p, d, i, k) << k);
+    return mask;
+  }
   if (press_analog_combo && p == 0 && d == RETRO_DEVICE_JOYPAD &&
       (id == RETRO_DEVICE_ID_JOYPAD_L || id == RETRO_DEVICE_ID_JOYPAD_R || id == RETRO_DEVICE_ID_JOYPAD_L3 ||
        id == RETRO_DEVICE_ID_JOYPAD_R3))
@@ -620,6 +728,19 @@ static void plug_pads(void* h)
   set_device(1, PAD_DEVICE_NEGCON_RUMBLE);
 }
 
+/* Plugs the devices of FE_DEVICES in, from port 1 on. */
+static void plug_devices(void* h, const char* list)
+{
+  fn_set_port_device_t set_device = (fn_set_port_device_t)lookup(h, "retro_set_controller_port_device");
+  unsigned port = 0;
+  while (*list)
+  {
+    char* end;
+    set_device(port++, (unsigned)strtoul(list, &end, 0));
+    list = (*end == ',') ? end + 1 : end;
+  }
+}
+
 /* Offset just past a length-prefixed section marker, or 0. */
 static size_t find_marker(const unsigned char* buf, size_t size, const char* name)
 {
@@ -780,6 +901,8 @@ int main(int argc, char** argv)
   }
 
   frames = (unsigned)atoi(argv[2]);
+  if (getenv("FE_INPUT"))
+    input_seed = (uint32_t)atoi(getenv("FE_INPUT"));
   if (getenv("FE_CPU"))
     opt_cpu = getenv("FE_CPU");
   if (getenv("FE_FASTMEM"))
@@ -813,6 +936,8 @@ int main(int argc, char** argv)
 
   if (getenv("PADTEST") || getenv("FE_PADS"))
     plug_pads(h);
+  if (getenv("FE_DEVICES"))
+    plug_devices(h, getenv("FE_DEVICES"));
 
   for (i = 0; i < frames; i++)
   {
@@ -856,6 +981,9 @@ int main(int argc, char** argv)
     rc = pad_test(h, info.path);
   if (!rc && getenv("STATEFUZZ"))
     rc = state_fuzz(h, (unsigned)atoi(getenv("STATEFUZZ")), getenv("SEED") ? (uint32_t)atoi(getenv("SEED")) : 1u);
+
+  if (input_seed)
+    printf("rumble: %u changes, sum %08x\n", (unsigned)rumble_changes, (unsigned)rumble_hash);
 
   ((fn_void_t)lookup(h, "retro_unload_game"))();
   ((fn_void_t)lookup(h, "retro_deinit"))();

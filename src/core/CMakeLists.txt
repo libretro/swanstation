@@ -1,8 +1,4 @@
 add_library(core
-    analog_controller.cpp
-    analog_controller.h
-    analog_joystick.cpp
-    analog_joystick.h
     bios.cpp
     bios.h
     bus.cpp
@@ -16,7 +12,7 @@ add_library(core
     cdrom_async_reader.h
     cheats.cpp
     cheats.h
-    controller.cpp
+    controller.c
     controller.h
     cpu_code_cache.cpp
     cpu_code_cache.h
@@ -25,8 +21,6 @@ add_library(core
     cpu_core_private.h
     cpu_types.cpp
     cpu_types.h
-    digital_controller.cpp
-    digital_controller.h
     dma.c
     dma.h
     gpu.cpp
@@ -62,21 +56,13 @@ add_library(core
     mdec.h
     memory_card.c
     memory_card.h
-    namco_guncon.cpp
-    namco_guncon.h
-    negcon.cpp
-    negcon.h
-    negcon_rumble.cpp
-    negcon_rumble.h
     pad.c
     pad.h
     pgxp.cpp
     pgxp.h
-    playstation_mouse.cpp
-    playstation_mouse.h
     psf_loader.cpp
     psf_loader.h
-    resources.cpp
+    resources.c
     resources.h
     save_state_version.h
     settings.cpp

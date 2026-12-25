@@ -4,11 +4,12 @@
 /* What the units written in C call in the ones that are still C++. Each
  * entry goes to its own unit's header when that unit is converted. */
 
+#include <stddef.h>
+
 #include <boolean.h>
 #include <retro_common_api.h>
 
 #include "c_types.h"
-#include "common/state_wrapper.h"
 
 RETRO_BEGIN_DECLS
 
@@ -37,17 +38,29 @@ void gpu_dma_read(uint32_t *words, uint32_t word_count);
 /* Feeds word_count words of RAM, from address on in steps of increment, to GP0. */
 void gpu_dma_write_ram(uint32_t address, uint32_t increment, uint32_t mask, uint32_t word_count);
 
-/* Controllers: each is a Controller object. The type is 0 for none. */
-void controller_destroy(void *controller);
-void controller_reset(void *controller);
-void controller_reset_transfer_state(void *controller);
-/* One byte each way; returns whether the controller acknowledges. */
-bool controller_transfer(void *controller, uint8_t data_in, uint8_t *data_out);
-uint32_t controller_type_of(void *controller);
-bool controller_do_state(void *controller, state_wrapper_t *sw);
-/* Reads or writes the state of a controller of a type that is not plugged
- * into port index. */
-bool controller_do_state_of_type(uint32_t type, uint32_t index, state_wrapper_t *sw);
+/* A light gun looking at window_x, window_y sees the beam at tick on line;
+ * false if the picture is not there. */
+bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
+      uint32_t *tick, uint32_t *line);
+TickCount gpu_crtc_frequency(void);
+
+/* Host */
+/* format has one %u. */
+void host_controller_message(const char *format, unsigned number);
+bool host_get_bool_setting(const char *section, const char *key, bool default_value);
+int32_t host_get_int_setting(const char *section, const char *key, int32_t default_value);
+float host_get_float_setting(const char *section, const char *key, float default_value);
+/* Empty if it is not set; cut off if it does not fit. */
+void host_get_string_setting(const char *section, const char *key, char *value, size_t size);
+uint32_t settings_controller_analog_combo(void);
+bool settings_controller_enable_rumble(void);
+void host_display_get_window_size(uint32_t *width, uint32_t *height);
+void host_display_get_mouse_position(int32_t *x, int32_t *y);
+/* What controllers see of the mouse, so runahead is told if it moved. */
+void host_display_set_mouse_position(int32_t x, int32_t y);
+void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen);
+/* The input changed: frames run ahead are not valid any more. */
+void system_set_runahead_replay_flag(void);
 
 /* CD-ROM and SPU */
 void cdrom_dma_read(uint32_t *words, uint32_t word_count);

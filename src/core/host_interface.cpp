@@ -6,7 +6,8 @@
 #include "common/image.h"
 #include "common/log.h"
 #include "common/string_util.h"
-#include "controller.h"
+#include "pad.h"
+#include "resources.h"
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "dma.h"
@@ -484,25 +485,18 @@ void HostInterface::UpdateSoftwareCursor()
     return;
   }
 
-  const Common::RGBA8Image* image = nullptr;
-  float image_scale = 1.0f;
-
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = System::GetController(i);
-    if (controller && controller->GetSoftwareCursor(&image, &image_scale))
-      break;
+    const controller_t* controller = pad_get_controller(i);
+    if (controller && controller->type == CONTROLLER_TYPE_NAMCO_GUNCON)
+    {
+      m_display->SetSoftwareCursor(g_crosshair_image, CROSSHAIR_IMAGE_WIDTH, CROSSHAIR_IMAGE_HEIGHT,
+                                   CROSSHAIR_IMAGE_WIDTH * sizeof(uint32_t), 1.0f);
+      return;
+    }
   }
 
-  if (image && image->IsValid())
-  {
-    m_display->SetSoftwareCursor(image->GetPixels(), image->GetWidth(), image->GetHeight(), image->GetByteStride(),
-                                 image_scale);
-  }
-  else
-  {
-    m_display->ClearSoftwareCursor();
-  }
+  m_display->ClearSoftwareCursor();
 }
 
 void HostInterface::RecreateSystem()

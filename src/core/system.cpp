@@ -1430,27 +1430,14 @@ bool SetExpansionROM(const char* filename)
 }
 #endif
 
-Controller* GetController(uint32_t slot)
-{
-  return static_cast<Controller*>(pad_get_controller(slot));
-}
-
 void UpdateControllers(void)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    pad_set_controller(i, nullptr);
-
-    const ControllerType type = g_settings.controller_types[i];
-    if (type != ControllerType::None)
-    {
-      std::unique_ptr<Controller> controller = Controller::Create(type, i);
-      if (controller)
-      {
-        controller->LoadSettings(TinyString::FromFormat("Controller%u", i + 1u));
-        pad_set_controller(i, controller.release());
-      }
-    }
+    controller_t* controller = controller_create(static_cast<uint32_t>(g_settings.controller_types[i]), i);
+    if (controller)
+      controller_load_settings(controller);
+    pad_set_controller(i, controller);
   }
 }
 
@@ -1458,9 +1445,8 @@ void UpdateControllerSettings(void)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = static_cast<Controller*>(pad_get_controller(i));
-    if (controller)
-      controller->LoadSettings(TinyString::FromFormat("Controller%u", i + 1u));
+    if (pad_get_controller(i))
+      controller_load_settings(pad_get_controller(i));
   }
 }
 
@@ -1468,9 +1454,8 @@ void ResetControllers()
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = static_cast<Controller*>(pad_get_controller(i));
-    if (controller)
-      controller->Reset();
+    if (pad_get_controller(i))
+      controller_reset(pad_get_controller(i));
   }
 }
 

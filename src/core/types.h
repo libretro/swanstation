@@ -141,15 +141,15 @@ enum class DisplayAspectRatio : uint8_t
 
 enum class ControllerType
 {
-  None,
-  DigitalController,
-  AnalogController,
-  AnalogJoystick,
-  NamcoGunCon,
-  PlayStationMouse,
-  NeGcon,
-  NeGconRumble,
-  Count
+  None = CONTROLLER_TYPE_NONE,
+  DigitalController = CONTROLLER_TYPE_DIGITAL_CONTROLLER,
+  AnalogController = CONTROLLER_TYPE_ANALOG_CONTROLLER,
+  AnalogJoystick = CONTROLLER_TYPE_ANALOG_JOYSTICK,
+  NamcoGunCon = CONTROLLER_TYPE_NAMCO_GUNCON,
+  PlayStationMouse = CONTROLLER_TYPE_PLAYSTATION_MOUSE,
+  NeGcon = CONTROLLER_TYPE_NEGCON,
+  NeGconRumble = CONTROLLER_TYPE_NEGCON_RUMBLE,
+  Count = CONTROLLER_TYPE_COUNT
 };
 
 enum class MemoryCardType

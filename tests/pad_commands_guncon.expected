@@ -1,0 +1,17 @@
+# case, checksum, flags (see tests/guest/pad_commands.c)
+0 08fcdccf 0
+1 6f18919f 0
+2 abf37864 0
+3 a6e2ed05 0
+4 ce25364b 0
+5 dcdea385 0
+6 50d589d9 0
+7 39fab078 0
+8 91c928b3 0
+9 9c1a30d9 0
+10 d97aa205 0
+11 99494572 0
+12 f9f8e9c1 0
+13 76ad1cfd 0
+14 0cdcc532 0
+15 b439c2a4 0
