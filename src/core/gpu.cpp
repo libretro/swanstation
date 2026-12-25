@@ -291,6 +291,10 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
 
   if (sw.IsReading())
   {
+    /* A readback in progress takes its words from the VRAM copy on this side, as GP0(C0h) leaves it. */
+    if (m_blitter_state == BlitterState::ReadingVRAM)
+      ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
+
     UpdateCRTCConfig();
     if (update_display)
       UpdateDisplay();
