@@ -211,7 +211,7 @@ SRC_DIR      := $(CORE_DIR)/src
 
 LIBRETRO_COMM_DIR := $(DEPS_DIR)/libretro-common
 LIBCHDR_DIR       := $(DEPS_DIR)/libchdr
-GLAD_DIR          := $(DEPS_DIR)/glad
+GL_HEADERS_DIR    := $(DEPS_DIR)/gl-headers
 VULKAN_HEADERS_DIR := $(DEPS_DIR)/vulkan-headers
 OPENBIOS_DIR      := $(DEPS_DIR)/openbios
 XBYAK_DIR         := $(DEPS_DIR)/xbyak
@@ -232,9 +232,17 @@ INCFLAGS := \
    -I$(LIBCHDR_DIR)/deps/lzma-25.01/include \
    -I$(LIBCHDR_DIR)/deps/miniz-3.1.1 \
    -I$(LIBCHDR_DIR)/deps/zstd-1.5.7 \
-   -I$(GLAD_DIR)/include \
    -I$(VULKAN_HEADERS_DIR)/include \
    -I$(OPENBIOS_DIR)
+
+# glsym is declared against the platform's OpenGL headers. Windows and
+# macOS toolchains always have them; elsewhere the bundled copies stand in
+# when the system has none.
+ifeq ($(IS_WINDOWS),0)
+ifneq ($(platform), osx)
+   INCFLAGS += -idirafter $(GL_HEADERS_DIR)/include
+endif
+endif
 
 ifeq ($(CPU_ARCH),x64)
    INCFLAGS += -I$(XBYAK_DIR)/xbyak
@@ -332,6 +340,9 @@ SOURCES_CXX += \
    $(COMMON_DIR)/d3d12/texture.cpp \
    $(COMMON_DIR)/d3d12/util.cpp
 endif
+
+# The OpenGL loader.
+SOURCES_C += $(COMMON_DIR)/gl/loader.c
 
 # ---------------------------------------------------------------------
 # src/core
@@ -449,6 +460,8 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/formats/png/rpng.c \
    $(LIBRETRO_COMM_DIR)/formats/png/rpng_apng.c \
    $(LIBRETRO_COMM_DIR)/formats/tga/rtga.c \
+   $(LIBRETRO_COMM_DIR)/glsym/glsym_gl.c \
+   $(LIBRETRO_COMM_DIR)/glsym/rglgen.c \
    $(LIBRETRO_COMM_DIR)/memmap/memmap.c \
    $(LIBRETRO_COMM_DIR)/queues/retro_spsc.c \
    $(LIBRETRO_COMM_DIR)/rthreads/retro_eventcount.c \
@@ -463,14 +476,6 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_hybrid.c \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c \
    $(LIBRETRO_COMM_DIR)/vulkan/vulkan_symbol_wrapper.c
-
-# ---------------------------------------------------------------------
-# dep/glad - OpenGL loader
-# ---------------------------------------------------------------------
-SOURCES_C += $(GLAD_DIR)/src/glad.c
-ifeq ($(IS_WINDOWS),1)
-SOURCES_C += $(GLAD_DIR)/src/glad_wgl.c
-endif
 
 # ---------------------------------------------------------------------
 # dep/libchdr (and bundled lzma / miniz / zstd)

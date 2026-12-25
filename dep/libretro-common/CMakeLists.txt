@@ -20,6 +20,8 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/png/rpng.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/png/rpng_apng.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/tga/rtga.c
+	${CMAKE_CURRENT_SOURCE_DIR}/glsym/glsym_gl.c
+	${CMAKE_CURRENT_SOURCE_DIR}/glsym/rglgen.c
 	${CMAKE_CURRENT_SOURCE_DIR}/memmap/memmap.c
 	${CMAKE_CURRENT_SOURCE_DIR}/queues/retro_spsc.c
 	${CMAKE_CURRENT_SOURCE_DIR}/rthreads/retro_eventcount.c
@@ -58,3 +60,10 @@ target_include_directories(libretro-common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR
 
 # The Vulkan headers vulkan_symbol_wrapper is declared against.
 target_include_directories(libretro-common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../vulkan-headers/include")
+
+# glsym is declared against the platform's OpenGL headers. Windows and
+# macOS toolchains always have them; elsewhere the bundled copies stand in
+# when the system has none.
+if(NOT WIN32 AND NOT APPLE)
+  target_compile_options(libretro-common PUBLIC "-idirafter${CMAKE_CURRENT_SOURCE_DIR}/../gl-headers/include")
+endif()

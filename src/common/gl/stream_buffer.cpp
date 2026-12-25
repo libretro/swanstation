@@ -243,9 +243,9 @@ public:
 
     const uint32_t flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | (coherent ? GL_MAP_COHERENT_BIT : 0);
     const uint32_t map_flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | (coherent ? 0 : GL_MAP_FLUSH_EXPLICIT_BIT);
-    if (GLAD_GL_VERSION_4_4 || GLAD_GL_ARB_buffer_storage)
+    if (gl_caps.version_4_4 || gl_caps.ARB_buffer_storage)
       glBufferStorage(target, size, nullptr, flags);
-    else if (GLAD_GL_EXT_buffer_storage)
+    else if (gl_caps.EXT_buffer_storage)
       glBufferStorageEXT(target, size, nullptr, flags);
 
     GLenum err = glGetError();
@@ -274,7 +274,7 @@ private:
 std::unique_ptr<StreamBuffer> StreamBuffer::Create(GLenum target, uint32_t size)
 {
   std::unique_ptr<StreamBuffer> buf;
-  if (GLAD_GL_VERSION_4_4 || GLAD_GL_ARB_buffer_storage || GLAD_GL_EXT_buffer_storage)
+  if (gl_caps.version_4_4 || gl_caps.ARB_buffer_storage || gl_caps.EXT_buffer_storage)
   {
     buf = detail::BufferStorageStreamBuffer::Create(target, size);
     if (buf)

@@ -1,4 +1,3 @@
-add_subdirectory(glad)
 add_subdirectory(libchdr EXCLUDE_FROM_ALL)
 add_subdirectory(libretro-common)
 add_subdirectory(openbios)

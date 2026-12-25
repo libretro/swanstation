@@ -50,7 +50,7 @@ void ShaderCache::Open(bool is_gles, std::string_view base_path, uint32_t versio
 {
   m_base_path = base_path;
   m_version = version;
-  m_program_binary_supported = is_gles || GLAD_GL_ARB_get_program_binary;
+  m_program_binary_supported = is_gles || gl_caps.ARB_get_program_binary;
   if (m_program_binary_supported)
   {
     // check that there's at least one format and the extension isn't being "faked"

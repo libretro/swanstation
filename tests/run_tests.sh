@@ -39,6 +39,10 @@
 #                                     made through the frontend's wrapper) and as a frontend without
 #                                     v2 does (v1), under the validation layer; needs a Vulkan
 #                                     driver, e.g. lavapipe
+#   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
+#                                     OpenGL ES 3 one, every entry point resolved through the
+#                                     frontend, with no GL error after any frame; needs EGL and a
+#                                     driver that makes a context with no display, e.g. Mesa
 #
 # UPDATE_EXPECTED=1 rewrites an expected file from the core under test.
 # Needs clang, ld.lld and llvm-objcopy for the MIPS test ROMs, python3, and a
@@ -380,6 +384,28 @@ case "$SUITE" in
         exit 1
       fi
       cat "$WORK/run.log"
+    done
+    ;;
+
+  opengl)
+    build_rom gpu_display
+    python3 "$TESTS/make_disc.py" "$WORK"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" \
+      "$TESTS/harness/gl_run.c" -o "$WORK/gl_run" -ldl -lEGL
+    for api in gl gles; do
+      dir="$WORK/bios-gl"
+      rm -rf "$dir"
+      mkdir -p "$dir"
+      python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+      if ! GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 300 \
+        swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+        swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 ||
+        grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "opengl: $api failed"
+        exit 1
+      fi
+      grep "^gl_run:" "$WORK/run.log"
     done
     ;;
 

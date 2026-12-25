@@ -33,14 +33,14 @@ bool Texture::Create(uint32_t width, uint32_t height, uint32_t samples, GLenum i
 
   if (samples > 1)
   {
-    if (GLAD_GL_ARB_texture_storage || GLAD_GL_ES_VERSION_3_1)
+    if (gl_caps.ARB_texture_storage || gl_caps.es_version_3_1)
       glTexStorage2DMultisample(target, samples, internal_format, width, height, GL_FALSE);
     else
       glTexImage2DMultisample(target, samples, internal_format, width, height, GL_FALSE);
   }
   else
   {
-    if ((GLAD_GL_ARB_texture_storage || GLAD_GL_ES_VERSION_3_0) && !data)
+    if ((gl_caps.ARB_texture_storage || gl_caps.es_version_3_0) && !data)
       glTexStorage2D(target, 1, internal_format, width, height);
     else
       glTexImage2D(target, 0, internal_format, width, height, 0, format, type, data);
@@ -52,7 +52,7 @@ bool Texture::Create(uint32_t width, uint32_t height, uint32_t samples, GLenum i
   }
 
   // This doesn't exist on GLES2.
-  if (!GLAD_GL_ES_VERSION_2_0 || GLAD_GL_ES_VERSION_3_0)
+  if (!gl_caps.es_version_2_0 || gl_caps.es_version_3_0)
     glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1);
 
   GLenum error = glGetError();

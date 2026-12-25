@@ -165,14 +165,14 @@ const char* LibretroOpenGLHostDisplay::GetGLSLVersionString() const
 {
   if (GetRenderAPI() == RenderAPI::OpenGLES)
   {
-    if (GLAD_GL_ES_VERSION_3_0)
+    if (gl_caps.es_version_3_0)
       return "#version 300 es";
     else
       return "#version 100";
   }
   else
   {
-    if (GLAD_GL_VERSION_3_3)
+    if (gl_caps.version_3_3)
       return "#version 330";
     else
       return "#version 130";
@@ -193,17 +193,17 @@ std::string LibretroOpenGLHostDisplay::GetGLSLVersionHeader() const
 }
 
 static void APIENTRY GLDebugCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
-                                     const GLchar* message, const void* userParam)
+                                     const GLchar* message, GLvoid* userParam)
 {
   switch (severity)
   {
-    case GL_DEBUG_SEVERITY_HIGH_KHR:
+    case GL_DEBUG_SEVERITY_HIGH:
       Log_ErrorPrint(message);
       break;
-    case GL_DEBUG_SEVERITY_MEDIUM_KHR:
+    case GL_DEBUG_SEVERITY_MEDIUM:
       Log_WarningPrint(message);
       break;
-    case GL_DEBUG_SEVERITY_LOW_KHR:
+    case GL_DEBUG_SEVERITY_LOW:
       Log_InfoPrint(message);
       break;
     case GL_DEBUG_SEVERITY_NOTIFICATION:
@@ -288,20 +288,12 @@ bool LibretroOpenGLHostDisplay::RequestHardwareRendererContext(retro_hw_render_c
 bool LibretroOpenGLHostDisplay::CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name,
                                                    bool debug_device, bool threaded_presentation)
 {
-  // gross - but can't do much because of the GLADloadproc below.
-  static retro_hw_render_callback* cb;
-  cb = static_cast<retro_hw_render_callback*>(wi.display_connection);
+  retro_hw_render_callback* cb = static_cast<retro_hw_render_callback*>(wi.display_connection);
 
   m_window_info = wi;
   m_is_gles = (cb->context_type == RETRO_HW_CONTEXT_OPENGLES3 || cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION);
 
-  const GLADloadproc get_proc_address = [](const char* sym) -> void* {
-    return reinterpret_cast<void*>(cb->get_proc_address(sym));
-  };
-
-  // Load GLAD.
-  const auto load_result = m_is_gles ? gladLoadGLES2Loader(get_proc_address) : gladLoadGLLoader(get_proc_address);
-  if (!load_result)
+  if (!gl_loader_init(cb->get_proc_address, m_is_gles))
   {
     Log_ErrorPrintf("Failed to load GL functions");
     return false;
@@ -315,7 +307,7 @@ bool LibretroOpenGLHostDisplay::InitializeRenderDevice(std::string_view shader_c
 {
   glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, reinterpret_cast<GLint*>(&m_uniform_buffer_alignment));
 
-  if (debug_device && GLAD_GL_KHR_debug)
+  if (debug_device && gl_caps.KHR_debug)
   {
     if (GetRenderAPI() == RenderAPI::OpenGLES)
       glDebugMessageCallbackKHR(GLDebugCallback, nullptr);
@@ -600,8 +592,8 @@ bool GPU_HW_OpenGL::Initialize(HostDisplay* host_display)
 
   const bool opengl_is_available =
     ((host_display->GetRenderAPI() == HostDisplay::RenderAPI::OpenGL &&
-      (GLAD_GL_VERSION_3_0 || GLAD_GL_ARB_uniform_buffer_object)) ||
-     (host_display->GetRenderAPI() == HostDisplay::RenderAPI::OpenGLES && GLAD_GL_ES_VERSION_3_0));
+      (gl_caps.version_3_0 || gl_caps.ARB_uniform_buffer_object)) ||
+     (host_display->GetRenderAPI() == HostDisplay::RenderAPI::OpenGLES && gl_caps.es_version_3_0));
   if (!opengl_is_available)
   {
     Log_ErrorPrintf("OpenGL renderer unavailable, your driver or hardware is not "
@@ -702,17 +694,17 @@ void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, u
                                             GLuint dst_texture, uint32_t dst_fbo, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                             uint32_t height)
 {
-  if (target != GL_TEXTURE_2D && GLAD_GL_VERSION_4_3)
+  if (target != GL_TEXTURE_2D && gl_caps.version_4_3)
   {
     glCopyImageSubData(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width, height,
                        1);
   }
-  else if (target != GL_TEXTURE_2D && GLAD_GL_EXT_copy_image)
+  else if (target != GL_TEXTURE_2D && gl_caps.EXT_copy_image)
   {
     glCopyImageSubDataEXT(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width,
                           height, 1);
   }
-  else if (target != GL_TEXTURE_2D && GLAD_GL_OES_copy_image)
+  else if (target != GL_TEXTURE_2D && gl_caps.OES_copy_image)
   {
     glCopyImageSubDataOES(src_texture, target, 0, src_x, src_y, 0, dst_texture, target, 0, dst_x, dst_y, 0, width,
                           height, 1);
@@ -947,28 +939,28 @@ void GPU_HW_OpenGL::SetCapabilities()
   m_max_resolution_scale = static_cast<uint32_t>(max_texture_size / VRAM_WIDTH);
 
   m_max_multisamples = 1;
-  if (GLAD_GL_ARB_texture_storage || GLAD_GL_ES_VERSION_3_2)
+  if (gl_caps.ARB_texture_storage || gl_caps.es_version_3_2)
   {
     glGetIntegerv(GL_MAX_SAMPLES, reinterpret_cast<GLint*>(&m_max_multisamples));
     if (m_max_multisamples == 0)
       m_max_multisamples = 1;
   }
 
-  m_supports_per_sample_shading = GLAD_GL_VERSION_4_0 || GLAD_GL_ES_VERSION_3_2 || GLAD_GL_ARB_sample_shading;
+  m_supports_per_sample_shading = gl_caps.version_4_0 || gl_caps.es_version_3_2 || gl_caps.ARB_sample_shading;
   Log_InfoPrintf("Per-sample shading: %s", m_supports_per_sample_shading ? "supported" : "not supported");
   Log_InfoPrintf("Max multisamples: %u", m_max_multisamples);
 
   glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, reinterpret_cast<GLint*>(&m_uniform_buffer_alignment));
   Log_InfoPrintf("Uniform buffer offset alignment: %u", m_uniform_buffer_alignment);
 
-  if (!GLAD_GL_VERSION_4_3 && !GLAD_GL_EXT_copy_image && !GLAD_GL_ES_VERSION_3_2 && !GLAD_GL_OES_copy_image)
+  if (!gl_caps.version_4_3 && !gl_caps.EXT_copy_image && !gl_caps.es_version_3_2 && !gl_caps.OES_copy_image)
     Log_WarningPrintf("GL_EXT/OES_copy_image missing, this may affect performance.");
 
 #ifdef __APPLE__
   // Partial texture buffer uploads appear to be broken in macOS's OpenGL driver.
   m_use_texture_buffer_for_vram_writes = false;
 #else
-  m_use_texture_buffer_for_vram_writes = (GLAD_GL_VERSION_3_1 || GLAD_GL_ES_VERSION_3_2);
+  m_use_texture_buffer_for_vram_writes = (gl_caps.version_3_1 || gl_caps.es_version_3_2);
 
   // And Samsung's ANGLE/GLES driver?
   if (std::strstr(reinterpret_cast<const char*>(glGetString(GL_RENDERER)), "ANGLE"))
@@ -997,7 +989,7 @@ void GPU_HW_OpenGL::SetCapabilities()
     // Try SSBOs.
     GLint max_fragment_storage_blocks = 0;
     GLint64 max_ssbo_size = 0;
-    if (GLAD_GL_VERSION_4_3 || GLAD_GL_ES_VERSION_3_1 || GLAD_GL_ARB_shader_storage_buffer_object)
+    if (gl_caps.version_4_3 || gl_caps.es_version_3_1 || gl_caps.ARB_shader_storage_buffer_object)
     {
       glGetIntegerv(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS, &max_fragment_storage_blocks);
       glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &max_ssbo_size);
@@ -1026,7 +1018,7 @@ void GPU_HW_OpenGL::SetCapabilities()
   glGetIntegerv(GL_MAX_DUAL_SOURCE_DRAW_BUFFERS, &max_dual_source_draw_buffers);
   m_supports_dual_source_blend =
     (max_dual_source_draw_buffers > 0) &&
-    (GLAD_GL_VERSION_3_3 || GLAD_GL_ARB_blend_func_extended || GLAD_GL_EXT_blend_func_extended);
+    (gl_caps.version_3_3 || gl_caps.ARB_blend_func_extended || gl_caps.EXT_blend_func_extended);
 
   // adaptive smoothing would require texture views, which aren't in GLES.
   m_supports_adaptive_downsampling = false;
@@ -1766,7 +1758,7 @@ void GPU_HW_OpenGL::UpdateDisplay()
       m_display_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
       m_vram_texture.Bind();
 
-      if (interlaced == InterlacedRenderMode::None && (GLAD_GL_VERSION_4_3 || GLAD_GL_ES_VERSION_3_0))
+      if (interlaced == InterlacedRenderMode::None && (gl_caps.version_4_3 || gl_caps.es_version_3_0))
       {
         static constexpr std::array<GLenum, 1> attachments = {GL_COLOR_ATTACHMENT0};
         glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLsizei>(attachments.size()), attachments.data());
@@ -2069,17 +2061,17 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   src_y = m_vram_texture.GetHeight() - src_y - height;
   dst_y = m_vram_texture.GetHeight() - dst_y - height;
 
-  if (GLAD_GL_VERSION_4_3)
+  if (gl_caps.version_4_3)
   {
     glCopyImageSubData(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, src_x, src_y, 0,
                        m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, dst_x, dst_y, 0, width, height, 1);
   }
-  else if (GLAD_GL_EXT_copy_image)
+  else if (gl_caps.EXT_copy_image)
   {
     glCopyImageSubDataEXT(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, src_x, src_y, 0,
                           m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, dst_x, dst_y, 0, width, height, 1);
   }
-  else if (GLAD_GL_OES_copy_image)
+  else if (gl_caps.OES_copy_image)
   {
     glCopyImageSubDataOES(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, src_x, src_y, 0,
                           m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, dst_x, dst_y, 0, width, height, 1);
@@ -2110,17 +2102,17 @@ void GPU_HW_OpenGL::UpdateVRAMReadTexture()
   const uint32_t y = m_vram_texture.GetHeight() - scaled_rect.top - height;
   const bool multisampled = m_vram_texture.IsMultisampled();
 
-  if (!multisampled && GLAD_GL_VERSION_4_3)
+  if (!multisampled && gl_caps.version_4_3)
   {
     glCopyImageSubData(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0,
                        m_vram_read_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0, width, height, 1);
   }
-  else if (!multisampled && GLAD_GL_EXT_copy_image)
+  else if (!multisampled && gl_caps.EXT_copy_image)
   {
     glCopyImageSubDataEXT(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0,
                           m_vram_read_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0, width, height, 1);
   }
-  else if (!multisampled && GLAD_GL_OES_copy_image)
+  else if (!multisampled && gl_caps.OES_copy_image)
   {
     glCopyImageSubDataOES(m_vram_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0,
                           m_vram_read_texture.GetGLId(), m_vram_texture.GetGLTarget(), 0, x, y, 0, width, height, 1);

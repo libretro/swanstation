@@ -1,0 +1,372 @@
+/* OpenGL renderer test host.
+ *
+ * usage: gl_run core content frames [key=value ...]
+ *
+ * Loads the core as a frontend that offers an OpenGL context, serves each
+ * key=value as a core option, loads the content and runs frames with the
+ * hardware renderer drawing into a framebuffer of the host's. The context
+ * comes from EGL, surfaceless where the driver has that and on a pbuffer
+ * otherwise, so no display is needed:
+ *
+ *   GLR_API=gl (default)   a desktop OpenGL core context of the version the
+ *                          core asks for
+ *   GLR_API=gles           an OpenGL ES 3 context; the core is told OpenGL ES
+ *                          is preferred
+ *
+ * Every entry point the core resolves goes through the host's
+ * get_proc_address, which counts the names EGL does not have. The run
+ * fails if the core does not ask for the API on offer, if no frame comes
+ * out of the hardware framebuffer, or if the context has an error pending
+ * after any frame. GLR_DIR is the system/save directory (default ".").
+ * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dlfcn.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include "libretro.h"
+
+#define GLR_FRAMEBUFFER               0x8D40
+#define GLR_COLOR_ATTACHMENT0         0x8CE0
+#define GLR_DEPTH_STENCIL_ATTACHMENT  0x821A
+#define GLR_RENDERBUFFER              0x8D41
+#define GLR_DEPTH24_STENCIL8          0x88F0
+#define GLR_TEXTURE_2D                0x0DE1
+#define GLR_RGBA8                     0x8058
+#define GLR_RGBA                      0x1908
+#define GLR_UNSIGNED_BYTE             0x1401
+#define GLR_FRAMEBUFFER_COMPLETE      0x8CD5
+#define GLR_MAX_SIDE                  4096
+
+typedef void         (*glr_gen_t)(int n, unsigned *ids);
+typedef void         (*glr_bind_t)(unsigned target, unsigned id);
+typedef void         (*glr_tex_image_t)(unsigned target, int level, int internal, int w, int h, int border,
+                                        unsigned format, unsigned type, const void *pixels);
+typedef void         (*glr_rb_storage_t)(unsigned target, unsigned internal, int w, int h);
+typedef void         (*glr_fb_tex_t)(unsigned target, unsigned attachment, unsigned textarget, unsigned tex, int level);
+typedef void         (*glr_fb_rb_t)(unsigned target, unsigned attachment, unsigned rbtarget, unsigned rb);
+typedef unsigned     (*glr_status_t)(unsigned target);
+typedef unsigned     (*glr_error_t)(void);
+
+static char *opt_keys[64], *opt_vals[64];
+static int nopts;
+static struct retro_hw_render_callback hw;
+static int have_hw;
+static int want_gles;
+static unsigned host_fbo;
+static unsigned hw_frames;
+static unsigned unresolved;
+
+static void log_cb(enum retro_log_level level, const char *fmt, ...)
+{
+   va_list ap;
+   if (level < RETRO_LOG_WARN && !getenv("GLR_VERBOSE"))
+      return;
+   va_start(ap, fmt);
+   vfprintf(stderr, fmt, ap);
+   va_end(ap);
+}
+
+static uintptr_t get_current_framebuffer(void) { return host_fbo; }
+
+static retro_proc_address_t get_proc_address(const char *sym)
+{
+   retro_proc_address_t p = (retro_proc_address_t)eglGetProcAddress(sym);
+   if (!p)
+   {
+      unresolved++;
+      if (getenv("GLR_VERBOSE"))
+         fprintf(stderr, "gl_run: no %s\n", sym);
+   }
+   return p;
+}
+
+static bool environ_cb(unsigned cmd, void *data)
+{
+   const char *dir = getenv("GLR_DIR") ? getenv("GLR_DIR") : ".";
+   int i;
+   switch (cmd)
+   {
+      case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+         ((struct retro_log_callback*)data)->log = log_cb;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+      case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+      case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
+         *(const char**)data = dir;
+         return true;
+      case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+      case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+      case RETRO_ENVIRONMENT_SET_VARIABLES:
+         return true;
+      case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+         *(bool*)data = true;
+         return true;
+      case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+         *(bool*)data = false;
+         return true;
+      case RETRO_ENVIRONMENT_GET_VARIABLE:
+      {
+         struct retro_variable *var = (struct retro_variable*)data;
+         for (i = 0; i < nopts; i++)
+            if (!strcmp(opt_keys[i], var->key))
+            {
+               var->value = opt_vals[i];
+               return true;
+            }
+         var->value = NULL;
+         return false;
+      }
+      case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+         *(unsigned*)data = want_gles ? RETRO_HW_CONTEXT_OPENGLES3 : RETRO_HW_CONTEXT_OPENGL_CORE;
+         return true;
+      case RETRO_ENVIRONMENT_SET_HW_RENDER:
+      {
+         struct retro_hw_render_callback *cb = (struct retro_hw_render_callback*)data;
+         int gles = cb->context_type == RETRO_HW_CONTEXT_OPENGLES3
+               || cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION;
+         int gl   = cb->context_type == RETRO_HW_CONTEXT_OPENGL_CORE
+               || cb->context_type == RETRO_HW_CONTEXT_OPENGL;
+         if ((want_gles && !gles) || (!want_gles && !gl))
+            return false;
+         cb->get_current_framebuffer = get_current_framebuffer;
+         cb->get_proc_address        = get_proc_address;
+         hw      = *cb;
+         have_hw = 1;
+         return true;
+      }
+      default:
+         return false;
+   }
+}
+
+static void video_cb(const void *d, unsigned w, unsigned h, size_t p)
+{
+   (void)w; (void)h; (void)p;
+   if (d == RETRO_HW_FRAME_BUFFER_VALID)
+      hw_frames++;
+}
+static void audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
+static size_t audio_batch_cb(const int16_t *d, size_t f) { (void)d; return f; }
+static void input_poll_cb(void) { }
+static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id) { (void)p; (void)d; (void)i; (void)id; return 0; }
+
+static void *load_file(const char *path, size_t *size)
+{
+   FILE *f = fopen(path, "rb");
+   long  len;
+   void *buf;
+   if (!f)
+      return NULL;
+   fseek(f, 0, SEEK_END);
+   len = ftell(f);
+   fseek(f, 0, SEEK_SET);
+   if (len <= 0 || !(buf = malloc((size_t)len)) || fread(buf, 1, (size_t)len, f) != (size_t)len)
+   {
+      fclose(f);
+      return NULL;
+   }
+   fclose(f);
+   *size = (size_t)len;
+   return buf;
+}
+
+/* A context of the kind and version the core asked for, current with no
+ * window behind it */
+static int make_context(void)
+{
+   static const EGLint pbuffer[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
+   EGLint     config_attr[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, 0, EGL_NONE };
+   EGLint     ctx_attr[8];
+   EGLDisplay dpy = EGL_NO_DISPLAY;
+   EGLConfig  config;
+   EGLContext ctx;
+   EGLSurface surf = EGL_NO_SURFACE;
+   EGLint     n = 0, major, minor;
+   const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+   int        a = 0;
+
+   if (client && strstr(client, "EGL_MESA_platform_surfaceless"))
+   {
+      typedef EGLDisplay (*get_platform_display_t)(EGLenum, void*, const EGLint*);
+      get_platform_display_t get_platform_display =
+         (get_platform_display_t)eglGetProcAddress("eglGetPlatformDisplayEXT");
+      if (get_platform_display)
+         dpy = get_platform_display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+   }
+   if (dpy == EGL_NO_DISPLAY)
+      dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+   if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, &major, &minor))
+      return 0;
+
+   config_attr[3] = want_gles ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_BIT;
+   if (!eglBindAPI(want_gles ? EGL_OPENGL_ES_API : EGL_OPENGL_API)
+         || !eglChooseConfig(dpy, config_attr, &config, 1, &n) || n < 1)
+      return 0;
+
+   ctx_attr[a++] = EGL_CONTEXT_MAJOR_VERSION;
+   ctx_attr[a++] = want_gles ? 3 : (EGLint)(hw.version_major ? hw.version_major : 3);
+   ctx_attr[a++] = EGL_CONTEXT_MINOR_VERSION;
+   ctx_attr[a++] = want_gles ? 0 : (EGLint)(hw.version_major ? hw.version_minor : 3);
+   if (!want_gles)
+   {
+      ctx_attr[a++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
+      ctx_attr[a++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
+   }
+   ctx_attr[a] = EGL_NONE;
+   if ((ctx = eglCreateContext(dpy, config, EGL_NO_CONTEXT, ctx_attr)) == EGL_NO_CONTEXT)
+      return 0;
+
+   if (eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx))
+      return 1;
+   surf = eglCreatePbufferSurface(dpy, config, pbuffer);
+   return surf != EGL_NO_SURFACE && eglMakeCurrent(dpy, surf, surf, ctx);
+}
+
+/* The framebuffer the core is told to draw its frames into */
+static int make_framebuffer(void)
+{
+   glr_gen_t        gen_fb   = (glr_gen_t)eglGetProcAddress("glGenFramebuffers");
+   glr_gen_t        gen_tex  = (glr_gen_t)eglGetProcAddress("glGenTextures");
+   glr_gen_t        gen_rb   = (glr_gen_t)eglGetProcAddress("glGenRenderbuffers");
+   glr_bind_t       bind_fb  = (glr_bind_t)eglGetProcAddress("glBindFramebuffer");
+   glr_bind_t       bind_tex = (glr_bind_t)eglGetProcAddress("glBindTexture");
+   glr_bind_t       bind_rb  = (glr_bind_t)eglGetProcAddress("glBindRenderbuffer");
+   glr_tex_image_t  tex_img  = (glr_tex_image_t)eglGetProcAddress("glTexImage2D");
+   glr_rb_storage_t storage  = (glr_rb_storage_t)eglGetProcAddress("glRenderbufferStorage");
+   glr_fb_tex_t     fb_tex   = (glr_fb_tex_t)eglGetProcAddress("glFramebufferTexture2D");
+   glr_fb_rb_t      fb_rb    = (glr_fb_rb_t)eglGetProcAddress("glFramebufferRenderbuffer");
+   glr_status_t     status   = (glr_status_t)eglGetProcAddress("glCheckFramebufferStatus");
+   unsigned         tex = 0, rb = 0;
+
+   if (!gen_fb || !gen_tex || !gen_rb || !bind_fb || !bind_tex || !bind_rb || !tex_img || !storage || !fb_tex
+         || !fb_rb || !status)
+      return 0;
+   gen_tex(1, &tex);
+   bind_tex(GLR_TEXTURE_2D, tex);
+   tex_img(GLR_TEXTURE_2D, 0, GLR_RGBA8, GLR_MAX_SIDE, GLR_MAX_SIDE, 0, GLR_RGBA, GLR_UNSIGNED_BYTE, NULL);
+   bind_tex(GLR_TEXTURE_2D, 0);
+   gen_rb(1, &rb);
+   bind_rb(GLR_RENDERBUFFER, rb);
+   storage(GLR_RENDERBUFFER, GLR_DEPTH24_STENCIL8, GLR_MAX_SIDE, GLR_MAX_SIDE);
+   bind_rb(GLR_RENDERBUFFER, 0);
+   gen_fb(1, &host_fbo);
+   bind_fb(GLR_FRAMEBUFFER, host_fbo);
+   fb_tex(GLR_FRAMEBUFFER, GLR_COLOR_ATTACHMENT0, GLR_TEXTURE_2D, tex, 0);
+   fb_rb(GLR_FRAMEBUFFER, GLR_DEPTH_STENCIL_ATTACHMENT, GLR_RENDERBUFFER, rb);
+   if (status(GLR_FRAMEBUFFER) != GLR_FRAMEBUFFER_COMPLETE)
+      return 0;
+   bind_fb(GLR_FRAMEBUFFER, 0);
+   return 1;
+}
+
+#define CORE_FN(type, name) type name = (type)dlsym(core, #name)
+typedef void (*set_env_t)(retro_environment_t);
+typedef void (*set_video_t)(retro_video_refresh_t);
+typedef void (*set_audio_t)(retro_audio_sample_t);
+typedef void (*set_audio_batch_t)(retro_audio_sample_batch_t);
+typedef void (*set_poll_t)(retro_input_poll_t);
+typedef void (*set_state_t)(retro_input_state_t);
+typedef void (*void_fn_t)(void);
+typedef bool (*load_game_t)(const struct retro_game_info*);
+
+int main(int argc, char **argv)
+{
+   void                  *core;
+   struct retro_game_info game;
+   glr_error_t            get_error;
+   size_t                 size = 0;
+   int                    frames, i;
+   unsigned               err = 0;
+
+   if (argc < 4)
+   {
+      fprintf(stderr, "usage: gl_run core content frames [key=value ...]\n");
+      return 2;
+   }
+   want_gles = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "gles");
+   frames    = atoi(argv[3]);
+   for (i = 4; i < argc && nopts < 64; i++)
+   {
+      char *eq = strchr(argv[i], '=');
+      if (!eq)
+         continue;
+      *eq = '\0';
+      opt_keys[nopts]   = argv[i];
+      opt_vals[nopts++] = eq + 1;
+   }
+
+   if (!(core = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL)))
+   {
+      fprintf(stderr, "gl_run: cannot load %s\n", argv[1]);
+      return 2;
+   }
+   {
+      CORE_FN(set_env_t, retro_set_environment);
+      CORE_FN(set_video_t, retro_set_video_refresh);
+      CORE_FN(set_audio_t, retro_set_audio_sample);
+      CORE_FN(set_audio_batch_t, retro_set_audio_sample_batch);
+      CORE_FN(set_poll_t, retro_set_input_poll);
+      CORE_FN(set_state_t, retro_set_input_state);
+      CORE_FN(void_fn_t, retro_init);
+      CORE_FN(void_fn_t, retro_run);
+      CORE_FN(void_fn_t, retro_unload_game);
+      CORE_FN(void_fn_t, retro_deinit);
+      CORE_FN(load_game_t, retro_load_game);
+
+      retro_set_environment(environ_cb);
+      retro_init();
+      retro_set_video_refresh(video_cb);
+      retro_set_audio_sample(audio_cb);
+      retro_set_audio_sample_batch(audio_batch_cb);
+      retro_set_input_poll(input_poll_cb);
+      retro_set_input_state(input_state_cb);
+      memset(&game, 0, sizeof(game));
+      game.path = argv[2];
+      game.data = load_file(argv[2], &size);
+      game.size = size;
+      if (!retro_load_game(&game))
+      {
+         fprintf(stderr, "gl_run: retro_load_game failed\n");
+         return 2;
+      }
+      if (!have_hw)
+      {
+         fprintf(stderr, "gl_run: the core did not ask for %s\n", want_gles ? "OpenGL ES" : "OpenGL");
+         return 1;
+      }
+      if (!make_context() || !make_framebuffer())
+      {
+         fprintf(stderr, "gl_run: no %s context\n", want_gles ? "OpenGL ES" : "OpenGL");
+         return 2;
+      }
+      get_error = (glr_error_t)eglGetProcAddress("glGetError");
+
+      hw.context_reset();
+      for (i = 0; i < frames; i++)
+      {
+         retro_run();
+         if ((err = get_error()) != 0)
+         {
+            fprintf(stderr, "gl_run: GL error 0x%04X after frame %d\n", err, i);
+            return 1;
+         }
+      }
+      if (hw.context_destroy)
+         hw.context_destroy();
+      retro_unload_game();
+      retro_deinit();
+   }
+
+   if (!hw_frames)
+   {
+      fprintf(stderr, "gl_run: no frame came from the hardware framebuffer\n");
+      return 1;
+   }
+   printf("gl_run: %s %u.%u, %u of %d frames from the hardware renderer, %u names unresolved\n",
+         want_gles ? "OpenGL ES" : "OpenGL", hw.version_major, hw.version_minor, hw_frames, frames, unresolved);
+   return 0;
+}

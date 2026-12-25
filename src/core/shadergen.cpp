@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <glad.h>
+#include "common/gl/loader.h"
 
 ShaderGen::ShaderGen(HostDisplay::RenderAPI render_api, bool supports_dual_source_blend)
   : m_render_api(render_api), m_glsl(render_api != HostDisplay::RenderAPI::D3D11 && render_api != HostDisplay::RenderAPI::D3D12),
@@ -13,7 +13,7 @@ ShaderGen::ShaderGen(HostDisplay::RenderAPI render_api, bool supports_dual_sourc
     if (m_render_api == HostDisplay::RenderAPI::OpenGL || m_render_api == HostDisplay::RenderAPI::OpenGLES)
       SetGLSLVersionString();
 
-    m_use_glsl_interface_blocks = (IsVulkan() || GLAD_GL_ES_VERSION_3_2 || GLAD_GL_VERSION_3_2);
+    m_use_glsl_interface_blocks = (IsVulkan() || gl_caps.es_version_3_2 || gl_caps.version_3_2);
     m_use_glsl_binding_layout = (IsVulkan() || UseGLSLBindingLayout());
 
     if (m_render_api == HostDisplay::RenderAPI::OpenGL)
@@ -30,9 +30,9 @@ ShaderGen::~ShaderGen() = default;
 
 bool ShaderGen::UseGLSLBindingLayout()
 {
-  return (GLAD_GL_ES_VERSION_3_1 || GLAD_GL_VERSION_4_3 ||
-          (GLAD_GL_ARB_explicit_attrib_location && GLAD_GL_ARB_explicit_uniform_location &&
-           GLAD_GL_ARB_shading_language_420pack));
+  return (gl_caps.es_version_3_1 || gl_caps.version_4_3 ||
+          (gl_caps.ARB_explicit_attrib_location && gl_caps.ARB_explicit_uniform_location &&
+           gl_caps.ARB_shading_language_420pack));
 }
 
 void ShaderGen::DefineMacro(std::stringstream& ss, const char* name, bool enabled)
@@ -111,9 +111,9 @@ void ShaderGen::WriteHeader(std::stringstream& ss)
   if (m_render_api == HostDisplay::RenderAPI::OpenGLES)
   {
     // Enable EXT_blend_func_extended for dual-source blend on OpenGL ES.
-    if (GLAD_GL_EXT_blend_func_extended)
+    if (gl_caps.EXT_blend_func_extended)
       ss << "#extension GL_EXT_blend_func_extended : require\n";
-    if (GLAD_GL_ARB_blend_func_extended)
+    if (gl_caps.ARB_blend_func_extended)
       ss << "#extension GL_ARB_blend_func_extended : require\n";
 
     // Test for V3D driver - we have to fudge coordinates slightly.
@@ -130,18 +130,18 @@ void ShaderGen::WriteHeader(std::stringstream& ss)
   else if (m_render_api == HostDisplay::RenderAPI::OpenGL)
   {
     // Need extensions for binding layout if GL<4.3.
-    if (m_use_glsl_binding_layout && !GLAD_GL_VERSION_4_3)
+    if (m_use_glsl_binding_layout && !gl_caps.version_4_3)
     {
       ss << "#extension GL_ARB_explicit_attrib_location : require\n";
       ss << "#extension GL_ARB_explicit_uniform_location : require\n";
       ss << "#extension GL_ARB_shading_language_420pack : require\n";
     }
 
-    if (!GLAD_GL_VERSION_3_2)
+    if (!gl_caps.version_3_2)
       ss << "#extension GL_ARB_uniform_buffer_object : require\n";
 
     // Enable SSBOs if it's not required by the version.
-    if (!GLAD_GL_VERSION_4_3 && !GLAD_GL_ES_VERSION_3_1 && GLAD_GL_ARB_shader_storage_buffer_object)
+    if (!gl_caps.version_4_3 && !gl_caps.es_version_3_1 && gl_caps.ARB_shader_storage_buffer_object)
       ss << "#extension GL_ARB_shader_storage_buffer_object : require\n";
   }
 
@@ -157,10 +157,10 @@ void ShaderGen::WriteHeader(std::stringstream& ss)
     ss << "precision highp int;\n";
     ss << "precision highp sampler2D;\n";
 
-    if (GLAD_GL_ES_VERSION_3_1)
+    if (gl_caps.es_version_3_1)
       ss << "precision highp sampler2DMS;\n";
 
-    if (GLAD_GL_ES_VERSION_3_2)
+    if (gl_caps.es_version_3_2)
       ss << "precision highp usamplerBuffer;\n";
 
     ss << "\n";
@@ -329,7 +329,7 @@ void ShaderGen::DeclareTextureBuffer(std::stringstream& ss, const char* name, ui
 const char* ShaderGen::GetInterpolationQualifier(bool interface_block, bool centroid_interpolation,
                                                  bool sample_interpolation, bool is_out) const
 {
-  if (m_glsl && interface_block && (!IsVulkan() && !GLAD_GL_ARB_shading_language_420pack))
+  if (m_glsl && interface_block && (!IsVulkan() && !gl_caps.ARB_shading_language_420pack))
   {
     return (sample_interpolation ? (is_out ? "sample out " : "sample in ") :
                                    (centroid_interpolation ? (is_out ? "centroid out " : "centroid in ") : ""));

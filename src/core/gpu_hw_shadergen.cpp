@@ -1,6 +1,6 @@
 #include "gpu_hw_shadergen.h"
 #include <cstdio>
-#include <glad.h>
+#include "common/gl/loader.h"
 
 GPU_HW_ShaderGen::GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples,
                                    bool per_sample_shading, bool true_color, bool scaled_dithering,
