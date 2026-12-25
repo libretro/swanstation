@@ -46,8 +46,6 @@ void main()
 
   vec4 color = texelFetch(samp0, ivec2(src_coords), 0);
   o_col0     = vec4(color.xyz, u_set_mask_bit ? 1.0 : color.a);
-  gl_FragDepth = (u_pgxp_depth != 0u)
-                 ? 1.0
-                 : (u_set_mask_bit ? 1.0
-                                   : ((o_col0.a == 1.0) ? u_depth_value : 0.0));
+  gl_FragDepth = (u_pgxp_depth != 0u) ? 1.0
+                                      : ((o_col0.a == 1.0) ? u_depth_value : 0.0);
 }

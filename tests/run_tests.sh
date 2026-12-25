@@ -104,9 +104,10 @@
 #                                     it (HW_RUN to name another): the pictures of
 #                                     tests/metal/pictures.txt, against the software renderer's and,
 #                                     with a Vulkan driver, e.g. lavapipe, the Vulkan renderer's; then
-#                                     the context remade, settings changed, states and runahead, a GPU
-#                                     far behind, and Metal refusing each shader and pipeline state in
-#                                     turn, for which the software renderer has to stand in.
+#                                     VRAM after fills, copies and writes, the context remade,
+#                                     settings changed, states and runahead, a GPU far behind, and
+#                                     Metal refusing each shader and pipeline state in turn, for which
+#                                     the software renderer has to stand in.
 #                                     METAL_KEEP names a directory for the programs and the pictures,
 #                                     for tests/metal/mac_check.sh; METAL_ONLY picks pictures by name
 #
@@ -1014,6 +1015,26 @@ EOF
       echo "metal: $shot: ${said:-drawn}"
     done < "$TESTS/metal/pictures.txt"
     [ $failed = 0 ] || exit 1
+
+    # What is in VRAM after fills, copies and writes is what the software renderer has there.
+    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1"; do
+      set -- $case
+      [ -f "$WORK/vram_ops.rom" ] || build_rom vram_ops
+      mkdir -p "$WORK/bios-hw"
+      python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$WORK/bios-hw/bios.bin" "$1" "$2"
+      want=
+      for renderer in Software Metal; do
+        api=$(echo $renderer | tr SM sm)
+        with HWR_RAMDUMP=26 hw $api ops 1900 swanstation_GPU_Renderer=$renderer swanstation_GPU_TrueColor=false \
+          swanstation_GPU_ResolutionScale="$3"
+        have=$(grep "^0000" "$WORK/run.log")
+        [ $renderer = Software ] && want=$have
+      done
+      if ! echo "$want" | grep -q "^00000000 00c0ffee" || [ "$have" != "$want" ]; then
+        echo "metal: seed $1, mode $2, scale $3: VRAM is not what the software renderer has"
+        exit 1
+      fi
+    done
 
     # What must not change the picture, with every rule held to along the way
     bios gpu_scene 0

@@ -20,6 +20,7 @@
  *   HWR_GUN=1          a light gun in the middle of the picture
  *   HWR_HOLD=1         holds every picture to what it was, not only those written
  *   HWR_UNLOAD_FIRST=1 unloads the content before the context goes, not after
+ *   HWR_RAMDUMP=n      prints the first n words of the console's RAM at the end
  *   HWR_VERBOSE=1      prints the core's log
  * HWR_DIR is the system and save directory (default "."). With the stand-in,
  *   HWR_LAG=n          the GPU gets to a command buffer n of them later (2)
@@ -631,6 +632,7 @@ typedef void (*set_audio_batch_t)(retro_audio_sample_batch_t);
 typedef void (*set_poll_t)(retro_input_poll_t);
 typedef void (*set_state_t)(retro_input_state_t);
 typedef void (*set_device_t)(unsigned, unsigned);
+typedef void *(*memory_data_t)(unsigned id);
 typedef void (*void_fn_t)(void);
 typedef bool (*load_game_t)(const struct retro_game_info*);
 typedef size_t (*size_t_fn_t)(void);
@@ -761,6 +763,15 @@ int main(int argc, char **argv)
             context_reset();
          }
       }
+      if (getenv("HWR_RAMDUMP"))
+      {
+         CORE_FN(memory_data_t, retro_get_memory_data);
+         const unsigned char *ram = (const unsigned char*)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+         int                  n;
+         for (n = 0; ram && n < atoi(getenv("HWR_RAMDUMP")); n++, ram += 4)
+            printf("%08x %08x\n", (unsigned)n * 4, ram[0] | ((unsigned)ram[1] << 8) | ((unsigned)ram[2] << 16)
+                  | ((unsigned)ram[3] << 24));
+      }
       /* as RetroArch: the context goes first */
       if (have_hw && !getenv("HWR_UNLOAD_FIRST"))
          context_destroy();
@@ -770,7 +781,8 @@ int main(int argc, char **argv)
       retro_deinit();
    }
 
-   if (api != API_SOFTWARE && !hw_frames && !(software_frames && getenv("HWR_NO_MEMORY")))
+   if (api != API_SOFTWARE && !hw_frames && !(software_frames && getenv("HWR_NO_MEMORY"))
+         && !getenv("HWR_RAMDUMP"))
       complain("no frame came from the hardware");
    printf("hw_run: %s: %u hardware frames, %u software frames, %u with nothing new, last %ux%u, %u errors\n", name,
          hw_frames, software_frames, dupes, picture_w, picture_h, errors);
