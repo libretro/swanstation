@@ -210,7 +210,6 @@ DEPS_DIR     := $(CORE_DIR)/dep
 SRC_DIR      := $(CORE_DIR)/src
 
 LIBRETRO_COMM_DIR := $(DEPS_DIR)/libretro-common
-LIBCHDR_DIR       := $(DEPS_DIR)/libchdr
 GL_HEADERS_DIR    := $(DEPS_DIR)/gl-headers
 VULKAN_HEADERS_DIR := $(DEPS_DIR)/vulkan-headers
 OPENBIOS_DIR      := $(DEPS_DIR)/openbios
@@ -228,10 +227,6 @@ VIXL_DIR          := $(DEPS_DIR)/vixl
 INCFLAGS := \
    -I$(SRC_DIR) \
    -I$(LIBRETRO_COMM_DIR)/include \
-   -I$(LIBCHDR_DIR)/include \
-   -I$(LIBCHDR_DIR)/deps/lzma-25.01/include \
-   -I$(LIBCHDR_DIR)/deps/miniz-3.1.1 \
-   -I$(LIBCHDR_DIR)/deps/zstd-1.5.7 \
    -I$(VULKAN_HEADERS_DIR)/include \
    -I$(OPENBIOS_DIR)
 
@@ -444,6 +439,8 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/compat/fopen_utf8.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_crc32.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_deflate.c \
+   $(LIBRETRO_COMM_DIR)/encodings/encoding_huffman.c \
+   $(LIBRETRO_COMM_DIR)/encodings/encoding_rzstd.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_utf.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh3.c \
    $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh64.c \
@@ -451,8 +448,11 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/file/file_path.c \
    $(LIBRETRO_COMM_DIR)/file/file_path_io.c \
    $(LIBRETRO_COMM_DIR)/file/retro_dirent.c \
+   $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma.c \
    $(LIBRETRO_COMM_DIR)/formats/bmp/rbmp.c \
+   $(LIBRETRO_COMM_DIR)/formats/chd/rchd.c \
    $(LIBRETRO_COMM_DIR)/formats/data_transfer.c \
+   $(LIBRETRO_COMM_DIR)/formats/flac/rflac.c \
    $(LIBRETRO_COMM_DIR)/formats/image/image_cms.c \
    $(LIBRETRO_COMM_DIR)/formats/image_texture.c \
    $(LIBRETRO_COMM_DIR)/formats/image_transfer.c \
@@ -476,28 +476,6 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_hybrid.c \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c \
    $(LIBRETRO_COMM_DIR)/vulkan/vulkan_symbol_wrapper.c
-
-# ---------------------------------------------------------------------
-# dep/libchdr (and bundled lzma / miniz / zstd)
-# ---------------------------------------------------------------------
-SOURCES_C += \
-   $(LIBCHDR_DIR)/deps/lzma-25.01/src/LzmaDec.c \
-   $(LIBCHDR_DIR)/deps/miniz-3.1.1/miniz.c \
-   $(LIBCHDR_DIR)/deps/zstd-1.5.7/zstddeclib.c \
-   $(LIBCHDR_DIR)/src/libchdr_bitstream.c \
-   $(LIBCHDR_DIR)/src/libchdr_cdrom.c \
-   $(LIBCHDR_DIR)/src/libchdr_chd.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_cdfl.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_cdlz.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_cdzl.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_cdzs.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_flac.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_huff.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_lzma.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_zlib.c \
-   $(LIBCHDR_DIR)/src/libchdr_codec_zstd.c \
-   $(LIBCHDR_DIR)/src/libchdr_flac.c \
-   $(LIBCHDR_DIR)/src/libchdr_huffman.c
 
 # ---------------------------------------------------------------------
 # dep/vixl - aarch32 / aarch64 only
@@ -558,17 +536,18 @@ FLAGS   += -fvisibility=hidden
 CXXFLAGS += -fvisibility-inlines-hidden
 
 # Always-on libretro defines (this Makefile is libretro-only).
-# Note: the MINIZ_NO_* configuration (NO_STDIO/NO_TIME/NO_DEFLATE_APIS/
-# NO_ARCHIVE_APIS) is defined unconditionally in the vendored
-# dep/libchdr/deps/miniz-3.1.1/miniz.h, which is the single source of truth.
-# Don't pass them again on the command line or the compiler warns about
-# redefinition.
+# The HAVE_R* ones select what libretro-common builds in: the image decoders
+# texture replacements are loaded with, and the CHD reader with its FLAC and
+# zstd codecs (deflate and LZMA are its defaults).
 FLAGS += \
    -D__LIBRETRO__ \
    -DHAVE_RPNG \
    -DHAVE_RJPEG \
    -DHAVE_RBMP \
    -DHAVE_RTGA \
+   -DHAVE_RCHD \
+   -DHAVE_RFLAC \
+   -DHAVE_RZSTD \
    -D_FILE_OFFSET_BITS=64 \
    -DRETRO_ATOMIC_FORCE_GCC_NEW \
    -DVIXL_CODE_BUFFER_MALLOC \

@@ -29,6 +29,9 @@
 #                                     path/label queries with missing, empty and short buffers
 #   reload                            the core re-initialized under a new environment, with a
 #                                     second logger and then none; no call reaches a replaced logger
+#   chd                               sectors read through the CD-ROM controller from a cue sheet's
+#                                     image and from a CHD of the same disc, compared with
+#                                     tests/cd_read.expected
 #   hash                              XXH3's 128-bit hash and XXH64 against known answers, one-shot
 #                                     and streamed, with and without a seed; texture replacement
 #                                     names, cache keys and game codes are made of them
@@ -328,6 +331,19 @@ case "$SUITE" in
       exit 1
     fi
     grep "reload test:" "$WORK/run.log"
+    ;;
+
+  chd)
+    build_rom cd_read
+    python3 "$TESTS/make_disc.py" "$WORK"
+    python3 "$TESTS/make_chd.py" "$WORK"
+    for image in disc.cue disc.chd; do
+      if ! RAMDUMP=0:96 run_rom cd_read 1 0 1500 "$WORK/$image"; then
+        echo "chd: $image failed"
+        exit 1
+      fi
+      python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/cd_read.expected" 16
+    done
     ;;
 
   hash)

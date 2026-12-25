@@ -6,7 +6,7 @@
 #include "pbp_types.h"
 #include "string.h"
 #include "string_util.h"
-#include "miniz.h"
+#include <encodings/deflate.h>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -77,7 +77,7 @@ private:
   std::array<uint8_t, DECOMPRESSED_BLOCK_SIZE> m_decompressed_block;
   std::vector<uint8_t> m_compressed_block;
 
-  z_stream m_inflate_stream;
+  void* m_inflater = nullptr;
 
   CDSubChannelReplacement m_sbi;
 };
@@ -114,7 +114,8 @@ CDImagePBP::~CDImagePBP()
   if (m_file)
     rfclose(m_file);
 
-  inflateEnd(&m_inflate_stream);
+  if (m_inflater)
+    rinflate_free(m_inflater);
 }
 
 bool CDImagePBP::LoadPBPHeader()
@@ -698,15 +699,10 @@ const std::string* CDImagePBP::LookupStringSFOTableEntry(const char* key, const 
 
 bool CDImagePBP::InitDecompressionStream()
 {
-  m_inflate_stream = {};
-  m_inflate_stream.next_in = Z_NULL;
-  m_inflate_stream.avail_in = 0;
-  m_inflate_stream.zalloc = Z_NULL;
-  m_inflate_stream.zfree = Z_NULL;
-  m_inflate_stream.opaque = Z_NULL;
-
-  int ret = inflateInit2(&m_inflate_stream, -MAX_WBITS);
-  return ret == Z_OK;
+  // Blocks are raw deflate streams.
+  if (!m_inflater)
+    m_inflater = rinflate_new(-15);
+  return m_inflater != nullptr;
 }
 
 bool CDImagePBP::DecompressBlock(const BlockInfo& block_info)
@@ -726,18 +722,12 @@ bool CDImagePBP::DecompressBlock(const BlockInfo& block_info)
   if (rfread(m_compressed_block.data(), sizeof(uint8_t), m_compressed_block.size(), m_file) != static_cast<int64_t>(m_compressed_block.size()))
     return false;
 
-  m_inflate_stream.next_in = m_compressed_block.data();
-  m_inflate_stream.avail_in = static_cast<uInt>(m_compressed_block.size());
-  m_inflate_stream.next_out = m_decompressed_block.data();
-  m_inflate_stream.avail_out = static_cast<uInt>(m_decompressed_block.size());
-
-  if (inflateReset(&m_inflate_stream) != Z_OK)
-    return false;
-
-  int err = inflate(&m_inflate_stream, Z_FINISH);
-  if (err != Z_STREAM_END)
+  rinflate_reset(m_inflater, -15);
+  rinflate_set_in(m_inflater, m_compressed_block.data(), m_compressed_block.size());
+  rinflate_set_out(m_inflater, m_decompressed_block.data(), m_decompressed_block.size());
+  if (rinflate_process(m_inflater, nullptr, nullptr) != RDEFLATE_PROCESS_END)
   {
-    Log_ErrorPrintf("Inflate error %d", err);
+    Log_ErrorPrintf("Inflate error");
     return false;
   }
 

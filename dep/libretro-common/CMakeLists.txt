@@ -4,6 +4,8 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/compat/fopen_utf8.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_crc32.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_deflate.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_huffman.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_rzstd.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_utf.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh3.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh64.c
@@ -11,8 +13,11 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path.c
 	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path_io.c
 	${CMAKE_CURRENT_SOURCE_DIR}/file/retro_dirent.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/7z/r7z_lzma.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/bmp/rbmp.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/chd/rchd.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/data_transfer.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/flac/rflac.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/image/image_cms.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/image_texture.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/image_transfer.c
@@ -50,8 +55,10 @@ if(NOT WIN32 AND NOT LIBRETRO_COMMON_NO_MMAP)
   target_compile_definitions(libretro-common PRIVATE HAVE_MMAP)
 endif()
 
-# The image decoders texture replacements are loaded with.
-target_compile_definitions(libretro-common PRIVATE HAVE_RPNG HAVE_RJPEG HAVE_RBMP HAVE_RTGA)
+# The image decoders texture replacements are loaded with, and the CHD
+# reader with its FLAC and zstd codecs (deflate and LZMA are its defaults).
+target_compile_definitions(libretro-common PRIVATE HAVE_RPNG HAVE_RJPEG HAVE_RBMP HAVE_RTGA
+  HAVE_RCHD HAVE_RFLAC HAVE_RZSTD)
 
 target_link_libraries(libretro-common PUBLIC Threads::Threads)
 

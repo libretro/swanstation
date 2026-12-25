@@ -2,7 +2,7 @@
 #include "bios.h"
 #include "common/file_system.h"
 #include "system.h"
-#include "miniz.h"
+#include <encodings/deflate.h>
 #include <cctype>
 #include <cstring>
 
@@ -62,27 +62,22 @@ bool File::Load(const char* path)
 
   m_program_data.resize(MAX_PROGRAM_SIZE);
 
-  z_stream strm = {};
-  strm.avail_in = static_cast<uInt>(file_pointer_end - file_pointer);
-  strm.next_in = static_cast<Bytef*>(const_cast<uint8_t*>(file_pointer));
-  strm.avail_out = static_cast<uInt>(m_program_data.size());
-  strm.next_out = static_cast<Bytef*>(m_program_data.data());
-
-  int err = inflateInit(&strm);
-  if (err != Z_OK)
+  // zlib-wrapped, and done in one pass because the output is the largest a
+  // program may be.
+  void* const inflater = rinflate_new(15);
+  if (!inflater)
     return false;
 
-  // we can do this in one pass because we preallocate the max size
-  err = inflate(&strm, Z_NO_FLUSH);
-  if (err != Z_STREAM_END)
-  {
-    inflateEnd(&strm);
+  size_t program_size = 0;
+  rinflate_set_in(inflater, file_pointer, static_cast<size_t>(file_pointer_end - file_pointer));
+  rinflate_set_out(inflater, m_program_data.data(), m_program_data.size());
+  const int inflate_result = rinflate_process(inflater, nullptr, &program_size);
+  rinflate_free(inflater);
+  if (inflate_result != RDEFLATE_PROCESS_END)
     return false;
-  }
 
-  m_program_data.resize(strm.total_out);
+  m_program_data.resize(program_size);
   file_pointer += header.compressed_program_size;
-  inflateEnd(&strm);
 
   uint32_t remaining_tag_data = static_cast<uint32_t>(file_pointer_end - file_pointer);
   static constexpr char tag_signature[] = {'[', 'T', 'A', 'G', ']'};

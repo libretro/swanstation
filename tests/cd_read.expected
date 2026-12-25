@@ -1,0 +1,17 @@
+# case, checksum, flags (see tests/guest/cd_read.c)
+0 5fcc118b 0
+1 458ca59c 0
+2 56e71dde 0
+3 71cd1cbf 0
+4 70077f1f 0
+5 4aa3c9f8 0
+6 2fe228ad 0
+7 33b71d48 0
+8 f6271aaa 0
+9 bd19c6c8 0
+10 33cd262e 0
+11 58e013b6 0
+12 e44d05f2 0
+13 cf2a0ee5 0
+14 67c0f67d 0
+15 505c5c69 0

@@ -94,7 +94,7 @@ add_library(common
 target_include_directories(common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../dep/libretro-common/include")
-target_link_libraries(common PRIVATE Threads::Threads chdr-static miniz libretro-common)
+target_link_libraries(common PRIVATE Threads::Threads libretro-common)
 target_compile_definitions(common PRIVATE -D__LIBRETRO__)
 
 if(WIN32)
