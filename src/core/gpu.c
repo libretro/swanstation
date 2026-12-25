@@ -1620,6 +1620,10 @@ static bool validate_loaded_state(void)
    g_gpu.drawing_area.right  &= VRAM_WIDTH_MASK;
    g_gpu.drawing_area.bottom &= VRAM_HEIGHT_MASK;
 
+   /* Field indices are single bits; scanout uses them as row offsets. */
+   if (crtc->interlaced_field > 1 || crtc->interlaced_display_field > 1 || crtc->active_line_lsb > 1)
+      return false;
+
    if (crtc->current_tick_in_scanline < 0 || crtc->fractional_ticks < 0 || crtc->fractional_dot_ticks < 0 ||
          g_gpu.drawing_offset_x != GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_x) ||
          g_gpu.drawing_offset_y != GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_y))
