@@ -269,6 +269,12 @@ void Texture::TransitionSubresourcesToLayout(VkCommandBuffer command_buffer, uin
       srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
       break;
 
+    case VK_IMAGE_LAYOUT_GENERAL:
+      // Image was being copied to itself, ensure all reads and writes have finished.
+      barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+      srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      break;
+
     default:
       srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
       break;
@@ -304,6 +310,11 @@ void Texture::TransitionSubresourcesToLayout(VkCommandBuffer command_buffer, uin
 
     case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
       barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      break;
+
+    case VK_IMAGE_LAYOUT_GENERAL:
+      barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
       dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
       break;
 

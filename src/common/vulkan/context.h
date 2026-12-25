@@ -45,6 +45,10 @@ public:
   // Destroys context.
   static void Destroy();
 
+  // The queue is shared with the frontend, which gives these to have it alone for as long as it is used.
+  using QueueLockFunction = void (*)(void* handle);
+  void SetQueueLock(QueueLockFunction lock, QueueLockFunction unlock, void* handle);
+
   // Enable/disable debug message runtime.
   bool EnableDebugUtils();
   void DisableDebugUtils();
@@ -191,6 +195,10 @@ private:
   uint64_t m_next_fence_counter = 1;
   uint64_t m_completed_fence_counter = 0;
   uint32_t m_current_frame;
+
+  QueueLockFunction m_lock_queue = nullptr;
+  QueueLockFunction m_unlock_queue = nullptr;
+  void* m_queue_lock_handle = nullptr;
 
   bool m_owns_device = false;
 

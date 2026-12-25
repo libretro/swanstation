@@ -4,7 +4,8 @@
 /* The Vulkan side of gl_run.c, built with GLR_WITH_VULKAN: an instance and,
  * through the core's negotiation interface, a device for it, and what it needs
  * to hand over its frames. VK_LAYER_KHRONOS_validation is enabled when it is
- * installed, and what it reports counts as an error. */
+ * installed, with its checks of barriers, and what it reports counts as an
+ * error. So does using the queue without having locked it. */
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include "libretro_vulkan.h"
@@ -26,6 +27,7 @@ static struct retro_hw_render_interface_vulkan                            vkh_in
 static struct retro_vulkan_image                                          vkh_image;
 static const struct retro_hw_render_context_negotiation_interface_vulkan *vkh_negotiation;
 static unsigned                                                           vkh_errors;
+static int                                                                vkh_locked;
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL vkh_debug(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
       VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT *data, void *user)
@@ -58,19 +60,70 @@ static uint32_t vkh_sync_index(void *handle) { (void)handle; return 0; }
 static uint32_t vkh_sync_index_mask(void *handle) { (void)handle; return 1; }
 static void vkh_set_command_buffers(void *handle, uint32_t num, const VkCommandBuffer *cmd) { (void)handle; (void)num; (void)cmd; }
 static void vkh_nothing(void *handle) { (void)handle; }
+
+static void vkh_check_lock(int locked, const char *what)
+{
+   if (vkh_locked != locked && vkh_errors++ < 8)
+      fprintf(stderr, "gl_run: %s while the queue is %slocked\n", what, vkh_locked ? "" : "not ");
+}
+static void vkh_lock_queue(void *handle)
+{
+   (void)handle;
+   vkh_check_lock(0, "lock_queue");
+   vkh_locked = 1;
+}
+static void vkh_unlock_queue(void *handle)
+{
+   (void)handle;
+   vkh_check_lock(1, "unlock_queue");
+   vkh_locked = 0;
+}
+
+/* What the core gets of these, so it is seen to have the queue to itself. */
+static VKAPI_ATTR VkResult VKAPI_CALL vkh_core_submit(VkQueue queue, uint32_t count, const VkSubmitInfo *submits,
+      VkFence fence)
+{
+   vkh_check_lock(1, "vkQueueSubmit");
+   return vkh_vkQueueSubmit(queue, count, submits, fence);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL vkh_core_wait_idle(VkDevice device)
+{
+   vkh_check_lock(1, "vkDeviceWaitIdle");
+   return vkh_vkDeviceWaitIdle(device);
+}
+static PFN_vkVoidFunction vkh_core_function(const char *name, PFN_vkVoidFunction function)
+{
+   if (!strcmp(name, "vkQueueSubmit"))
+      return (PFN_vkVoidFunction)vkh_core_submit;
+   if (!strcmp(name, "vkDeviceWaitIdle"))
+      return (PFN_vkVoidFunction)vkh_core_wait_idle;
+   return function;
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkh_core_gdpa(VkDevice device, const char *name)
+{
+   return vkh_core_function(name, vkh_vkGetDeviceProcAddr(device, name));
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkh_core_gipa(VkInstance instance, const char *name)
+{
+   if (!strcmp(name, "vkGetDeviceProcAddr"))
+      return (PFN_vkVoidFunction)vkh_core_gdpa;
+   return vkh_core_function(name, vkh_gipa(instance, name));
+}
 static void vkh_set_signal_semaphore(void *handle, VkSemaphore semaphore) { (void)handle; (void)semaphore; }
 
 static int vkh_make_instance(void)
 {
    static const char *const layer = "VK_LAYER_KHRONOS_validation";
+   static const VkValidationFeatureEnableEXT barriers = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
    PFN_vkEnumerateInstanceLayerProperties enumerate_layers;
    PFN_vkCreateInstance                   create_instance;
    VkDebugUtilsMessengerCreateInfoEXT     debug;
    VkInstanceCreateInfo                   info;
    VkLayerProperties                      layers[64];
    VkApplicationInfo                      app;
+   VkValidationFeaturesEXT                features;
    VkDebugUtilsMessengerEXT               messenger;
-   const char                            *extensions[2];
+   const char                            *extensions[3];
    uint32_t                               num_layers = 64, i;
    void                                  *library    = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
 
@@ -82,10 +135,15 @@ static int vkh_make_instance(void)
    memset(&app, 0, sizeof(app));
    memset(&info, 0, sizeof(info));
    memset(&debug, 0, sizeof(debug));
+   memset(&features, 0, sizeof(features));
+   features.sType                         = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
+   features.enabledValidationFeatureCount = 1;
+   features.pEnabledValidationFeatures    = &barriers;
    app.sType                    = VK_STRUCTURE_TYPE_APPLICATION_INFO;
    app.apiVersion               = VK_API_VERSION_1_1;
    extensions[0]                = "VK_KHR_surface";
    extensions[1]                = "VK_EXT_debug_utils";
+   extensions[2]                = "VK_EXT_validation_features";
    info.sType                   = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
    info.pApplicationInfo        = &app;
    info.enabledExtensionCount   = 1;
@@ -100,7 +158,8 @@ static int vkh_make_instance(void)
          {
             info.enabledLayerCount     = 1;
             info.ppEnabledLayerNames   = &layer;
-            info.enabledExtensionCount = 2;
+            info.enabledExtensionCount = 3;
+            info.pNext                 = &features;
          }
    if (create_instance(&info, NULL, &vkh_instance) != VK_SUCCESS)
       return 0;
@@ -123,7 +182,7 @@ static int vkh_make_context(void)
    memset(&vkh_context, 0, sizeof(vkh_context));
    memset(&vkh_image, 0, sizeof(vkh_image));
    if (vkh_vkEnumeratePhysicalDevices(vkh_instance, &count, &gpu) < 0 || !count || !vkh_negotiation
-         || !vkh_negotiation->create_device2(&vkh_context, vkh_instance, gpu, VK_NULL_HANDLE, vkh_gipa,
+         || !vkh_negotiation->create_device2(&vkh_context, vkh_instance, gpu, VK_NULL_HANDLE, vkh_core_gipa,
             vkh_create_device, NULL))
       return 0;
    vkh_interface.interface_type         = RETRO_HW_RENDER_INTERFACE_VULKAN;
@@ -131,8 +190,8 @@ static int vkh_make_context(void)
    vkh_interface.instance               = vkh_instance;
    vkh_interface.gpu                    = vkh_context.gpu;
    vkh_interface.device                 = vkh_context.device;
-   vkh_interface.get_device_proc_addr   = vkh_vkGetDeviceProcAddr;
-   vkh_interface.get_instance_proc_addr = vkh_gipa;
+   vkh_interface.get_device_proc_addr   = vkh_core_gdpa;
+   vkh_interface.get_instance_proc_addr = vkh_core_gipa;
    vkh_interface.queue                  = vkh_context.queue;
    vkh_interface.queue_index            = vkh_context.queue_family_index;
    vkh_interface.set_image              = vkh_set_image;
@@ -140,8 +199,8 @@ static int vkh_make_context(void)
    vkh_interface.get_sync_index_mask    = vkh_sync_index_mask;
    vkh_interface.set_command_buffers    = vkh_set_command_buffers;
    vkh_interface.wait_sync_index        = vkh_nothing;
-   vkh_interface.lock_queue             = vkh_nothing;
-   vkh_interface.unlock_queue           = vkh_nothing;
+   vkh_interface.lock_queue             = vkh_lock_queue;
+   vkh_interface.unlock_queue           = vkh_unlock_queue;
    vkh_interface.set_signal_semaphore   = vkh_set_signal_semaphore;
    return 1;
 }

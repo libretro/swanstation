@@ -522,9 +522,20 @@ void Context::WaitForFenceCounter(uint64_t fence_counter)
   WaitForCommandBufferCompletion(index);
 }
 
+void Context::SetQueueLock(QueueLockFunction lock, QueueLockFunction unlock, void* handle)
+{
+  m_lock_queue = lock;
+  m_unlock_queue = unlock;
+  m_queue_lock_handle = handle;
+}
+
 void Context::WaitForGPUIdle()
 {
+  if (m_lock_queue)
+    m_lock_queue(m_queue_lock_handle);
   vkDeviceWaitIdle(m_device);
+  if (m_unlock_queue)
+    m_unlock_queue(m_queue_lock_handle);
 }
 
 void Context::WaitForCommandBufferCompletion(uint32_t index)
@@ -597,7 +608,11 @@ void Context::DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, 
     submit_info.pSignalSemaphores = &signal_semaphore;
   }
 
+  if (m_lock_queue)
+    m_lock_queue(m_queue_lock_handle);
   VkResult res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+  if (m_unlock_queue)
+    m_unlock_queue(m_queue_lock_handle);
   if (res != VK_SUCCESS)
   {
     LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");

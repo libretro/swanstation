@@ -264,6 +264,7 @@ bool LibretroVulkanHostDisplay::Create(const char* shader_cache_directory)
     return false;
   }
 
+  g_vulkan_context->SetQueueLock(m_ri->lock_queue, m_ri->unlock_queue, m_ri->handle);
   Vulkan::ShaderCache::Create(shader_cache_directory, false);
   return CreateResources();
 }
@@ -421,6 +422,7 @@ bool LibretroVulkanHostDisplay::Resume()
     Log_WarningPrintf("HW render interface pointer changed without us being notified, this might cause issues?");
     m_ri = vri;
   }
+  g_vulkan_context->SetQueueLock(m_ri->lock_queue, m_ri->unlock_queue, m_ri->handle);
   return CreateResources();
 }
 
@@ -461,9 +463,7 @@ void LibretroVulkanHostDisplay::Render()
 
   // TODO: We can't use this because it doesn't support passing fences...
   // m_ri.set_command_buffers(m_ri.handle, 1, &cmdbuffer);
-  m_ri->lock_queue(m_ri->handle);
   g_vulkan_context->SubmitCommandBuffer();
-  m_ri->unlock_queue(m_ri->handle);
   g_vulkan_context->MoveToNextCommandBuffer();
 
   g_retro_video_refresh_callback(RETRO_HW_FRAME_BUFFER_VALID, display_width, display_height, 0);
@@ -2914,6 +2914,9 @@ void GPU_HW_Vulkan::ClearDisplay()
   static const VkClearColorValue cc = {{0.0f, 0.0f, 0.0f, 1.0f}};
   static const VkImageSubresourceRange srr = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
   vkCmdClearColorImage(cmdbuf, m_display_texture.GetImage(), m_display_texture.GetLayout(), &cc, 1, &srr);
+
+  // Out of the layout to clear it in, so that whatever comes next waits for this, another clear included.
+  m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 void GPU_HW_Vulkan::UpdateDisplay()
