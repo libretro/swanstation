@@ -1,18 +1,23 @@
 #pragma once
-#include "common/heap_array.h"
+#include "common/bitfield.h"
+#include "common/rectangle.h"
 #include "gpu.h"
+#include "gpu_backend.h"
 #include "host_display.h"
+#include "settings.h"
+#include <algorithm>
+#include <array>
 #include <cstring>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
-class GPU_SW_Backend;
-struct GPUBackendCommand;
-struct GPUBackendDrawCommand;
 
-class GPU_HW : public GPU
+/* What the hardware renderers have in common. The GPU itself is in gpu.c;
+ * gpu_hw.cpp has the table through which it uses one of these. */
+class GPU_HW
 {
 public:
   enum class BatchRenderMode : uint8_t
@@ -33,9 +38,36 @@ public:
   GPU_HW();
   virtual ~GPU_HW();
 
-  virtual bool Initialize(HostDisplay* host_display) override;
-  virtual void Reset(bool clear_vram) override;
-  virtual bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display) override;
+  static std::unique_ptr<GPU_HW> CreateD3D11Renderer();
+  static std::unique_ptr<GPU_HW> CreateD3D12Renderer();
+  static std::unique_ptr<GPU_HW> CreateOpenGLRenderer();
+  static std::unique_ptr<GPU_HW> CreateVulkanRenderer();
+#ifdef __SWITCH__
+  static std::unique_ptr<GPU_HW> CreateDeko3DRenderer();
+#endif
+
+  virtual bool Initialize(HostDisplay* host_display);
+  virtual void Reset(bool clear_vram);
+
+  // VRAM to a texture that is made or replaced as needed, or back from one.
+  virtual bool DoVRAMTexture(bool reading, HostDisplayTexture** host_texture);
+  void StateLoaded();
+
+  // Graphics API state reset/restore - call when drawing the UI etc.
+  virtual void ResetGraphicsAPIState() {}
+  virtual void RestoreGraphicsAPIState() = 0;
+
+  // Recompile shaders/recreate framebuffers when needed.
+  virtual void UpdateSettings() = 0;
+
+  virtual void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height) = 0;
+  virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color);
+  virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask);
+  virtual void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  void DispatchRenderCommand();
+  void FlushRender();
+  virtual void ClearDisplay() = 0;
+  virtual void UpdateDisplay() = 0;
 
 protected:
   static constexpr uint32_t VRAM_UPDATE_TEXTURE_BUFFER_SIZE = 4 * 1024 * 1024, VERTEX_BUFFER_SIZE = 4 * 1024 * 1024,
@@ -92,8 +124,8 @@ protected:
 
   struct BatchConfig
   {
-    GPUTextureMode texture_mode = GPUTextureMode::Disabled;
-    GPUTransparencyMode transparency_mode = GPUTransparencyMode::Disabled;
+    GPUTextureMode texture_mode = GPU_TEXTURE_MODE_DISABLED;
+    GPUTransparencyMode transparency_mode = GPU_TRANSPARENCY_MODE_DISABLED;
     bool dithering = false;
     bool interlacing = false;
     bool set_mask_while_drawing = false;
@@ -103,7 +135,7 @@ protected:
     // Returns the render mode for this batch.
     BatchRenderMode GetRenderMode() const
     {
-      return transparency_mode == GPUTransparencyMode::Disabled ? BatchRenderMode::TransparencyDisabled :
+      return transparency_mode == GPU_TRANSPARENCY_MODE_DISABLED ? BatchRenderMode::TransparencyDisabled :
                                                                   BatchRenderMode::TransparentAndOpaque;
     }
   };
@@ -294,16 +326,19 @@ protected:
   uint32_t CalculateResolutionScale() const;
   GPUDownsampleMode GetDownsampleMode(uint32_t resolution_scale) const;
 
+  ALWAYS_INLINE static bool IsDisplay24Bit() { return (g_gpu.stat & GPUSTAT_DISPLAY_24BIT) != 0; }
+  ALWAYS_INLINE static bool IsCheckingMask() { return (g_gpu.stat & GPUSTAT_CHECK_MASK) != 0; }
+
   ALWAYS_INLINE bool IsUsingMultisampling() const { return m_multisamples > 1; }
   ALWAYS_INLINE bool IsUsingDownsampling() const
   {
-    return (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED && !m_GPUSTAT.display_area_color_depth_24);
+    return (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED && !IsDisplay24Bit());
   }
 
   void SetFullVRAMDirtyRectangle()
   {
     m_vram_dirty_rect.Set(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-    m_draw_mode.SetTexturePageChanged();
+    g_gpu.draw_mode.texture_page_changed = true;
   }
   void ClearVRAMDirtyRectangle()
   {
@@ -326,9 +361,9 @@ protected:
   /// Returns the interlaced mode to use when scanning out/displaying.
   ALWAYS_INLINE InterlacedRenderMode GetInterlacedRenderMode() const
   {
-    if (IsInterlacedDisplayEnabled())
-      return m_GPUSTAT.vertical_resolution ? InterlacedRenderMode::InterleavedFields :
-                                             InterlacedRenderMode::SeparateFields;
+    if (GPU_IS_INTERLACED_DISPLAY_ENABLED())
+      return (g_gpu.stat & GPUSTAT_VERTICAL_RESOLUTION) ? InterlacedRenderMode::InterleavedFields :
+                                                          InterlacedRenderMode::SeparateFields;
     return InterlacedRenderMode::None;
   }
 
@@ -345,7 +380,7 @@ protected:
     if (m_texture_filtering == GPU_TEXTURE_FILTER_BILINEAR || m_texture_filtering == GPU_TEXTURE_FILTER_JINC2 ||
         m_texture_filtering == GPU_TEXTURE_FILTER_XBR)
       return true;
-    if (transparency_mode == GPUTransparencyMode::Disabled || render_mode == BatchRenderMode::OnlyOpaque)
+    if (transparency_mode == GPU_TRANSPARENCY_MODE_DISABLED || render_mode == BatchRenderMode::OnlyOpaque)
       return false;
     return true;
   }
@@ -354,9 +389,9 @@ protected:
   /// on a per-pixel basis, and the opaque pixels shouldn't be blended at all.
   ALWAYS_INLINE bool NeedsTwoPassRendering() const
   {
-    return (m_batch.texture_mode != GPUTextureMode::Disabled &&
-            (m_batch.transparency_mode == GPUTransparencyMode::BackgroundMinusForeground ||
-             (!m_supports_dual_source_blend && m_batch.transparency_mode != GPUTransparencyMode::Disabled)));
+    return (m_batch.texture_mode != GPU_TEXTURE_MODE_DISABLED &&
+            (m_batch.transparency_mode == GPU_TRANSPARENCY_MODE_B_MINUS_F ||
+             (!m_supports_dual_source_blend && m_batch.transparency_mode != GPU_TRANSPARENCY_MODE_DISABLED)));
   }
 
   /// Returns true if a given (render_mode, texture_mode) batch shader slot can
@@ -386,16 +421,16 @@ protected:
   ALWAYS_INLINE static bool IsBatchShaderReachable(BatchRenderMode render_mode, uint8_t texture_mode,
                                                    bool supports_dual_source_blend)
   {
-    if (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit) ||
-        texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit))
+    if (texture_mode == GPU_TEXTURE_MODE_RESERVED_DIRECT_16BIT ||
+        texture_mode == GPU_TEXTURE_MODE_RESERVED_RAW_DIRECT_16BIT)
       return false;
 
     if ((render_mode == BatchRenderMode::OnlyOpaque || render_mode == BatchRenderMode::OnlyTransparent) &&
-        texture_mode == static_cast<uint8_t>(GPUTextureMode::Disabled))
+        texture_mode == GPU_TEXTURE_MODE_DISABLED)
       return false;
 
     if (!supports_dual_source_blend && render_mode == BatchRenderMode::TransparentAndOpaque &&
-        texture_mode != static_cast<uint8_t>(GPUTextureMode::Disabled))
+        texture_mode != GPU_TEXTURE_MODE_DISABLED)
       return false;
 
     return true;
@@ -408,22 +443,7 @@ protected:
     return ((x + width) > VRAM_WIDTH || (y + height) > VRAM_HEIGHT);
   }
 
-  ALWAYS_INLINE bool IsUsingSoftwareRendererForReadbacks() { return static_cast<bool>(m_sw_renderer); }
-
-  void FillBackendCommandParameters(GPUBackendCommand* cmd) const;
-  void FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const;
   void UpdateSoftwareRenderer(bool copy_vram_from_hw);
-  void ReadSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-  void UpdateSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
-                                  bool check_mask);
-  void FillSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color);
-  void CopySoftwareRendererVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
-
-  void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
-  void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
-  void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
-  void DispatchRenderCommand() override;
-  void FlushRender() override;
 
   void CalcScissorRect(int* left, int* top, int* right, int* bottom);
 
@@ -466,8 +486,7 @@ protected:
   SmoothingUBOData GetSmoothingUBO(uint32_t level, uint32_t left, uint32_t top, uint32_t width, uint32_t height, uint32_t tex_width,
                                    uint32_t tex_height) const;
 
-  HeapArray<uint16_t, VRAM_WIDTH * VRAM_HEIGHT> m_vram_shadow;
-  std::unique_ptr<GPU_SW_Backend> m_sw_renderer;
+  HostDisplay* m_host_display = nullptr;
 
   BatchVertex* m_batch_start_vertex_ptr = nullptr;
   BatchVertex* m_batch_end_vertex_ptr = nullptr;

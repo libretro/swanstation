@@ -12,7 +12,6 @@ add_library(common
   cd_xa.h
   dimensional_array.h
   fifo.h
-  fifo_queue.h
   file_system.cpp
   file_system.h
   file_view.c
@@ -30,7 +29,6 @@ add_library(common
   gl/texture.cpp
   gl/texture.h
   hash_combine.h
-  heap_array.h
   iso_reader.c
   iso_reader.h
   jit_code_buffer.c
@@ -38,7 +36,6 @@ add_library(common
   log.c
   lockfree.h
   log.h
-  make_array.h
   memory_arena.c
   memory_arena.h
   page_fault_handler.c

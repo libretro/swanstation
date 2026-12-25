@@ -1,4 +1,5 @@
 #include "gpu_hw_opengl.h"
+#include "gpu_sw_backend.h"
 #include "common/align.h"
 #include "common/log.h"
 #include "common/state_wrapper.h"
@@ -647,46 +648,43 @@ void GPU_HW_OpenGL::Reset(bool clear_vram)
     ClearFramebuffer();
 }
 
-bool GPU_HW_OpenGL::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW_OpenGL::DoVRAMTexture(bool reading, HostDisplayTexture** host_texture)
 {
-  if (host_texture)
+  HostDisplayTexture* tex = *host_texture;
+  if (reading)
   {
-    HostDisplayTexture* tex = *host_texture;
-    if (sw->reading)
+    if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+        tex->GetSamples() != m_vram_texture.GetSamples())
     {
-      if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
-      {
+      return false;
+    }
+
+    CopyFramebufferForState(
+      m_vram_texture.GetGLTarget(), static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
+      m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
+  }
+  else
+  {
+    if (!tex || tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+        tex->GetSamples() != m_vram_texture.GetSamples())
+    {
+      delete tex;
+
+      tex = m_host_display
+              ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
+                              m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+              .release();
+      *host_texture = tex;
+      if (!tex)
         return false;
-      }
-
-      CopyFramebufferForState(
-        m_vram_texture.GetGLTarget(), static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
-        m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0, m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
     }
-    else
-    {
-      if (!tex || tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
-      {
-        delete tex;
 
-        tex = m_host_display
-                ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
-                                m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
-                .release();
-        *host_texture = tex;
-        if (!tex)
-          return false;
-      }
-
-      CopyFramebufferForState(m_vram_texture.GetGLTarget(), m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0,
-                              static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
-                              m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
-    }
+    CopyFramebufferForState(m_vram_texture.GetGLTarget(), m_vram_texture.GetGLId(), m_vram_fbo_id, 0, 0,
+                            static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex->GetHandle())), 0, 0, 0,
+                            m_vram_texture.GetWidth(), m_vram_texture.GetHeight());
   }
 
-  return GPU_HW::DoState(sw, host_texture, update_display);
+  return true;
 }
 
 void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, uint32_t src_fbo, uint32_t src_x, uint32_t src_y,
@@ -750,8 +748,6 @@ void GPU_HW_OpenGL::CopyFramebufferForState(GLenum target, GLuint src_texture, u
 
 void GPU_HW_OpenGL::ResetGraphicsAPIState()
 {
-  GPU_HW::ResetGraphicsAPIState();
-
   glEnable(GL_CULL_FACE);
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_BLEND);
@@ -780,8 +776,6 @@ void GPU_HW_OpenGL::RestoreGraphicsAPIState()
 
 void GPU_HW_OpenGL::UpdateSettings()
 {
-  GPU_HW::UpdateSettings();
-
   // See GPU_HW_D3D12::UpdateSettings for the rationale on
   // shader_source_changed vs shaders_changed: post-7b575a3 the
   // batch GLSL is invariant under resolution_scale / true_color /
@@ -903,7 +897,7 @@ void GPU_HW_OpenGL::UpdateSettings()
   if (framebuffer_changed)
   {
     RestoreGraphicsAPIState();
-    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
+    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
     UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
@@ -1486,8 +1480,8 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
   // separate program object. The disk-backed program cache hits on
   // the second GetProgram call and reloads the linked binary
   // instead of recompiling, so the duplicate is cheap.
-  const uint8_t lookup_mode = (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit))    ? 2u :
-                         (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit)) ? 6u :
+  const uint8_t lookup_mode = (texture_mode == GPU_TEXTURE_MODE_RESERVED_DIRECT_16BIT)    ? 2u :
+                         (texture_mode == GPU_TEXTURE_MODE_RESERVED_RAW_DIRECT_16BIT) ? 6u :
                                                                                                       texture_mode;
   const uint8_t filter_idx = static_cast<uint8_t>(filter);
 
@@ -1511,7 +1505,7 @@ const GL::Program* GPU_HW_OpenGL::GetBatchProgram(GPUTextureFilter filter, uint8
     m_scaled_dithering, filter, m_using_uv_limits, m_pgxp_depth_buffer, m_disable_color_perspective,
     m_supports_dual_source_blend);
 
-  const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPUTextureMode::Disabled);
+  const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPU_TEXTURE_MODE_DISABLED);
   const std::string batch_vs = tmp_shadergen.GenerateBatchVertexShader(textured);
   const std::string fs = tmp_shadergen.GenerateBatchFragmentShader(
     static_cast<BatchRenderMode>(render_mode), static_cast<GPUTextureMode>(lookup_mode), dithering, interlacing);
@@ -1605,7 +1599,7 @@ void GPU_HW_OpenGL::SetBlendMode()
   if (UseAlphaBlending(m_current_transparency_mode, m_current_render_mode))
   {
     glEnable(GL_BLEND);
-    glBlendEquationSeparate(m_current_transparency_mode == GPUTransparencyMode::BackgroundMinusForeground ?
+    glBlendEquationSeparate(m_current_transparency_mode == GPU_TRANSPARENCY_MODE_B_MINUS_F ?
                               GL_FUNC_REVERSE_SUBTRACT :
                               GL_FUNC_ADD,
                             GL_FUNC_ADD);
@@ -1616,7 +1610,7 @@ void GPU_HW_OpenGL::SetBlendMode()
     else
     {
       const float factor =
-        (m_current_transparency_mode == GPUTransparencyMode::HalfBackgroundPlusHalfForeground) ? 0.5f : 1.0f;
+        (m_current_transparency_mode == GPU_TRANSPARENCY_MODE_HALF_B_PLUS_HALF_F) ? 0.5f : 1.0f;
       glBlendFuncSeparate(GL_ONE, GL_CONSTANT_ALPHA, GL_ONE, GL_ZERO);
       glBlendColor(0.0f, 0.0f, 0.0f, factor);
     }
@@ -1695,8 +1689,6 @@ void GPU_HW_OpenGL::UploadUniformBuffer(const void* data, uint32_t data_size)
 
 void GPU_HW_OpenGL::ClearDisplay()
 {
-  GPU_HW::ClearDisplay();
-
   m_host_display->ClearDisplayTexture();
 
   m_display_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
@@ -1709,29 +1701,27 @@ void GPU_HW_OpenGL::ClearDisplay()
 
 void GPU_HW_OpenGL::UpdateDisplay()
 {
-  GPU_HW::UpdateDisplay();
+    m_host_display->SetDisplayParameters(g_gpu.crtc.display_width, g_gpu.crtc.display_height,
+                                         g_gpu.crtc.display_origin_left, g_gpu.crtc.display_origin_top,
+                                         g_gpu.crtc.display_vram_width, g_gpu.crtc.display_vram_height,
+                                         gpu_display_aspect_ratio());
 
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
-
-    const uint32_t resolution_scale = m_GPUSTAT.display_area_color_depth_24 ? 1 : m_resolution_scale;
-    const uint32_t vram_offset_x = m_crtc_state.display_vram_left;
-    const uint32_t vram_offset_y = m_crtc_state.display_vram_top;
+    const uint32_t resolution_scale = IsDisplay24Bit() ? 1 : m_resolution_scale;
+    const uint32_t vram_offset_x = g_gpu.crtc.display_vram_left;
+    const uint32_t vram_offset_y = g_gpu.crtc.display_vram_top;
     const uint32_t scaled_vram_offset_x = vram_offset_x * resolution_scale;
     const uint32_t scaled_vram_offset_y = vram_offset_y * resolution_scale;
-    const uint32_t display_width = m_crtc_state.display_vram_width;
-    const uint32_t display_height = m_crtc_state.display_vram_height;
+    const uint32_t display_width = g_gpu.crtc.display_vram_width;
+    const uint32_t display_height = g_gpu.crtc.display_vram_height;
     const uint32_t scaled_display_width = display_width * resolution_scale;
     const uint32_t scaled_display_height = display_height * resolution_scale;
     const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
 
-    if (IsDisplayDisabled())
+    if (GPU_IS_DISPLAY_DISABLED())
     {
       m_host_display->ClearDisplayTexture();
     }
-    else if (!m_GPUSTAT.display_area_color_depth_24 && interlaced == GPU_HW::InterlacedRenderMode::None &&
+    else if (!IsDisplay24Bit() && interlaced == GPU_HW::InterlacedRenderMode::None &&
              !IsUsingMultisampling() && (scaled_vram_offset_x + scaled_display_width) <= m_vram_texture.GetWidth() &&
              (scaled_vram_offset_y + scaled_display_height) <= m_vram_texture.GetHeight())
     {
@@ -1755,7 +1745,7 @@ void GPU_HW_OpenGL::UpdateDisplay()
       glDisable(GL_SCISSOR_TEST);
       glDisable(GL_DEPTH_TEST);
 
-      m_display_programs[static_cast<uint8_t>(m_GPUSTAT.display_area_color_depth_24)][static_cast<uint8_t>(interlaced)].Bind();
+      m_display_programs[static_cast<uint8_t>(IsDisplay24Bit())][static_cast<uint8_t>(interlaced)].Bind();
       m_display_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
       m_vram_texture.Bind();
 
@@ -1766,11 +1756,11 @@ void GPU_HW_OpenGL::UpdateDisplay()
       }
 
       const uint8_t height_div2 = static_cast<uint8_t>(interlaced == GPU_HW::InterlacedRenderMode::SeparateFields);
-      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? GetInterlacedDisplayField() : 0;
+      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? g_gpu.crtc.interlaced_field : 0;
       const uint32_t scaled_flipped_vram_offset_y = m_vram_texture.GetHeight() - scaled_vram_offset_y -
                                                reinterpret_field_offset - (scaled_display_height >> height_div2);
-      const uint32_t reinterpret_start_x = m_crtc_state.regs.X * resolution_scale;
-      const uint32_t reinterpret_crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
+      const uint32_t reinterpret_start_x = GPU_DISPLAY_START_X() * resolution_scale;
+      const uint32_t reinterpret_crop_left = GPU_DISPLAY_CROP_LEFT() * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
       // u_resolution_scale, u_pad0). m_resolution_scale is pushed,
@@ -1813,9 +1803,9 @@ void GPU_HW_OpenGL::UpdateDisplay()
 
 void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
+  if (g_gpu.software_readbacks)
   {
-    ReadSoftwareRendererVRAM(x, y, width, height);
+    gpu_backend_sync(false);
     return;
   }
 
@@ -1844,7 +1834,7 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   glPixelStorei(GL_PACK_ALIGNMENT, 2);
   glPixelStorei(GL_PACK_ROW_LENGTH, VRAM_WIDTH / 2);
   glReadPixels(0, 0, encoded_width, encoded_height, GL_RGBA, GL_UNSIGNED_BYTE,
-               &m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left]);
+               &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left]);
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
   glPixelStorei(GL_PACK_ROW_LENGTH, 0);
   RestoreGraphicsAPIState();
@@ -1852,8 +1842,8 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
 void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    FillSoftwareRendererVRAM(x, y, width, height, color);
+  if (g_gpu.software_readbacks)
+    gpu_backend_fill_vram(GPU_XY(x, y), GPU_XY(width, height), color);
 
   GPU_HW::FillVRAM(x, y, width, height, color);
 
@@ -1864,11 +1854,11 @@ void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   // fast path when not using interlaced rendering
   const bool wrapped = IsVRAMFillOversized(x, y, width, height);
-  const bool interlaced = IsInterlacedRenderingEnabled();
+  const bool interlaced = GPU_IS_INTERLACED_RENDERING_ENABLED();
   if (!wrapped && !interlaced)
   {
     const auto [r, g, b, a] =
-      RGBA8ToFloat(m_true_color ? color : VRAMRGBA5551ToRGBA8888(VRAMRGBA8888ToRGBA5551(color)));
+      RGBA8ToFloat(m_true_color ? color : VRAM_RGBA5551_TO_RGBA8888(VRAM_RGBA8888_TO_RGBA5551(color)));
     glClearColor(r, g, b, a);
     IsGLES() ? glClearDepthf(a) : glClearDepth(a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1891,8 +1881,8 @@ void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
 void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    UpdateSoftwareRendererVRAM(x, y, width, height, data, set_mask, check_mask);
+  if (g_gpu.software_readbacks)
+    gpu_backend_update_vram(GPU_XY(x, y), GPU_XY(width, height), data, set_mask, check_mask);
 
   const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
   GPU_HW::UpdateVRAM(bounds.left, bounds.top, bounds.GetWidth(), bounds.GetHeight(), data, set_mask, check_mask);
@@ -1945,8 +1935,9 @@ void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
       // CPU round trip if oversized for now.
       Log_WarningPrintf("Oversized/masked VRAM update (%u-%u, %u-%u), CPU round trip", x, x + width, y, y + height);
       ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-      GPU::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
-      UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_shadow.data(), false, false);
+      gpu_sw_update_vram(GPU_XY(x, y), GPU_XY(width, height), data,
+                         (set_mask ? GPU_PARAM_SET_MASK : 0u) | (check_mask ? GPU_PARAM_CHECK_MASK : 0u));
+      UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
       return;
     }
 
@@ -1968,7 +1959,7 @@ void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
         uint16_t src_col;
         std::memcpy(&src_col, source_row_ptr, sizeof(src_col));
         source_row_ptr += sizeof(src_col);
-        *(dest_ptr++) = VRAMRGBA5551ToRGBA8888(src_col | mask_or);
+        *(dest_ptr++) = VRAM_RGBA5551_TO_RGBA8888(src_col | mask_or);
       }
 
       source_ptr -= source_stride;
@@ -2010,8 +2001,8 @@ void GPU_HW_OpenGL::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
 void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
+  if (g_gpu.software_readbacks)
+    gpu_backend_copy_vram(GPU_XY(src_x, src_y), GPU_XY(dst_x, dst_y), GPU_XY(width, height));
 
   const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
   const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
@@ -2030,7 +2021,7 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
-    SetDepthFunc((m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer) ? GL_GEQUAL : GL_ALWAYS);
+    SetDepthFunc((IsCheckingMask() && !m_pgxp_depth_buffer) ? GL_GEQUAL : GL_ALWAYS);
 
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
     glViewport(dst_bounds_scaled.left,
@@ -2043,7 +2034,7 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
     RestoreGraphicsAPIState();
 
-    if (m_GPUSTAT.check_mask_before_draw)
+    if (IsCheckingMask())
       m_current_depth++;
 
     return;
@@ -2192,7 +2183,7 @@ void GPU_HW_OpenGL::DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t
                                     m_downsample_texture.GetHeight() - ds_top, ds_width, -static_cast<int32_t>(ds_height));
 }
 
-std::unique_ptr<GPU> GPU::CreateHardwareOpenGLRenderer()
+std::unique_ptr<GPU_HW> GPU_HW::CreateOpenGLRenderer()
 {
   return std::make_unique<GPU_HW_OpenGL>();
 }

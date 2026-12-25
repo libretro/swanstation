@@ -46,41 +46,22 @@ void pgxp_initialize(void);
 void pgxp_reset(void);
 void pgxp_shutdown(void);
 
-/* GPU */
-typedef struct host_display_texture host_display_texture_t;
-
-/* On the current display; false, with none, if that renderer cannot be used. */
-bool gpu_create(GPURenderer renderer);
-void gpu_destroy(void);
-void gpu_reset(void);
-/* Video memory goes to or comes from vram_texture instead of the state if it is not NULL; a texture is made
- * where it points when there is none that fits. */
-bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bool update_display);
-void gpu_update_settings(void);
-void gpu_cpu_clock_changed(void);
-/* Around anything that makes the GPU draw. */
-void gpu_restore_graphics_api_state(void);
-void gpu_reset_graphics_api_state(void);
-uint32_t gpu_read_register(uint32_t offset);
-void gpu_write_register(uint32_t offset, uint32_t value);
-bool gpu_is_crtc_scanline_pending(void);
-void gpu_synchronize_crtc(void);
-void gpu_dma_read(uint32_t *words, uint32_t word_count);
-/* Feeds word_count words of RAM, from address on in steps of increment, to GP0. */
-void gpu_dma_write_ram(uint32_t address, uint32_t increment, uint32_t mask, uint32_t word_count);
-
-/* A light gun looking at window_x, window_y sees the beam at tick on line;
- * false if the picture is not there. */
-bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
-      uint32_t *tick, uint32_t *line);
-TickCount gpu_crtc_frequency(void);
-
 void texture_replacements_set_game(const char *code);
 void texture_replacements_reload(void);
 void texture_replacements_shutdown(void);
 
 /* Display */
-typedef struct host_display host_display_t;
+typedef struct host_display         host_display_t;
+typedef struct host_display_texture host_display_texture_t;
+
+typedef enum
+{
+   HOST_PIXEL_FORMAT_UNKNOWN = 0,
+   HOST_PIXEL_FORMAT_RGBA8,
+   HOST_PIXEL_FORMAT_BGRA8,
+   HOST_PIXEL_FORMAT_RGB565,
+   HOST_PIXEL_FORMAT_RGBA5551
+} host_pixel_format_t;
 
 /* A size in one value. */
 #define HOST_SIZE(width, height) (((uint32_t)(height) << 16) | (uint32_t)(width))
@@ -108,6 +89,23 @@ void host_display_render(host_display_t *display);
 /* The picture's own size and shape. */
 uint32_t host_display_size(const host_display_t *display);
 float host_display_aspect_ratio(const host_display_t *display);
+/* For the GPU: the size of the next picture, where in it the part that has something in it starts and how large
+ * that is, and the shape of the picture. */
+void host_display_set_parameters(host_display_t *display, uint32_t size, uint32_t active_start, uint32_t active_size,
+      float aspect_ratio);
+/* There is no picture. */
+void host_display_clear_texture(host_display_t *display);
+bool host_display_supports_format(const host_display_t *display, host_pixel_format_t format);
+/* Memory for the active part of the picture, lent until end; false if there is none. */
+bool host_display_begin_pixels(host_display_t *display, host_pixel_format_t format, uint32_t size, void **pixels,
+      uint32_t *pitch);
+void host_display_end_pixels(host_display_t *display);
+/* The same with a copy. */
+void host_display_set_pixels(host_display_t *display, host_pixel_format_t format, uint32_t size, const void *pixels,
+      uint32_t pitch);
+/* Where in the picture a position in the window is. */
+void host_display_window_to_picture(const host_display_t *display, int32_t window_x, int32_t window_y, float *x,
+      float *y);
 /* Shown where a light gun points. */
 void host_display_show_crosshair(host_display_t *display, bool show);
 void host_display_texture_destroy(host_display_texture_t *texture);

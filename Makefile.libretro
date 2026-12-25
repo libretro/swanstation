@@ -375,15 +375,10 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/cpu_code_cache.cpp \
    $(CORE_SRC_DIR)/cpu_core.cpp \
    $(CORE_SRC_DIR)/cpu_types.cpp \
-   $(CORE_SRC_DIR)/gpu.cpp \
-   $(CORE_SRC_DIR)/gpu_backend.cpp \
-   $(CORE_SRC_DIR)/gpu_commands.cpp \
    $(CORE_SRC_DIR)/gpu_hw.cpp \
    $(CORE_SRC_DIR)/gpu_hw_opengl.cpp \
    $(CORE_SRC_DIR)/gpu_hw_shadergen.cpp \
    $(CORE_SRC_DIR)/gpu_hw_vulkan.cpp \
-   $(CORE_SRC_DIR)/gpu_sw.cpp \
-   $(CORE_SRC_DIR)/gpu_sw_backend.cpp \
    $(CORE_SRC_DIR)/gte.cpp \
    $(CORE_SRC_DIR)/host_display.cpp \
    $(CORE_SRC_DIR)/pgxp.cpp \
@@ -399,6 +394,10 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/controller.c \
    $(CORE_SRC_DIR)/dma.c \
    $(CORE_SRC_DIR)/exe_loader.c \
+   $(CORE_SRC_DIR)/gpu.c \
+   $(CORE_SRC_DIR)/gpu_backend.c \
+   $(CORE_SRC_DIR)/gpu_sw.c \
+   $(CORE_SRC_DIR)/gpu_sw_backend.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \
    $(CORE_SRC_DIR)/libcrypt_game_codes.c \
    $(CORE_SRC_DIR)/mdec.c \

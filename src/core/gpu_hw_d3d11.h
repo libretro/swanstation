@@ -94,7 +94,7 @@ public:
 
   bool Initialize(HostDisplay* host_display) override;
   void Reset(bool clear_vram) override;
-  bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display) override;
+  bool DoVRAMTexture(bool reading, HostDisplayTexture** host_texture) override;
 
   void ResetGraphicsAPIState() override;
   void RestoreGraphicsAPIState() override;

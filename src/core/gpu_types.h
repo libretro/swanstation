@@ -1,377 +1,142 @@
-#pragma once
-#include "common/bitfield.h"
-#include "common/rectangle.h"
-#include "types.h"
-#include <array>
+#ifndef SWANSTATION_CORE_GPU_TYPES_H
+#define SWANSTATION_CORE_GPU_TYPES_H
 
-inline constexpr uint32_t VRAM_WIDTH = 1024, VRAM_HEIGHT = 512, VRAM_SIZE = VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t),
-                     VRAM_WIDTH_MASK = VRAM_WIDTH - 1, VRAM_HEIGHT_MASK = VRAM_HEIGHT - 1, TEXTURE_PAGE_WIDTH = 256,
-                     TEXTURE_PAGE_HEIGHT = 256,
+#include <stdint.h>
 
-                     // In interlaced modes, we can exceed the 512 height of VRAM, up to 576 in PAL games.
-  GPU_MAX_DISPLAY_WIDTH = 720, GPU_MAX_DISPLAY_HEIGHT = 576,
+#include "c_types.h"
 
-                     DITHER_MATRIX_SIZE = 4;
+/* Video memory, in pixels of 16 bits. */
+#define VRAM_WIDTH       1024u
+#define VRAM_HEIGHT      512u
+#define VRAM_WIDTH_MASK  (VRAM_WIDTH - 1u)
+#define VRAM_HEIGHT_MASK (VRAM_HEIGHT - 1u)
+#define VRAM_SIZE        (VRAM_WIDTH * VRAM_HEIGHT * 2u) /* in bytes */
 
-inline constexpr int32_t MAX_PRIMITIVE_WIDTH = 1024, MAX_PRIMITIVE_HEIGHT = 512;
+#define TEXTURE_PAGE_WIDTH  256u
+#define TEXTURE_PAGE_HEIGHT 256u
 
-enum class GPUPrimitive : uint8_t
+/* The largest picture. An interlaced one can be higher than VRAM: 576 lines on a PAL console. */
+#define GPU_MAX_DISPLAY_WIDTH  720u
+#define GPU_MAX_DISPLAY_HEIGHT 576u
+
+/* Primitives that are this large or larger are not drawn. */
+#define MAX_PRIMITIVE_WIDTH  1024
+#define MAX_PRIMITIVE_HEIGHT 512
+
+#define DITHER_MATRIX_SIZE 4u
+
+/* A position or a size in one value, as GP0 takes them. X and Y of a
+ * position can be negative. */
+#define GPU_XY(x, y)   (((uint32_t)(uint16_t)(y) << 16) | (uint32_t)(uint16_t)(x))
+#define GPU_XY_X(xy)   ((int32_t)(int16_t)(uint16_t)(xy))
+#define GPU_XY_Y(xy)   ((int32_t)(xy) >> 16)
+#define GPU_XY_W(size) ((uint32_t)(size) & 0xFFFFu)
+#define GPU_XY_H(size) ((uint32_t)(size) >> 16)
+
+/* The coordinates in a vertex word are 11 bits, signed, and so are the ones the edges of a primitive end up at. */
+#define GPU_TRUNCATE_POSITION(x) ((int32_t)((uint32_t)(x) << 21) >> 21)
+#define GPU_VERTEX_X(word)       GPU_TRUNCATE_POSITION(word)
+#define GPU_VERTEX_Y(word)       GPU_TRUNCATE_POSITION((word) >> 16)
+
+/* GP0(20h-7Fh), the first word of a primitive */
+#define GPU_RC_COLOR_MASK        0x00FFFFFFu /* of the first vertex */
+#define GPU_RC_RAW_TEXTURE       (1u << 24)  /* not for lines */
+#define GPU_RC_TRANSPARENT       (1u << 25)
+#define GPU_RC_TEXTURED          (1u << 26)  /* not for lines */
+#define GPU_RC_QUAD              (1u << 27)  /* polygons */
+#define GPU_RC_POLYLINE          (1u << 27)  /* lines */
+#define GPU_RC_SHADED            (1u << 28)
+#define GPU_RC_PRIMITIVE(rc)     ((rc) >> 29)
+#define GPU_RC_RECTANGLE_SIZE(rc) (((rc) >> 27) & 3u)
+
+#define GPU_PRIMITIVE_POLYGON   1u
+#define GPU_PRIMITIVE_LINE      2u
+#define GPU_PRIMITIVE_RECTANGLE 3u
+
+#define GPU_RECTANGLE_SIZE_VARIABLE 0u
+#define GPU_RECTANGLE_SIZE_1X1      1u
+#define GPU_RECTANGLE_SIZE_8X8      2u
+#define GPU_RECTANGLE_SIZE_16X16    3u
+
+/* Lines have the bit, but no texture. */
+#define GPU_RC_IS_TEXTURED(rc) \
+   (((rc) & GPU_RC_TEXTURED) != 0 && GPU_RC_PRIMITIVE(rc) != GPU_PRIMITIVE_LINE)
+/* Whether the draw mode's dither bit counts for a primitive. */
+#define GPU_RC_CAN_DITHER(rc) \
+   (GPU_RC_PRIMITIVE(rc) == GPU_PRIMITIVE_LINE || \
+    (GPU_RC_PRIMITIVE(rc) == GPU_PRIMITIVE_POLYGON && \
+     (((rc) & GPU_RC_SHADED) != 0 || ((rc) & (GPU_RC_TEXTURED | GPU_RC_RAW_TEXTURE)) == GPU_RC_TEXTURED)))
+
+typedef enum
 {
-  Reserved = 0,
-  Polygon = 1,
-  Line = 2,
-  Rectangle = 3
-};
+   GPU_TEXTURE_MODE_PALETTE_4BIT = 0,
+   GPU_TEXTURE_MODE_PALETTE_8BIT = 1,
+   GPU_TEXTURE_MODE_DIRECT_16BIT = 2,
+   GPU_TEXTURE_MODE_RESERVED_DIRECT_16BIT = 3,
 
-enum class GPUDrawRectangleSize : uint8_t
+   /* From here on they are not register values. */
+   GPU_TEXTURE_MODE_RAW_BIT = 4,
+   GPU_TEXTURE_MODE_RAW_PALETTE_4BIT = 4,
+   GPU_TEXTURE_MODE_RAW_PALETTE_8BIT = 5,
+   GPU_TEXTURE_MODE_RAW_DIRECT_16BIT = 6,
+   GPU_TEXTURE_MODE_RESERVED_RAW_DIRECT_16BIT = 7,
+   GPU_TEXTURE_MODE_DISABLED = 8
+} GPUTextureMode;
+
+/* B is what is in VRAM, F what is drawn. */
+typedef enum
 {
-  Variable = 0,
-  R1x1 = 1,
-  R8x8 = 2,
-  R16x16 = 3
-};
+   GPU_TRANSPARENCY_MODE_HALF_B_PLUS_HALF_F = 0,
+   GPU_TRANSPARENCY_MODE_B_PLUS_F = 1,
+   GPU_TRANSPARENCY_MODE_B_MINUS_F = 2,
+   GPU_TRANSPARENCY_MODE_B_PLUS_QUARTER_F = 3,
+   GPU_TRANSPARENCY_MODE_DISABLED = 4 /* not a register value */
+} GPUTransparencyMode;
 
-enum class GPUTextureMode : uint8_t
+/* GP0(E1h), and most of it in the second texture coordinate word of a polygon */
+#define GPU_DRAW_MODE_MASK              0x1FFFu
+#define GPU_DRAW_MODE_TEXTURE_PAGE_MASK 0x001Fu
+#define GPU_DRAW_MODE_POLYGON_MASK      0x09FFu
+#define GPU_DRAW_MODE_GPUSTAT_MASK      0x07FFu /* also in GPUSTAT, in the same place */
+#define GPU_DRAW_MODE_DITHER            (1u << 9)
+#define GPU_DRAW_MODE_DRAW_TO_DISPLAYED_FIELD (1u << 10)
+#define GPU_DRAW_MODE_TEXTURE_DISABLE   (1u << 11)
+#define GPU_DRAW_MODE_PAGE_X(mode)       (((uint32_t)(mode) & 15u) * 64u)
+#define GPU_DRAW_MODE_PAGE_Y(mode)       ((((uint32_t)(mode) >> 4) & 1u) * 256u)
+#define GPU_DRAW_MODE_TRANSPARENCY(mode) (((uint32_t)(mode) >> 5) & 3u)
+#define GPU_DRAW_MODE_TEXTURE_MODE(mode) (((uint32_t)(mode) >> 7) & 3u)
+#define GPU_DRAW_MODE_USES_PALETTE(mode) (((mode) & (2u << 7)) == 0)
+
+/* Where a texture's palette is */
+#define GPU_PALETTE_MASK       0x7FFFu
+#define GPU_PALETTE_X(palette) (((uint32_t)(palette) & 0x3Fu) * 16u)
+#define GPU_PALETTE_Y(palette) (((uint32_t)(palette) >> 6) & 0x1FFu)
+
+/* What GP0(E2h) comes to: a texture coordinate is ANDed with the first two and ORed with the others. */
+typedef struct
 {
-  Palette4Bit = 0,
-  Palette8Bit = 1,
-  Direct16Bit = 2,
-  Reserved_Direct16Bit = 3,
+   uint8_t and_x;
+   uint8_t and_y;
+   uint8_t or_x;
+   uint8_t or_y;
+} GPUTextureWindow;
 
-  // Not register values.
-  RawTextureBit = 4,
-  RawPalette4Bit = RawTextureBit | Palette4Bit,
-  RawPalette8Bit = RawTextureBit | Palette8Bit,
-  RawDirect16Bit = RawTextureBit | Direct16Bit,
-  Reserved_RawDirect16Bit = RawTextureBit | Reserved_Direct16Bit,
-
-  Disabled = 8 // Not a register value
-};
-
-IMPLEMENT_ENUM_CLASS_BITWISE_OPERATORS(GPUTextureMode);
-
-enum class GPUTransparencyMode : uint8_t
+/* right and bottom belong to it where that is what the console has, as with the drawing area. */
+typedef struct gpu_rect
 {
-  HalfBackgroundPlusHalfForeground = 0,
-  BackgroundPlusForeground = 1,
-  BackgroundMinusForeground = 2,
-  BackgroundPlusQuarterForeground = 3,
+   uint32_t left;
+   uint32_t top;
+   uint32_t right;
+   uint32_t bottom;
+} gpu_rect_t;
 
-  Disabled = 4 // Not a register value
-};
+/* Pixels of VRAM to and from 8 bits a channel, red lowest. */
+#define VRAM_5TO8(value) ((((value) * 527u) + 23u) >> 6)
+#define VRAM_RGBA5551_TO_RGBA8888(color) \
+   (VRAM_5TO8((uint32_t)(color) & 31u) | (VRAM_5TO8(((uint32_t)(color) >> 5) & 31u) << 8) | \
+    (VRAM_5TO8(((uint32_t)(color) >> 10) & 31u) << 16) | ((((uint32_t)(color) >> 15) != 0) ? 0xFF000000u : 0u))
+#define VRAM_RGBA8888_TO_RGBA5551(color) \
+   ((uint16_t)((((uint32_t)(color) >> 3) & 0x001Fu) | (((uint32_t)(color) >> 6) & 0x03E0u) | \
+               (((uint32_t)(color) >> 9) & 0x7C00u) | (((uint32_t)(color) >> 9) & 0x8000u)))
 
-enum class GPUInterlacedDisplayMode : uint8_t
-{
-  None,
-  InterleavedFields,
-  SeparateFields
-};
-
-union GPURenderCommand
-{
-  uint32_t bits;
-
-  BitField<uint32_t, uint32_t, 0, 24> color_for_first_vertex;
-  BitField<uint32_t, bool, 24, 1> raw_texture_enable; // not valid for lines
-  BitField<uint32_t, bool, 25, 1> transparency_enable;
-  BitField<uint32_t, bool, 26, 1> texture_enable;
-  BitField<uint32_t, GPUDrawRectangleSize, 27, 2> rectangle_size; // only for rectangles
-  BitField<uint32_t, bool, 27, 1> quad_polygon;                   // only for polygons
-  BitField<uint32_t, bool, 27, 1> polyline;                       // only for lines
-  BitField<uint32_t, bool, 28, 1> shading_enable;                 // 0 - flat, 1 = gouroud
-  BitField<uint32_t, GPUPrimitive, 29, 21> primitive;
-
-  /// Returns true if texturing should be enabled. Depends on the primitive type.
-  ALWAYS_INLINE bool IsTexturingEnabled() const { return (primitive != GPUPrimitive::Line) ? texture_enable : false; }
-
-  /// Returns true if dithering should be enabled. Depends on the primitive type.
-  ALWAYS_INLINE bool IsDitheringEnabled() const
-  {
-    switch (primitive)
-    {
-      case GPUPrimitive::Polygon:
-        return shading_enable || (texture_enable && !raw_texture_enable);
-
-      case GPUPrimitive::Line:
-        return true;
-
-      case GPUPrimitive::Rectangle:
-      default:
-        return false;
-    }
-  }
-};
-
-ALWAYS_INLINE static constexpr uint32_t VRAMRGBA5551ToRGBA8888(uint32_t color)
-{
-  // Helper/format conversion functions - constants from https://stackoverflow.com/a/9069480
-#define E5TO8(color) ((((color) * 527u) + 23u) >> 6)
-
-  const uint32_t r = E5TO8(color & 31u);
-  const uint32_t g = E5TO8((color >> 5) & 31u);
-  const uint32_t b = E5TO8((color >> 10) & 31u);
-  const uint32_t a = ((color >> 15) != 0) ? 255 : 0;
-  return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (static_cast<uint32_t>(a) << 24);
-
-#undef E5TO8
-}
-
-ALWAYS_INLINE static constexpr uint16_t VRAMRGBA8888ToRGBA5551(uint32_t color)
-{
-  const uint32_t r = (color & 0xFFu) >> 3;
-  const uint32_t g = ((color >> 8) & 0xFFu) >> 3;
-  const uint32_t b = ((color >> 16) & 0xFFu) >> 3;
-  const uint32_t a = ((color >> 24) & 0x01u);
-  return static_cast<uint16_t>(r | (g << 5) | (b << 10) | (a << 15));
-}
-
-union GPUVertexPosition
-{
-  uint32_t bits;
-
-  BitField<uint32_t, int32_t, 0, 11> x;
-  BitField<uint32_t, int32_t, 16, 11> y;
-};
-
-// Sprites/rectangles should be clipped to 12 bits before drawing.
-static constexpr int32_t TruncateGPUVertexPosition(int32_t x)
-{
-  // Sign-extend low 11 bits to int32_t. Shift in unsigned space to avoid UB
-  // on negative left shift (UB in C++<20; well-defined in C++20+).
-  return static_cast<int32_t>(static_cast<uint32_t>(x) << 21) >> 21;
-}
-
-// bits in GP0(E1h) or texpage part of polygon
-union GPUDrawModeReg
-{
-  static constexpr uint16_t MASK = 0b1111111111111;
-  static constexpr uint16_t TEXTURE_PAGE_MASK = UINT16_C(0b0000000000011111);
-
-  // Polygon texpage commands only affect bits 0-8, 11
-  static constexpr uint16_t POLYGON_TEXPAGE_MASK = 0b0000100111111111;
-
-  // Bits 0..5 are returned in the GPU status register, latched at E1h/polygon draw time.
-  static constexpr uint32_t GPUSTAT_MASK = 0b11111111111;
-
-  uint16_t bits;
-
-  BitField<uint16_t, uint8_t, 0, 4> texture_page_x_base;
-  BitField<uint16_t, uint8_t, 4, 1> texture_page_y_base;
-  BitField<uint16_t, GPUTransparencyMode, 5, 2> transparency_mode;
-  BitField<uint16_t, GPUTextureMode, 7, 2> texture_mode;
-  BitField<uint16_t, bool, 9, 1> dither_enable;
-  BitField<uint16_t, bool, 10, 1> draw_to_displayed_field;
-  BitField<uint16_t, bool, 11, 1> texture_disable;
-  BitField<uint16_t, bool, 12, 1> texture_x_flip;
-  BitField<uint16_t, bool, 13, 1> texture_y_flip;
-
-  ALWAYS_INLINE uint16_t GetTexturePageBaseX() const { return static_cast<uint16_t>(texture_page_x_base.GetValue()) * 64; }
-  ALWAYS_INLINE uint16_t GetTexturePageBaseY() const { return static_cast<uint16_t>(texture_page_y_base.GetValue()) * 256; }
-
-  /// Returns true if the texture mode requires a palette.
-  ALWAYS_INLINE bool IsUsingPalette() const { return (bits & (2 << 7)) == 0; }
-
-  /// Returns a rectangle comprising the texture page area.
-  ALWAYS_INLINE_RELEASE Common::Rectangle<uint32_t> GetTexturePageRectangle() const
-  {
-    static constexpr std::array<uint32_t, 4> texture_page_widths = {
-      {TEXTURE_PAGE_WIDTH / 4, TEXTURE_PAGE_WIDTH / 2, TEXTURE_PAGE_WIDTH, TEXTURE_PAGE_WIDTH}};
-    return Common::Rectangle<uint32_t>::FromExtents(GetTexturePageBaseX(), GetTexturePageBaseY(),
-                                               texture_page_widths[static_cast<uint8_t>(texture_mode.GetValue())],
-                                               TEXTURE_PAGE_HEIGHT);
-  }
-};
-
-union GPUTexturePaletteReg
-{
-  static constexpr uint16_t MASK = UINT16_C(0b0111111111111111);
-
-  uint16_t bits;
-
-  BitField<uint16_t, uint16_t, 0, 6> x;
-  BitField<uint16_t, uint16_t, 6, 9> y;
-
-  ALWAYS_INLINE uint32_t GetXBase() const { return static_cast<uint32_t>(x) * 16u; }
-  ALWAYS_INLINE uint32_t GetYBase() const { return static_cast<uint32_t>(y); }
-};
-
-struct GPUTextureWindow
-{
-  uint8_t and_x;
-  uint8_t and_y;
-  uint8_t or_x;
-  uint8_t or_y;
-};
-
-// 4x4 dither matrix.
-static constexpr int32_t DITHER_MATRIX[DITHER_MATRIX_SIZE][DITHER_MATRIX_SIZE] = {{-4, +0, -3, +1},  // row 0
-                                                                              {+2, -2, +3, -1},  // row 1
-                                                                              {-3, +1, -4, +0},  // row 2
-                                                                              {+3, -1, +2, -2}}; // row 3
-
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4200) // warning C4200: nonstandard extension used: zero-sized array in struct/union
-#endif
-
-enum class GPUBackendCommandType : uint8_t
-{
-  Wraparound,
-  Sync,
-  FillVRAM,
-  UpdateVRAM,
-  CopyVRAM,
-  SetDrawingArea,
-  DrawPolygon,
-  DrawRectangle,
-  DrawLine
-};
-
-union GPUBackendCommandParameters
-{
-  uint8_t bits;
-
-  BitField<uint8_t, bool, 0, 1> interlaced_rendering;
-
-  /// Returns 0 if the currently-displayed field is on an even line in VRAM, otherwise 1.
-  BitField<uint8_t, uint8_t, 1, 1> active_line_lsb;
-
-  BitField<uint8_t, bool, 2, 1> set_mask_while_drawing;
-  BitField<uint8_t, bool, 3, 1> check_mask_before_draw;
-
-  ALWAYS_INLINE bool IsMaskingEnabled() const { return (bits & 12u) != 0u; }
-
-  // During transfer/render operations, if ((dst_pixel & mask_and) == 0) { pixel = src_pixel | mask_or }
-  uint16_t GetMaskAND() const
-  {
-    // return check_mask_before_draw ? 0x8000 : 0x0000;
-    return static_cast<uint16_t>((bits << 12) & 0x8000);
-  }
-  uint16_t GetMaskOR() const
-  {
-    // return set_mask_while_drawing ? 0x8000 : 0x0000;
-    return static_cast<uint16_t>((bits << 13) & 0x8000);
-  }
-};
-
-struct GPUBackendCommand
-{
-  uint32_t size;
-  GPUBackendCommandType type;
-  GPUBackendCommandParameters params;
-};
-
-struct GPUBackendSyncCommand : public GPUBackendCommand
-{
-  bool allow_sleep;
-};
-
-struct GPUBackendFillVRAMCommand : public GPUBackendCommand
-{
-  uint16_t x;
-  uint16_t y;
-  uint16_t width;
-  uint16_t height;
-  uint32_t color;
-};
-
-struct GPUBackendUpdateVRAMCommand : public GPUBackendCommand
-{
-  uint16_t x;
-  uint16_t y;
-  uint16_t width;
-  uint16_t height;
-  uint16_t data[0];
-};
-
-struct GPUBackendCopyVRAMCommand : public GPUBackendCommand
-{
-  uint16_t src_x;
-  uint16_t src_y;
-  uint16_t dst_x;
-  uint16_t dst_y;
-  uint16_t width;
-  uint16_t height;
-};
-
-struct GPUBackendSetDrawingAreaCommand : public GPUBackendCommand
-{
-  Common::Rectangle<uint32_t> new_area;
-};
-
-struct GPUBackendDrawCommand : public GPUBackendCommand
-{
-  GPUDrawModeReg draw_mode;
-  GPURenderCommand rc;
-  GPUTexturePaletteReg palette;
-  GPUTextureWindow window;
-
-  ALWAYS_INLINE bool IsDitheringEnabled() const { return rc.IsDitheringEnabled() && draw_mode.dither_enable; }
-};
-
-struct GPUBackendDrawPolygonCommand : public GPUBackendDrawCommand
-{
-  uint16_t num_vertices;
-
-  struct Vertex
-  {
-    int32_t x, y;
-    union
-    {
-      struct
-      {
-        uint8_t r, g, b, a;
-      };
-      uint32_t color;
-    };
-    union
-    {
-      struct
-      {
-        uint8_t u, v;
-      };
-      uint16_t texcoord;
-    };
-  };
-
-  Vertex vertices[0];
-};
-
-struct GPUBackendDrawRectangleCommand : public GPUBackendDrawCommand
-{
-  int32_t x, y;
-  uint16_t width, height;
-  uint16_t texcoord;
-  uint32_t color;
-};
-
-struct GPUBackendDrawLineCommand : public GPUBackendDrawCommand
-{
-  uint16_t num_vertices;
-
-  struct Vertex
-  {
-    int32_t x, y;
-    union
-    {
-      struct
-      {
-        uint8_t r, g, b, a;
-      };
-      uint32_t color;
-    };
-
-    ALWAYS_INLINE void Set(int32_t x_, int32_t y_, uint32_t color_)
-    {
-      x = x_;
-      y = y_;
-      color = color_;
-    }
-  };
-
-  Vertex vertices[0];
-};
-
-#ifdef _MSC_VER
-#pragma warning(pop)
 #endif

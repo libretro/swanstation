@@ -428,7 +428,6 @@ void GPU_HW_D3D12::Reset(bool clear_vram)
 
 void GPU_HW_D3D12::ResetGraphicsAPIState()
 {
-  GPU_HW::ResetGraphicsAPIState();
 }
 
 void GPU_HW_D3D12::RestoreGraphicsAPIState()
@@ -456,8 +455,6 @@ void GPU_HW_D3D12::RestoreGraphicsAPIState()
 
 void GPU_HW_D3D12::UpdateSettings()
 {
-  GPU_HW::UpdateSettings();
-
   // Stop the background batch-compile worker BEFORE UpdateHWSettings
   // writes m_texture_filtering. The worker captures m_texture_filtering
   // at launch and uses it for every GetBatchPipeline call - if the
@@ -602,7 +599,7 @@ void GPU_HW_D3D12::UpdateSettings()
   if (framebuffer_changed)
   {
     RestoreGraphicsAPIState();
-    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
+    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
     UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
@@ -1427,8 +1424,8 @@ GPU_HW_D3D12::ComPtr<ID3D12PipelineState> GPU_HW_D3D12::GetBatchPipeline(GPUText
   // variants), the resulting PSO for the Reserved_* modes is bit-
   // identical to the canonical mode and both share the canonical
   // slot.
-  const uint8_t lookup_mode = (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit))    ? 2u :
-                         (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit)) ? 6u :
+  const uint8_t lookup_mode = (texture_mode == GPU_TEXTURE_MODE_RESERVED_DIRECT_16BIT)    ? 2u :
+                         (texture_mode == GPU_TEXTURE_MODE_RESERVED_RAW_DIRECT_16BIT) ? 6u :
                                                                                                       texture_mode;
   const uint8_t filter_idx = static_cast<uint8_t>(filter);
 
@@ -1451,14 +1448,14 @@ GPU_HW_D3D12::ComPtr<ID3D12PipelineState> GPU_HW_D3D12::GetBatchPipeline(GPUText
   // Every batch FS variant is pre-baked (the batch FS pre-bake arc
   // completed at f2620c1). The fragment-shader bytecode comes from
   // the D3DCommon::EmbeddedShaders pickers:
-  //   - Untextured (lookup_mode == GPUTextureMode::Disabled):
+  //   - Untextured (lookup_mode == GPU_TEXTURE_MODE_DISABLED):
   //     PickBatchUntexturedFS (12-variant table).
   //   - Textured + Nearest:   PickBatchTexturedNearestFS (72).
   //   - Textured + Bilinear:  PickBatchTexturedBilinearFS (144).
   //   - Textured + JINC2:     PickBatchTexturedJINC2FS (144).
   //   - Textured + xBR:       PickBatchTexturedXBRFS (144).
   // No runtime shadergen + D3DCompile remains on this path.
-  const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPUTextureMode::Disabled);
+  const bool textured = (static_cast<GPUTextureMode>(lookup_mode) != GPU_TEXTURE_MODE_DISABLED);
 
   // Mirror of the shadergen formula in
   // GPU_HW_ShaderGen::GenerateBatchFragmentShader. The bit drives
@@ -1615,7 +1612,7 @@ GPU_HW_D3D12::ComPtr<ID3D12PipelineState> GPU_HW_D3D12::GetBatchPipeline(GPUText
   // but produces wrong blend state when a Bilinear PSO is reached
   // via a fault during a Nearest session and ends up running later
   // after a filter switch.
-  if ((static_cast<GPUTransparencyMode>(transparency_mode) != GPUTransparencyMode::Disabled &&
+  if ((static_cast<GPUTransparencyMode>(transparency_mode) != GPU_TRANSPARENCY_MODE_DISABLED &&
        (static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::TransparencyDisabled &&
         static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::OnlyOpaque)) ||
       filter != GPU_TEXTURE_FILTER_NEAREST)
@@ -1623,7 +1620,7 @@ GPU_HW_D3D12::ComPtr<ID3D12PipelineState> GPU_HW_D3D12::GetBatchPipeline(GPUText
     gpbuilder.SetBlendState(
       0, true, D3D12_BLEND_ONE,
       m_supports_dual_source_blend ? D3D12_BLEND_SRC1_ALPHA : D3D12_BLEND_SRC_ALPHA,
-      (static_cast<GPUTransparencyMode>(transparency_mode) == GPUTransparencyMode::BackgroundMinusForeground &&
+      (static_cast<GPUTransparencyMode>(transparency_mode) == GPU_TRANSPARENCY_MODE_B_MINUS_F &&
        static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::TransparencyDisabled &&
        static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::OnlyOpaque) ?
         D3D12_BLEND_OP_REV_SUBTRACT :
@@ -2182,8 +2179,6 @@ void GPU_HW_D3D12::SetScissorFromDrawingArea()
 
 void GPU_HW_D3D12::ClearDisplay()
 {
-  GPU_HW::ClearDisplay();
-
   m_host_display->ClearDisplayTexture();
 
   static constexpr float clear_color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -2194,30 +2189,28 @@ void GPU_HW_D3D12::ClearDisplay()
 
 void GPU_HW_D3D12::UpdateDisplay()
 {
-  GPU_HW::UpdateDisplay();
-
   {
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
+    m_host_display->SetDisplayParameters(g_gpu.crtc.display_width, g_gpu.crtc.display_height,
+                                         g_gpu.crtc.display_origin_left, g_gpu.crtc.display_origin_top,
+                                         g_gpu.crtc.display_vram_width, g_gpu.crtc.display_vram_height,
+                                         gpu_display_aspect_ratio());
 
-    const uint32_t resolution_scale = m_GPUSTAT.display_area_color_depth_24 ? 1 : m_resolution_scale;
-    const uint32_t vram_offset_x = m_crtc_state.display_vram_left;
-    const uint32_t vram_offset_y = m_crtc_state.display_vram_top;
+    const uint32_t resolution_scale = IsDisplay24Bit() ? 1 : m_resolution_scale;
+    const uint32_t vram_offset_x = g_gpu.crtc.display_vram_left;
+    const uint32_t vram_offset_y = g_gpu.crtc.display_vram_top;
     const uint32_t scaled_vram_offset_x = vram_offset_x * resolution_scale;
     const uint32_t scaled_vram_offset_y = vram_offset_y * resolution_scale;
-    const uint32_t display_width = m_crtc_state.display_vram_width;
-    const uint32_t display_height = m_crtc_state.display_vram_height;
+    const uint32_t display_width = g_gpu.crtc.display_vram_width;
+    const uint32_t display_height = g_gpu.crtc.display_vram_height;
     const uint32_t scaled_display_width = display_width * resolution_scale;
     const uint32_t scaled_display_height = display_height * resolution_scale;
     const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
 
-    if (IsDisplayDisabled())
+    if (GPU_IS_DISPLAY_DISABLED())
     {
       m_host_display->ClearDisplayTexture();
     }
-    else if (!m_GPUSTAT.display_area_color_depth_24 && interlaced == InterlacedRenderMode::None &&
+    else if (!IsDisplay24Bit() && interlaced == InterlacedRenderMode::None &&
              !IsUsingMultisampling() && (scaled_vram_offset_x + scaled_display_width) <= m_vram_texture.GetWidth() &&
              (scaled_vram_offset_y + scaled_display_height) <= m_vram_texture.GetHeight())
     {
@@ -2236,9 +2229,9 @@ void GPU_HW_D3D12::UpdateDisplay()
     }
     else
     {
-      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? GetInterlacedDisplayField() : 0;
-      const uint32_t reinterpret_start_x = m_crtc_state.regs.X * resolution_scale;
-      const uint32_t reinterpret_crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
+      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? g_gpu.crtc.interlaced_field : 0;
+      const uint32_t reinterpret_start_x = GPU_DISPLAY_START_X() * resolution_scale;
+      const uint32_t reinterpret_crop_left = GPU_DISPLAY_CROP_LEFT() * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
       // u_resolution_scale, u_pad0). m_resolution_scale is pushed,
@@ -2258,7 +2251,7 @@ void GPU_HW_D3D12::UpdateDisplay()
       cmdlist->SetGraphicsRoot32BitConstants(0, sizeof(uniforms) / sizeof(uint32_t), uniforms, 0);
       cmdlist->SetGraphicsRootDescriptorTable(1, m_vram_texture.GetSRVDescriptor());
       ComPtr<ID3D12PipelineState> display_pso =
-        GetDisplayPipeline(static_cast<uint8_t>(m_GPUSTAT.display_area_color_depth_24), static_cast<uint8_t>(interlaced));
+        GetDisplayPipeline(static_cast<uint8_t>(IsDisplay24Bit()), static_cast<uint8_t>(interlaced));
       if (!display_pso)
         return;
       cmdlist->SetPipelineState(display_pso.Get());
@@ -2483,9 +2476,9 @@ void GPU_HW_D3D12::DownsampleFramebufferAdaptive(D3D12::Texture& source, uint32_
 }
 
 void GPU_HW_D3D12::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
-{  if (IsUsingSoftwareRendererForReadbacks())
+{  if (g_gpu.software_readbacks)
   {
-    ReadSoftwareRendererVRAM(x, y, width, height);
+    gpu_backend_sync(false);
     return;
   }
 
@@ -2523,7 +2516,7 @@ void GPU_HW_D3D12::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
   // And copy it into our shadow buffer (will execute command buffer and stall).
   m_vram_readback_staging_texture.ReadPixels(0, 0, encoded_width, encoded_height,
-                                             &m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left],
+                                             &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left],
                                              VRAM_WIDTH * sizeof(uint16_t));
 
   RestoreGraphicsAPIState();
@@ -2531,8 +2524,8 @@ void GPU_HW_D3D12::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
 void GPU_HW_D3D12::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    FillSoftwareRendererVRAM(x, y, width, height, color);
+  if (g_gpu.software_readbacks)
+    gpu_backend_fill_vram(GPU_XY(x, y), GPU_XY(width, height), color);
 
   // TODO: Use fast clear
   GPU_HW::FillVRAM(x, y, width, height, color);
@@ -2541,7 +2534,7 @@ void GPU_HW_D3D12::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
   ID3D12GraphicsCommandList* cmdlist = g_d3d12_context->GetCommandList();
 
   const bool wrapped = IsVRAMFillOversized(x, y, width, height);
-  const bool interlaced = IsInterlacedRenderingEnabled();
+  const bool interlaced = GPU_IS_INTERLACED_RENDERING_ENABLED();
   if (!wrapped && !interlaced)
   {
     const D3D12_RECT rc = {static_cast<LONG>(x * m_resolution_scale), static_cast<LONG>(y * m_resolution_scale),
@@ -2558,7 +2551,7 @@ void GPU_HW_D3D12::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
   cmdlist->SetGraphicsRootDescriptorTable(1, g_d3d12_context->GetNullSRVDescriptor());
   ComPtr<ID3D12PipelineState> fill_pso =
     GetVRAMFillPipeline(static_cast<uint8_t>(IsVRAMFillOversized(x, y, width, height)),
-                        static_cast<uint8_t>(IsInterlacedRenderingEnabled()));
+                        static_cast<uint8_t>(GPU_IS_INTERLACED_RENDERING_ENABLED()));
   if (!fill_pso)
     return;
   cmdlist->SetPipelineState(fill_pso.Get());
@@ -2574,8 +2567,8 @@ void GPU_HW_D3D12::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
 void GPU_HW_D3D12::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    UpdateSoftwareRendererVRAM(x, y, width, height, data, set_mask, check_mask);
+  if (g_gpu.software_readbacks)
+    gpu_backend_update_vram(GPU_XY(x, y), GPU_XY(width, height), data, set_mask, check_mask);
 
   const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
   GPU_HW::UpdateVRAM(bounds.left, bounds.top, bounds.GetWidth(), bounds.GetHeight(), data, set_mask, check_mask);
@@ -2627,8 +2620,8 @@ void GPU_HW_D3D12::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t h
 
 void GPU_HW_D3D12::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
+  if (g_gpu.software_readbacks)
+    gpu_backend_copy_vram(GPU_XY(src_x, src_y), GPU_XY(dst_x, dst_y), GPU_XY(width, height));
 
   if (UseVRAMCopyShader(src_x, src_y, dst_x, dst_y, width, height) || IsUsingMultisampling())
   {
@@ -2645,7 +2638,7 @@ void GPU_HW_D3D12::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
     cmdlist->SetGraphicsRootSignature(m_single_sampler_root_signature.Get());
     cmdlist->SetGraphicsRoot32BitConstants(0, sizeof(uniforms) / sizeof(uint32_t), &uniforms, 0);
     cmdlist->SetGraphicsRootDescriptorTable(1, m_vram_read_texture.GetSRVDescriptor());
-    ComPtr<ID3D12PipelineState> copy_pso = GetVRAMCopyPipeline(static_cast<uint8_t>(m_GPUSTAT.check_mask_before_draw));
+    ComPtr<ID3D12PipelineState> copy_pso = GetVRAMCopyPipeline(static_cast<uint8_t>(IsCheckingMask()));
     if (!copy_pso)
       return;
     cmdlist->SetPipelineState(copy_pso.Get());
@@ -2655,7 +2648,7 @@ void GPU_HW_D3D12::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
 
     RestoreGraphicsAPIState();
 
-    if (m_GPUSTAT.check_mask_before_draw)
+    if (IsCheckingMask())
       m_current_depth++;
 
     return;
@@ -2743,7 +2736,7 @@ void GPU_HW_D3D12::ClearDepthBuffer()
                                  m_pgxp_depth_buffer ? 1.0f : 0.0f, 0, 0, nullptr);
 }
 
-std::unique_ptr<GPU> GPU::CreateHardwareD3D12Renderer()
+std::unique_ptr<GPU_HW> GPU_HW::CreateD3D12Renderer()
 {
   return std::make_unique<GPU_HW_D3D12>();
 }

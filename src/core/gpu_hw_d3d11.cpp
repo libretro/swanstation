@@ -502,52 +502,47 @@ void GPU_HW_D3D11::Reset(bool clear_vram)
     ClearFramebuffer();
 }
 
-bool GPU_HW_D3D11::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW_D3D11::DoVRAMTexture(bool reading, HostDisplayTexture** host_texture)
 {
-  if (host_texture)
+  ComPtr<ID3D11Resource> resource;
+
+  HostDisplayTexture* tex = *host_texture;
+  if (reading)
   {
-    ComPtr<ID3D11Resource> resource;
-
-    HostDisplayTexture* tex = *host_texture;
-    if (sw->reading)
+    if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+        tex->GetSamples() != m_vram_texture.GetSamples())
     {
-      if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
-      {
+      return false;
+    }
+
+    static_cast<ID3D11ShaderResourceView*>(tex->GetHandle())->GetResource(resource.GetAddressOf());
+    m_context->CopySubresourceRegion(m_vram_texture.GetD3DTexture(), 0, 0, 0, 0, resource.Get(), 0, nullptr);
+  }
+  else
+  {
+    if (!tex || tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
+        tex->GetSamples() != m_vram_texture.GetSamples())
+    {
+      delete tex;
+
+      tex = m_host_display
+              ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
+                              m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+              .release();
+      *host_texture = tex;
+      if (!tex)
         return false;
-      }
-
-      static_cast<ID3D11ShaderResourceView*>(tex->GetHandle())->GetResource(resource.GetAddressOf());
-      m_context->CopySubresourceRegion(m_vram_texture.GetD3DTexture(), 0, 0, 0, 0, resource.Get(), 0, nullptr);
     }
-    else
-    {
-      if (!tex || tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
-          tex->GetSamples() != m_vram_texture.GetSamples())
-      {
-        delete tex;
 
-        tex = m_host_display
-                ->CreateTexture(m_vram_texture.GetWidth(), m_vram_texture.GetHeight(), 1, 1,
-                                m_vram_texture.GetSamples(), HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
-                .release();
-        *host_texture = tex;
-        if (!tex)
-          return false;
-      }
-
-      static_cast<ID3D11ShaderResourceView*>(tex->GetHandle())->GetResource(resource.GetAddressOf());
-      m_context->CopySubresourceRegion(resource.Get(), 0, 0, 0, 0, m_vram_texture.GetD3DTexture(), 0, nullptr);
-    }
+    static_cast<ID3D11ShaderResourceView*>(tex->GetHandle())->GetResource(resource.GetAddressOf());
+    m_context->CopySubresourceRegion(resource.Get(), 0, 0, 0, 0, m_vram_texture.GetD3DTexture(), 0, nullptr);
   }
 
-  return GPU_HW::DoState(sw, host_texture, update_display);
+  return true;
 }
 
 void GPU_HW_D3D11::ResetGraphicsAPIState()
 {
-  GPU_HW::ResetGraphicsAPIState();
-
   m_context->GSSetShader(nullptr, nullptr, 0);
 
   // In D3D11 we can't leave a buffer mapped across a Present() call.
@@ -573,8 +568,6 @@ void GPU_HW_D3D11::RestoreGraphicsAPIState()
 
 void GPU_HW_D3D11::UpdateSettings()
 {
-  GPU_HW::UpdateSettings();
-
   // Stop the background batch-compile worker BEFORE UpdateHWSettings
   // writes m_texture_filtering. The worker captures m_texture_filtering
   // at launch and uses it for every GetBatchPixelShader call - if
@@ -725,7 +718,7 @@ void GPU_HW_D3D11::UpdateSettings()
   if (framebuffer_changed)
   {
     RestoreGraphicsAPIState();
-    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
+    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
     UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
@@ -1008,7 +1001,7 @@ bool GPU_HW_D3D11::CreateStateObjects()
   for (uint8_t transparency_mode = 0; transparency_mode < 5; transparency_mode++)
   {
     bl_desc = CD3D11_BLEND_DESC(CD3D11_DEFAULT());
-    if (transparency_mode != static_cast<uint8_t>(GPUTransparencyMode::Disabled) ||
+    if (transparency_mode != GPU_TRANSPARENCY_MODE_DISABLED ||
         m_texture_filtering != GPU_TEXTURE_FILTER_NEAREST)
     {
       bl_desc.RenderTarget[0].BlendEnable = TRUE;
@@ -1017,7 +1010,7 @@ bool GPU_HW_D3D11::CreateStateObjects()
       bl_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
       bl_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
       bl_desc.RenderTarget[0].BlendOp =
-        (transparency_mode == static_cast<uint8_t>(GPUTransparencyMode::BackgroundMinusForeground)) ?
+        (transparency_mode == GPU_TRANSPARENCY_MODE_B_MINUS_F) ?
           D3D11_BLEND_OP_REV_SUBTRACT :
           D3D11_BLEND_OP_ADD;
       bl_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
@@ -1362,8 +1355,8 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
   // Apply the Reserved_*Direct16Bit dedup at the matrix level. The
   // shader source for texture_mode 3 / 7 is byte-for-byte identical
   // to 2 / 6 after macro expansion, so they share the canonical slot.
-  const uint8_t lookup_mode = (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_Direct16Bit))    ? 2u :
-                         (texture_mode == static_cast<uint8_t>(GPUTextureMode::Reserved_RawDirect16Bit)) ? 6u :
+  const uint8_t lookup_mode = (texture_mode == GPU_TEXTURE_MODE_RESERVED_DIRECT_16BIT)    ? 2u :
+                         (texture_mode == GPU_TEXTURE_MODE_RESERVED_RAW_DIRECT_16BIT) ? 6u :
                                                                                                       texture_mode;
   const uint8_t filter_idx = static_cast<uint8_t>(filter);
 
@@ -1413,7 +1406,7 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
       render_mode != static_cast<uint8_t>(BatchRenderMode::OnlyOpaque)) ||
      filter != GPU_TEXTURE_FILTER_NEAREST);
   const bool untextured =
-    (static_cast<GPUTextureMode>(lookup_mode) == GPUTextureMode::Disabled);
+    (static_cast<GPUTextureMode>(lookup_mode) == GPU_TEXTURE_MODE_DISABLED);
   const bool textured_nearest =
     !untextured && (filter == GPU_TEXTURE_FILTER_NEAREST);
   const bool textured_bilinear =
@@ -1756,7 +1749,7 @@ bool GPU_HW_D3D11::BlitVRAMReplacementTexture(const TextureReplacementTexture* t
 
 void GPU_HW_D3D11::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
 {
-  const bool textured = (m_batch.texture_mode != GPUTextureMode::Disabled);
+  const bool textured = (m_batch.texture_mode != GPU_TEXTURE_MODE_DISABLED);
 
   m_context->VSSetShader(m_batch_vertex_shaders[static_cast<uint8_t>(textured)].Get(), nullptr, 0);
 
@@ -1779,7 +1772,7 @@ void GPU_HW_D3D11::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_
   m_context->PSSetShader(batch_pixel_shader, nullptr, 0);
 
   const GPUTransparencyMode transparency_mode =
-    (render_mode == BatchRenderMode::OnlyOpaque) ? GPUTransparencyMode::Disabled : m_batch.transparency_mode;
+    (render_mode == BatchRenderMode::OnlyOpaque) ? GPU_TRANSPARENCY_MODE_DISABLED : m_batch.transparency_mode;
   m_context->OMSetBlendState(m_batch_blend_states[static_cast<uint8_t>(transparency_mode)].Get(), nullptr, 0xFFFFFFFFu);
 
   m_context->OMSetDepthStencilState(
@@ -1806,8 +1799,6 @@ void GPU_HW_D3D11::SetScissorFromDrawingArea()
 
 void GPU_HW_D3D11::ClearDisplay()
 {
-  GPU_HW::ClearDisplay();
-
   m_host_display->ClearDisplayTexture();
 
   static constexpr std::array<float, 4> clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -1816,30 +1807,28 @@ void GPU_HW_D3D11::ClearDisplay()
 
 void GPU_HW_D3D11::UpdateDisplay()
 {
-  GPU_HW::UpdateDisplay();
-
   {
-    m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                         m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                         m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                         GetDisplayAspectRatio());
+    m_host_display->SetDisplayParameters(g_gpu.crtc.display_width, g_gpu.crtc.display_height,
+                                         g_gpu.crtc.display_origin_left, g_gpu.crtc.display_origin_top,
+                                         g_gpu.crtc.display_vram_width, g_gpu.crtc.display_vram_height,
+                                         gpu_display_aspect_ratio());
 
-    const uint32_t resolution_scale = m_GPUSTAT.display_area_color_depth_24 ? 1 : m_resolution_scale;
-    const uint32_t vram_offset_x = m_crtc_state.display_vram_left;
-    const uint32_t vram_offset_y = m_crtc_state.display_vram_top;
+    const uint32_t resolution_scale = IsDisplay24Bit() ? 1 : m_resolution_scale;
+    const uint32_t vram_offset_x = g_gpu.crtc.display_vram_left;
+    const uint32_t vram_offset_y = g_gpu.crtc.display_vram_top;
     const uint32_t scaled_vram_offset_x = vram_offset_x * resolution_scale;
     const uint32_t scaled_vram_offset_y = vram_offset_y * resolution_scale;
-    const uint32_t display_width = m_crtc_state.display_vram_width;
-    const uint32_t display_height = m_crtc_state.display_vram_height;
+    const uint32_t display_width = g_gpu.crtc.display_vram_width;
+    const uint32_t display_height = g_gpu.crtc.display_vram_height;
     const uint32_t scaled_display_width = display_width * resolution_scale;
     const uint32_t scaled_display_height = display_height * resolution_scale;
     const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
 
-    if (IsDisplayDisabled())
+    if (GPU_IS_DISPLAY_DISABLED())
     {
       m_host_display->ClearDisplayTexture();
     }
-    else if (!m_GPUSTAT.display_area_color_depth_24 && interlaced == InterlacedRenderMode::None &&
+    else if (!IsDisplay24Bit() && interlaced == InterlacedRenderMode::None &&
              !IsUsingMultisampling() && (scaled_vram_offset_x + scaled_display_width) <= m_vram_texture.GetWidth() &&
              (scaled_vram_offset_y + scaled_display_height) <= m_vram_texture.GetHeight())
     {
@@ -1863,9 +1852,9 @@ void GPU_HW_D3D11::UpdateDisplay()
       m_context->OMSetDepthStencilState(m_depth_disabled_state.Get(), 0);
       m_context->PSSetShaderResources(0, 1, m_vram_texture.GetD3DSRVArray());
 
-      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? GetInterlacedDisplayField() : 0;
-      const uint32_t reinterpret_start_x = m_crtc_state.regs.X * resolution_scale;
-      const uint32_t reinterpret_crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
+      const uint32_t reinterpret_field_offset = (interlaced != InterlacedRenderMode::None) ? g_gpu.crtc.interlaced_field : 0;
+      const uint32_t reinterpret_start_x = GPU_DISPLAY_START_X() * resolution_scale;
+      const uint32_t reinterpret_crop_left = GPU_DISPLAY_CROP_LEFT() * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
       // u_resolution_scale, u_pad0). m_resolution_scale is pushed,
@@ -1876,7 +1865,7 @@ void GPU_HW_D3D11::UpdateDisplay()
                                reinterpret_crop_left, reinterpret_field_offset,
                                m_resolution_scale, 0u /* u_pad0 */};
       ID3D11PixelShader* display_pixel_shader =
-        m_display_pixel_shaders[static_cast<uint8_t>(m_GPUSTAT.display_area_color_depth_24)][static_cast<uint8_t>(interlaced)].Get();
+        m_display_pixel_shaders[static_cast<uint8_t>(IsDisplay24Bit())][static_cast<uint8_t>(interlaced)].Get();
 
       SetViewportAndScissor(0, 0, scaled_display_width, scaled_display_height);
       DrawUtilityShader(display_pixel_shader, uniforms, sizeof(uniforms));
@@ -1899,9 +1888,9 @@ void GPU_HW_D3D11::UpdateDisplay()
 
 void GPU_HW_D3D11::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
+  if (g_gpu.software_readbacks)
   {
-    ReadSoftwareRendererVRAM(x, y, width, height);
+    gpu_backend_sync(false);
     return;
   }
 
@@ -1930,7 +1919,7 @@ void GPU_HW_D3D11::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
   {
     m_vram_readback_texture.ReadPixels<uint32_t>(
       0, 0, encoded_width, encoded_height, VRAM_WIDTH * sizeof(uint16_t),
-      reinterpret_cast<uint32_t*>(&m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left]));
+      reinterpret_cast<uint32_t*>(&g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left]));
     m_vram_readback_texture.Unmap(m_context.Get());
   }
   else
@@ -1943,8 +1932,8 @@ void GPU_HW_D3D11::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
 void GPU_HW_D3D11::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    FillSoftwareRendererVRAM(x, y, width, height, color);
+  if (g_gpu.software_readbacks)
+    gpu_backend_fill_vram(GPU_XY(x, y), GPU_XY(width, height), color);
 
   GPU_HW::FillVRAM(x, y, width, height, color);
 
@@ -1956,7 +1945,7 @@ void GPU_HW_D3D11::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
   const VRAMFillUBOData uniforms = GetVRAMFillUBOData(x, y, width, height, color);
   DrawUtilityShader(m_vram_fill_pixel_shaders[static_cast<uint8_t>(IsVRAMFillOversized(x, y, width, height))]
-                                             [static_cast<uint8_t>(IsInterlacedRenderingEnabled())]
+                                             [static_cast<uint8_t>(GPU_IS_INTERLACED_RENDERING_ENABLED())]
                                                .Get(),
                     &uniforms, sizeof(uniforms));
 
@@ -1965,8 +1954,8 @@ void GPU_HW_D3D11::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 
 void GPU_HW_D3D11::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    UpdateSoftwareRendererVRAM(x, y, width, height, data, set_mask, check_mask);
+  if (g_gpu.software_readbacks)
+    gpu_backend_update_vram(GPU_XY(x, y), GPU_XY(width, height), data, set_mask, check_mask);
 
   const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
   GPU_HW::UpdateVRAM(bounds.left, bounds.top, bounds.GetWidth(), bounds.GetHeight(), data, set_mask, check_mask);
@@ -2003,8 +1992,8 @@ void GPU_HW_D3D11::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t h
 
 void GPU_HW_D3D11::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
+  if (g_gpu.software_readbacks)
+    gpu_backend_copy_vram(GPU_XY(src_x, src_y), GPU_XY(dst_x, dst_y), GPU_XY(width, height));
 
   if (UseVRAMCopyShader(src_x, src_y, dst_x, dst_y, width, height) || IsUsingMultisampling())
   {
@@ -2019,7 +2008,7 @@ void GPU_HW_D3D11::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
     SetViewportAndScissor(dst_bounds_scaled.left, dst_bounds_scaled.top, dst_bounds_scaled.GetWidth(),
                           dst_bounds_scaled.GetHeight());
-    m_context->OMSetDepthStencilState((m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer) ?
+    m_context->OMSetDepthStencilState((IsCheckingMask() && !m_pgxp_depth_buffer) ?
                                         m_depth_test_greater_state.Get() :
                                         m_depth_test_always_state.Get(),
                                       0);
@@ -2027,7 +2016,7 @@ void GPU_HW_D3D11::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
     DrawUtilityShader(m_vram_copy_pixel_shader.Get(), &uniforms, sizeof(uniforms));
     RestoreGraphicsAPIState();
 
-    if (m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer)
+    if (IsCheckingMask() && !m_pgxp_depth_buffer)
       m_current_depth++;
 
     return;
@@ -2217,7 +2206,7 @@ void GPU_HW_D3D11::DownsampleFramebufferBoxFilter(D3D11::Texture& source, uint32
                                     ds_width, ds_height);
 }
 
-std::unique_ptr<GPU> GPU::CreateHardwareD3D11Renderer()
+std::unique_ptr<GPU_HW> GPU_HW::CreateD3D11Renderer()
 {
   return std::make_unique<GPU_HW_D3D11>();
 }

@@ -1,6 +1,6 @@
 #include "timers.h"
 
-#include "c_bridge.h"
+#include "gpu.h"
 #include "system.h"
 #include "interrupt_controller.h"
 #include "timing_event.h"

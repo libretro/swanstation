@@ -93,12 +93,6 @@ class AtomicSlot<T, false>
 };
 #endif
 
-/* Sequence counters wrap rather than overflow. */
-static inline int NextSequence(int seq, unsigned step = 1)
-{
-  return static_cast<int>(static_cast<unsigned>(seq) + step);
-}
-
 /* COM object in an AtomicSlot; the slot owns one reference. Returns the
  * published object: fresh, or whichever another thread got in first
  * (fresh then keeps, and later drops, its own reference). */

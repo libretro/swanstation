@@ -2,6 +2,9 @@
 #include <cstdio>
 #include "common/gl/loader.h"
 
+static constexpr int32_t DITHER_MATRIX[DITHER_MATRIX_SIZE][DITHER_MATRIX_SIZE] = {
+  {-4, +0, -3, +1}, {+2, -2, +3, -1}, {-3, +1, -4, +0}, {+3, -1, +2, -2}};
+
 GPU_HW_ShaderGen::GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples,
                                    bool per_sample_shading, bool true_color, bool scaled_dithering,
                                    GPUTextureFilter texture_filtering, bool uv_limits, bool pgxp_depth,
@@ -745,9 +748,9 @@ void FilteredSampleFromVRAM(uint4 texpage, float2 coords, float4 uv_limits,
 std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMode transparency,
                                                           GPUTextureMode texture_mode, bool dithering, bool interlacing)
 {
-  const GPUTextureMode actual_texture_mode = texture_mode & ~GPUTextureMode::RawTextureBit;
-  const bool raw_texture = (texture_mode & GPUTextureMode::RawTextureBit) == GPUTextureMode::RawTextureBit;
-  const bool textured = (texture_mode != GPUTextureMode::Disabled);
+  const uint32_t actual_texture_mode = texture_mode & ~static_cast<uint32_t>(GPU_TEXTURE_MODE_RAW_BIT);
+  const bool raw_texture = (texture_mode & GPU_TEXTURE_MODE_RAW_BIT) != 0;
+  const bool textured = (texture_mode != GPU_TEXTURE_MODE_DISABLED);
   const bool use_dual_source =
     m_supports_dual_source_blend && ((transparency != GPU_HW::BatchRenderMode::TransparencyDisabled &&
                                       transparency != GPU_HW::BatchRenderMode::OnlyOpaque) ||
@@ -774,9 +777,9 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   // bytecode variant count.
   DefineMacro(ss, "TEXTURED", textured);
   DefineMacro(ss, "PALETTE",
-              actual_texture_mode == GPUTextureMode::Palette4Bit || actual_texture_mode == GPUTextureMode::Palette8Bit);
-  DefineMacro(ss, "PALETTE_4_BIT", actual_texture_mode == GPUTextureMode::Palette4Bit);
-  DefineMacro(ss, "PALETTE_8_BIT", actual_texture_mode == GPUTextureMode::Palette8Bit);
+              actual_texture_mode == GPU_TEXTURE_MODE_PALETTE_4BIT || actual_texture_mode == GPU_TEXTURE_MODE_PALETTE_8BIT);
+  DefineMacro(ss, "PALETTE_4_BIT", actual_texture_mode == GPU_TEXTURE_MODE_PALETTE_4BIT);
+  DefineMacro(ss, "PALETTE_8_BIT", actual_texture_mode == GPU_TEXTURE_MODE_PALETTE_8BIT);
   DefineMacro(ss, "RAW_TEXTURE", raw_texture);
   // DITHERING used to live as a compile-time #define driving three
   // #if/#else blocks in the FS body. It is now routed through the

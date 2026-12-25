@@ -1,63 +1,103 @@
-#pragma once
+#ifndef SWANSTATION_CORE_GPU_BACKEND_H
+#define SWANSTATION_CORE_GPU_BACKEND_H
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
 #include "gpu_types.h"
-#include <memory>
 
-class GPUBackend
+RETRO_BEGIN_DECLS
+
+/* The software renderer's work, done right away or by a thread of its own
+ * that takes commands from a queue. A hardware renderer runs it alongside
+ * when VRAM is to be read back from there. It draws to g_vram, which is not
+ * to be touched without a sync while the thread is there. */
+
+/* What a command depends on besides its own values */
+#define GPU_PARAM_INTERLACED_RENDERING (1u << 0) /* lines on screen are skipped */
+#define GPU_PARAM_ACTIVE_LINE_LSB      (1u << 1) /* these are the odd ones */
+#define GPU_PARAM_SET_MASK             (1u << 2)
+#define GPU_PARAM_CHECK_MASK           (1u << 3)
+#define GPU_PARAM_ACTIVE_LINE(params)  (((uint32_t)(params) >> 1) & 1u)
+/* A pixel is written if what is there ANDed with the first is zero, and ORed with the second. */
+#define GPU_PARAM_MASK_AND(params) (((uint32_t)(params) << 12) & 0x8000u)
+#define GPU_PARAM_MASK_OR(params)  (((uint32_t)(params) << 13) & 0x8000u)
+
+typedef struct gpu_command
 {
-public:
-  GPUBackend();
-  virtual ~GPUBackend();
+   uint32_t size; /* in the queue */
+   uint8_t  type;
+   uint8_t  params; /* GPU_PARAM_* */
+} gpu_command_t;
 
-  ALWAYS_INLINE uint16_t* GetVRAM() const { return m_vram_ptr; }
+typedef struct gpu_draw_command
+{
+   gpu_command_t    header;
+   uint16_t         draw_mode;    /* GPU_DRAW_MODE_* */
+   uint32_t         rc;           /* GPU_RC_* */
+   uint16_t         palette;      /* GPU_PALETTE_* */
+   uint16_t         num_vertices;
+   GPUTextureWindow window;
+} gpu_draw_command_t;
 
-  virtual bool Initialize(bool force_thread);
-  virtual void UpdateSettings();
-  virtual void Reset(bool clear_vram);
-  virtual void Shutdown();
+typedef struct gpu_vertex
+{
+   uint32_t position; /* GPU_XY */
+   uint32_t color;
+   uint32_t texcoord; /* V, U in the low 16 bits; not for lines */
+} gpu_vertex_t;
 
-  GPUBackendFillVRAMCommand* NewFillVRAMCommand();
-  GPUBackendUpdateVRAMCommand* NewUpdateVRAMCommand(uint32_t num_words);
-  GPUBackendCopyVRAMCommand* NewCopyVRAMCommand();
-  GPUBackendSetDrawingAreaCommand* NewSetDrawingAreaCommand();
-  GPUBackendDrawPolygonCommand* NewDrawPolygonCommand(uint32_t num_vertices);
-  GPUBackendDrawRectangleCommand* NewDrawRectangleCommand();
-  GPUBackendDrawLineCommand* NewDrawLineCommand(uint32_t num_vertices);
+typedef struct gpu_polygon_command
+{
+   gpu_draw_command_t draw;
+   gpu_vertex_t       vertices[4];
+} gpu_polygon_command_t;
 
-  void PushCommand(GPUBackendCommand* cmd);
-  void Sync(bool allow_sleep);
+typedef struct gpu_rectangle_command
+{
+   gpu_draw_command_t draw;
+   uint32_t           position; /* GPU_XY */
+   uint32_t           size;
+   uint32_t           color;
+   uint32_t           texcoord;
+} gpu_rectangle_command_t;
 
-protected:
-  virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color, GPUBackendCommandParameters params) = 0;
-  virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data,
-                          GPUBackendCommandParameters params) = 0;
-  virtual void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height,
-                        GPUBackendCommandParameters params) = 0;
-  virtual void DrawPolygon(const GPUBackendDrawPolygonCommand* cmd) = 0;
-  virtual void DrawRectangle(const GPUBackendDrawRectangleCommand* cmd) = 0;
-  virtual void DrawLine(const GPUBackendDrawLineCommand* cmd) = 0;
-  virtual void FlushRender() = 0;
+typedef struct gpu_line_vertex
+{
+   uint32_t position; /* GPU_XY */
+   uint32_t color;
+} gpu_line_vertex_t;
 
-  void HandleCommand(const GPUBackendCommand* cmd);
+typedef struct gpu_line_command
+{
+   gpu_draw_command_t draw;
+   gpu_line_vertex_t  vertices[1]; /* draw.num_vertices of them */
+} gpu_line_command_t;
 
-  uint16_t* m_vram_ptr = nullptr;
+/* With threaded, or if the settings say so, on a thread; without it if there cannot be one. False if there is
+ * no memory. */
+bool gpu_backend_start(bool threaded);
+void gpu_backend_stop(void);
+/* The thread, as the settings say now. */
+void gpu_backend_update_settings(void);
+void gpu_backend_reset(bool clear_vram);
+/* Everything up to here is in g_vram. The thread stays awake for a while after it unless it may sleep. */
+void gpu_backend_sync(bool allow_sleep);
 
-  Common::Rectangle<uint32_t> m_drawing_area{};
+/* Commands use the GPU's state as it is now. */
+void gpu_backend_set_drawing_area(void);
+void gpu_backend_fill_vram(uint32_t position, uint32_t size, uint32_t color);
+/* Nothing to do for data that is g_vram already. */
+void gpu_backend_update_vram(uint32_t position, uint32_t size, const void *data, bool set_mask, bool check_mask);
+void gpu_backend_copy_vram(uint32_t source, uint32_t destination, uint32_t size);
 
-  bool m_use_gpu_thread = false;
+/* Room for a primitive with its drawing state filled in. It is drawn once
+ * it is pushed; if it is not, the next command takes its place. */
+gpu_polygon_command_t   *gpu_backend_new_polygon(uint32_t rc);
+gpu_rectangle_command_t *gpu_backend_new_rectangle(uint32_t rc);
+gpu_line_command_t      *gpu_backend_new_line(uint32_t rc, uint32_t num_vertices);
+void gpu_backend_push(gpu_draw_command_t *command);
 
-  static constexpr uint32_t COMMAND_QUEUE_SIZE = 4 * 1024 * 1024, THRESHOLD_TO_WAKE_GPU = 256;
+RETRO_END_DECLS
 
-private:
-  struct ThreadState;
-
-  static void GPUThreadEntryPoint(void* userdata);
-  void RunGPULoop();
-
-  void* AllocateCommand(GPUBackendCommandType command, uint32_t size);
-  void WaitForSpace(size_t bytes);
-  void WakeGPUThread();
-  void StartGPUThread();
-  void StopGPUThread();
-
-  std::unique_ptr<ThreadState> m_thread;
-};
+#endif

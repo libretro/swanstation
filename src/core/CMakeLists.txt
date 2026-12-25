@@ -25,11 +25,10 @@ add_library(core
     dma.h
     exe_loader.c
     exe_loader.h
-    gpu.cpp
+    gpu.c
     gpu.h
-    gpu_backend.cpp
+    gpu_backend.c
     gpu_backend.h
-    gpu_commands.cpp
     gpu_hw.cpp
     gpu_hw.h
     gpu_hw_opengl.cpp
@@ -38,9 +37,8 @@ add_library(core
     gpu_hw_shadergen.h
     gpu_hw_vulkan.cpp
     gpu_hw_vulkan.h
-    gpu_sw.cpp
-    gpu_sw.h
-    gpu_sw_backend.cpp
+    gpu_sw.c
+    gpu_sw_backend.c
     gpu_sw_backend.h
     gpu_types.h
     gte.cpp

@@ -20,6 +20,7 @@
 #include "core/cheats.h"
 #include "core/controller.h"
 #include "core/dma.h"
+#include "core/gpu.h"
 #include "core/memory_card.h"
 #include "core/pad.h"
 #include "core/save_state_version.h"

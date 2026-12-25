@@ -411,6 +411,54 @@ float host_display_aspect_ratio(const host_display_t* display)
   return ToDisplay(display)->GetDisplayAspectRatio();
 }
 
+void host_display_set_parameters(host_display_t* display, uint32_t size, uint32_t active_start, uint32_t active_size,
+                                 float aspect_ratio)
+{
+  ToDisplay(display)->SetDisplayParameters(HOST_SIZE_WIDTH(size), HOST_SIZE_HEIGHT(size), HOST_SIZE_WIDTH(active_start),
+                                           HOST_SIZE_HEIGHT(active_start), HOST_SIZE_WIDTH(active_size),
+                                           HOST_SIZE_HEIGHT(active_size), aspect_ratio);
+}
+
+void host_display_clear_texture(host_display_t* display)
+{
+  ToDisplay(display)->ClearDisplayTexture();
+}
+
+/* The formats are the same, in the same order. */
+static_assert(static_cast<int>(HostDisplayPixelFormat::RGBA5551) == HOST_PIXEL_FORMAT_RGBA5551 &&
+              static_cast<int>(HostDisplayPixelFormat::RGBA8) == HOST_PIXEL_FORMAT_RGBA8, "Formats differ");
+
+bool host_display_supports_format(const host_display_t* display, host_pixel_format_t format)
+{
+  return ToDisplay(display)->SupportsDisplayPixelFormat(static_cast<HostDisplayPixelFormat>(format));
+}
+
+bool host_display_begin_pixels(host_display_t* display, host_pixel_format_t format, uint32_t size, void** pixels,
+                               uint32_t* pitch)
+{
+  return ToDisplay(display)->BeginSetDisplayPixels(static_cast<HostDisplayPixelFormat>(format), HOST_SIZE_WIDTH(size),
+                                                   HOST_SIZE_HEIGHT(size), pixels, pitch);
+}
+
+void host_display_end_pixels(host_display_t* display)
+{
+  ToDisplay(display)->EndSetDisplayPixels();
+}
+
+void host_display_set_pixels(host_display_t* display, host_pixel_format_t format, uint32_t size, const void* pixels,
+                             uint32_t pitch)
+{
+  ToDisplay(display)->SetDisplayPixels(static_cast<HostDisplayPixelFormat>(format), HOST_SIZE_WIDTH(size),
+                                       HOST_SIZE_HEIGHT(size), pixels, pitch);
+}
+
+void host_display_window_to_picture(const host_display_t* display, int32_t window_x, int32_t window_y, float* x,
+                                    float* y)
+{
+  std::tie(*x, *y) = ToDisplay(display)->ConvertWindowCoordinatesToDisplayCoordinates(
+    window_x, window_y, ToDisplay(display)->GetWindowWidth(), ToDisplay(display)->GetWindowHeight(), 0);
+}
+
 void host_display_show_crosshair(host_display_t* display, bool show)
 {
   if (show)

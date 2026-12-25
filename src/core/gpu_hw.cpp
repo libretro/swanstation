@@ -1,7 +1,5 @@
 #include "gpu_hw.h"
-#include "common/state_wrapper.h"
 #include "cpu_core.h"
-#include "gpu_sw_backend.h"
 #include "pgxp.h"
 #include "settings.h"
 #include "host_interface.h"
@@ -31,25 +29,17 @@ ALWAYS_INLINE static bool ShouldDisableColorPerspective()
   return g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_texture_correction && !g_settings.gpu_pgxp_color_correction;
 }
 
-GPU_HW::GPU_HW() : GPU()
-{
-  m_vram_ptr = m_vram_shadow.data();
-}
+GPU_HW::GPU_HW() = default;
 
 GPU_HW::~GPU_HW()
 {
-  if (m_sw_renderer)
-  {
-    m_sw_renderer->Shutdown();
-    m_sw_renderer.reset();
-  }
+  if (g_gpu.software_readbacks)
+    gpu_backend_stop();
 }
 
 bool GPU_HW::Initialize(HostDisplay* host_display)
 {
-  if (!GPU::Initialize(host_display))
-    return false;
-
+  m_host_display = host_display;
   m_resolution_scale = CalculateResolutionScale();
   m_multisamples = std::min(g_settings.gpu_multisamples, m_max_multisamples);
   m_render_api = host_display->GetRenderAPI();
@@ -101,13 +91,10 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
 
 void GPU_HW::Reset(bool clear_vram)
 {
-  GPU::Reset(clear_vram);
-
   m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
 
-  m_vram_shadow.fill(0);
-  if (m_sw_renderer)
-    m_sw_renderer->Reset(clear_vram);
+  if (g_gpu.software_readbacks)
+    gpu_backend_reset(clear_vram);
 
   m_batch = {};
   m_batch_ubo_data = {};
@@ -142,35 +129,17 @@ void GPU_HW::Reset(bool clear_vram)
   SetFullVRAMDirtyRectangle();
 }
 
-bool GPU_HW::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW::DoVRAMTexture(bool reading, HostDisplayTexture** host_texture)
 {
-  if (!GPU::DoState(sw, host_texture, update_display))
-    return false;
+  return false;
+}
 
-  if (host_texture)
-  {
-    /* The texture does not have what the software renderer kept alongside. */
-    bool has_vram = (m_sw_renderer != nullptr);
-    state_do_bool(sw, &has_vram);
-    if (has_vram)
-    {
-      if (m_sw_renderer)
-        m_sw_renderer->Sync(false);
-      state_do_bytes(sw, m_vram_ptr, VRAM_SIZE);
-    }
-    if (sw->error)
-      return false;
-  }
-
+void GPU_HW::StateLoaded()
+{
   // invalidate the whole VRAM read texture when loading state
-  if (sw->reading)
-  {
-    m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
-    SetFullVRAMDirtyRectangle();
-    ResetBatchVertexDepth();
-  }
-
-  return true;
+  m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
+  SetFullVRAMDirtyRectangle();
+  ResetBatchVertexDepth();
 }
 
 void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
@@ -391,10 +360,8 @@ uint32_t GPU_HW::CalculateResolutionScale() const
   {
     // Auto scaling. When the system is starting and all borders crop is enabled, the registers are zero, and
     // display_height therefore is also zero. Use the default size from the region in this case.
-    const int32_t height = (m_crtc_state.display_height != 0) ?
-                         static_cast<int32_t>(m_crtc_state.display_height) :
-                         (m_console_is_pal ? (PAL_VERTICAL_ACTIVE_END - PAL_VERTICAL_ACTIVE_START) :
-                                             (NTSC_VERTICAL_ACTIVE_END - NTSC_VERTICAL_ACTIVE_START));
+    const int32_t height = (g_gpu.crtc.display_height != 0) ? static_cast<int32_t>(g_gpu.crtc.display_height) :
+                                                              (g_gpu.console_is_pal ? 288 : 240);
     const int32_t preferred_scale =
       static_cast<int32_t>(std::ceil(static_cast<float>(m_host_display->GetWindowHeight()) / height));
     scale = static_cast<uint32_t>(std::clamp<int32_t>(preferred_scale, 1, m_max_resolution_scale));
@@ -684,35 +651,35 @@ void GPU_HW::DrawLine(float x0, float y0, uint32_t col0, float x1, float y1, uin
 
 void GPU_HW::LoadVertices()
 {
-  if (m_GPUSTAT.check_mask_before_draw)
+  if (IsCheckingMask())
     m_current_depth++;
 
-  const GPURenderCommand rc{m_render_command.bits};
-  const uint32_t texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
+  const uint32_t rc = g_gpu.render_command;
+  const uint32_t texpage = static_cast<uint32_t>(g_gpu.draw_mode.mode) | (static_cast<uint32_t>(g_gpu.draw_mode.palette) << 16);
   const float depth = GetCurrentNormalizedVertexDepth();
 
-  switch (rc.primitive)
+  switch (GPU_RC_PRIMITIVE(rc))
   {
-    case GPUPrimitive::Polygon:
+    case GPU_PRIMITIVE_POLYGON:
     {
       uint16_t native_texcoords[4];
-      const uint32_t first_color = rc.color_for_first_vertex;
-      const bool shaded = rc.shading_enable;
-      const bool textured = rc.texture_enable;
+      const uint32_t first_color = (rc & GPU_RC_COLOR_MASK);
+      const bool shaded = (rc & GPU_RC_SHADED) != 0;
+      const bool textured = (rc & GPU_RC_TEXTURED) != 0;
       const bool pgxp = g_settings.gpu_pgxp_enable;
 
-      const uint32_t num_vertices = rc.quad_polygon ? 4 : 3;
+      const uint32_t num_vertices = (rc & GPU_RC_QUAD) ? 4 : 3;
       std::array<BatchVertex, 4> vertices;
       std::array<std::array<int32_t, 2>, 4> native_vertex_positions;
       bool valid_w = g_settings.gpu_pgxp_texture_correction;
       for (uint32_t i = 0; i < num_vertices; i++)
       {
-        const uint32_t color = (shaded && i > 0) ? (FifoPop() & UINT32_C(0x00FFFFFF)) : first_color;
-        const uint64_t maddr_and_pos = m_fifo.Pop();
-        const GPUVertexPosition vp{static_cast<uint32_t>(maddr_and_pos)};
-        const uint16_t texcoord = textured ? static_cast<uint16_t>(FifoPop()) : 0;
-        const int32_t native_x = m_drawing_offset.x + vp.x;
-        const int32_t native_y = m_drawing_offset.y + vp.y;
+        const uint32_t color = (shaded && i > 0) ? (GPU_FIFO_POP() & UINT32_C(0x00FFFFFF)) : first_color;
+        const uint64_t maddr_and_pos = FIFO_POP(g_gpu.fifo);
+        const uint32_t position = static_cast<uint32_t>(maddr_and_pos);
+        const uint16_t texcoord = textured ? static_cast<uint16_t>(GPU_FIFO_POP()) : 0;
+        const int32_t native_x = g_gpu.drawing_offset_x + GPU_VERTEX_X(position);
+        const int32_t native_y = g_gpu.drawing_offset_y + GPU_VERTEX_Y(position);
         native_vertex_positions[i][0] = native_x;
         native_vertex_positions[i][1] = native_y;
         native_texcoords[i] = texcoord;
@@ -722,8 +689,8 @@ void GPU_HW::LoadVertices()
         if (pgxp)
         {
           valid_w &=
-            PGXP::GetPreciseVertex(static_cast<uint32_t>(maddr_and_pos >> 32), vp.bits, native_x, native_y, m_drawing_offset.x,
-                                   m_drawing_offset.y, &vertices[i].x, &vertices[i].y, &vertices[i].w);
+            PGXP::GetPreciseVertex(static_cast<uint32_t>(maddr_and_pos >> 32), position, native_x, native_y, g_gpu.drawing_offset_x,
+                                   g_gpu.drawing_offset_y, &vertices[i].x, &vertices[i].y, &vertices[i].w);
         }
       }
       if (pgxp)
@@ -737,7 +704,7 @@ void GPU_HW::LoadVertices()
         }
         else if (g_settings.gpu_pgxp_depth_buffer)
         {
-          const bool use_depth = (m_batch.transparency_mode == GPUTransparencyMode::Disabled);
+          const bool use_depth = (m_batch.transparency_mode == GPU_TRANSPARENCY_MODE_DISABLED);
           if (m_batch.use_depth_buffer != use_depth)
             SetBatchDepthBuffer(use_depth);
           if (use_depth)
@@ -745,13 +712,13 @@ void GPU_HW::LoadVertices()
         }
       }
 
-      if (rc.quad_polygon && m_resolution_scale > 1)
+      if ((rc & GPU_RC_QUAD) && m_resolution_scale > 1)
         HandleFlippedQuadTextureCoordinates(vertices.data());
 
       if (m_using_uv_limits && textured)
         ComputePolygonUVLimits(vertices.data(), num_vertices);
 
-      if (!IsDrawingAreaIsValid())
+      if (!GPU_IS_DRAWING_AREA_VALID())
         return;
 
       // Cull polygons which are too large.
@@ -767,24 +734,19 @@ void GPU_HW::LoadVertices()
       }
       else
       {
-        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
-        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
-        const uint32_t clip_bottom =
-          static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
-
-        m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-        AddDrawTriangleTicks(native_vertex_positions[0][0], native_vertex_positions[0][1],
-                             native_vertex_positions[1][0], native_vertex_positions[1][1],
-                             native_vertex_positions[2][0], native_vertex_positions[2][1], rc.shading_enable,
-                             rc.texture_enable, rc.transparency_enable);
+        gpu_rect_t clip;
+        gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
+        m_vram_dirty_rect.Include(clip.left, clip.right, clip.top, clip.bottom);
+        gpu_add_triangle_ticks(GPU_XY(native_vertex_positions[0][0], native_vertex_positions[0][1]),
+                                GPU_XY(native_vertex_positions[1][0], native_vertex_positions[1][1]),
+                                GPU_XY(native_vertex_positions[2][0], native_vertex_positions[2][1]), rc);
 
         std::memcpy(m_batch_current_vertex_ptr, vertices.data(), sizeof(BatchVertex) * 3);
         m_batch_current_vertex_ptr += 3;
       }
 
       // quads
-      if (rc.quad_polygon)
+      if ((rc & GPU_RC_QUAD))
       {
         const int32_t min_x_123 = std::min(min_x_12, native_vertex_positions[3][0]);
         const int32_t max_x_123 = std::max(max_x_12, native_vertex_positions[3][0]);
@@ -797,18 +759,12 @@ void GPU_HW::LoadVertices()
         }
         else
         {
-          const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x_123, m_drawing_area.left, m_drawing_area.right));
-          const uint32_t clip_right =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_x_123, m_drawing_area.left, m_drawing_area.right)) + 1u;
-          const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y_123, m_drawing_area.top, m_drawing_area.bottom));
-          const uint32_t clip_bottom =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
-
-          m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-          AddDrawTriangleTicks(native_vertex_positions[2][0], native_vertex_positions[2][1],
-                               native_vertex_positions[1][0], native_vertex_positions[1][1],
-                               native_vertex_positions[3][0], native_vertex_positions[3][1], rc.shading_enable,
-                               rc.texture_enable, rc.transparency_enable);
+          gpu_rect_t clip;
+          gpu_clip_to_drawing_area(&clip, min_x_123, min_y_123, max_x_123, max_y_123);
+          m_vram_dirty_rect.Include(clip.left, clip.right, clip.top, clip.bottom);
+          gpu_add_triangle_ticks(GPU_XY(native_vertex_positions[2][0], native_vertex_positions[2][1]),
+                                  GPU_XY(native_vertex_positions[1][0], native_vertex_positions[1][1]),
+                                  GPU_XY(native_vertex_positions[3][0], native_vertex_positions[3][1]), rc);
 
           AddVertex(vertices[2]);
           AddVertex(vertices[1]);
@@ -816,54 +772,49 @@ void GPU_HW::LoadVertices()
         }
       }
 
-      if (m_sw_renderer)
+      if (g_gpu.software_readbacks)
       {
-        GPUBackendDrawPolygonCommand* cmd = m_sw_renderer->NewDrawPolygonCommand(num_vertices);
-        FillDrawCommand(cmd, rc);
-
+        gpu_polygon_command_t* cmd = gpu_backend_new_polygon(rc);
         for (uint32_t i = 0; i < num_vertices; i++)
         {
-          GPUBackendDrawPolygonCommand::Vertex* vert = &cmd->vertices[i];
-          vert->x = native_vertex_positions[i][0];
-          vert->y = native_vertex_positions[i][1];
-          vert->texcoord = native_texcoords[i];
-          vert->color = vertices[i].color;
+          cmd->vertices[i].position = GPU_XY(native_vertex_positions[i][0], native_vertex_positions[i][1]);
+          cmd->vertices[i].texcoord = native_texcoords[i];
+          cmd->vertices[i].color = vertices[i].color;
         }
-
-        m_sw_renderer->PushCommand(cmd);
+        gpu_backend_push(&cmd->draw);
       }
     }
     break;
 
-    case GPUPrimitive::Rectangle:
+    case GPU_PRIMITIVE_RECTANGLE:
     {
-      const uint32_t color = rc.color_for_first_vertex;
-      const GPUVertexPosition vp{FifoPop()};
-      const int32_t pos_x = TruncateGPUVertexPosition(m_drawing_offset.x + vp.x);
-      const int32_t pos_y = TruncateGPUVertexPosition(m_drawing_offset.y + vp.y);
+      const uint32_t color = (rc & GPU_RC_COLOR_MASK);
+      const uint32_t position = GPU_FIFO_POP();
+      const int32_t pos_x = GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_x + GPU_VERTEX_X(position));
+      const int32_t pos_y = GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_y + GPU_VERTEX_Y(position));
 
-      const auto [texcoord_x, texcoord_y] = UnpackTexcoord(rc.texture_enable ? static_cast<uint16_t>(FifoPop()) : 0);
-      uint16_t orig_tex_left = static_cast<uint16_t>(texcoord_x);
-      uint16_t orig_tex_top = static_cast<uint16_t>(texcoord_y);
+      const uint32_t texcoord = (rc & GPU_RC_TEXTURED) ? (GPU_FIFO_POP() & 0xFFFFu) : 0;
+      const uint16_t orig_tex_left = static_cast<uint16_t>(texcoord & 0xFFu);
+      const uint16_t orig_tex_top = static_cast<uint16_t>(texcoord >> 8);
       int32_t rectangle_width;
       int32_t rectangle_height;
-      switch (rc.rectangle_size)
+      switch (GPU_RC_RECTANGLE_SIZE(rc))
       {
-        case GPUDrawRectangleSize::R1x1:
+        case GPU_RECTANGLE_SIZE_1X1:
           rectangle_width = 1;
           rectangle_height = 1;
           break;
-        case GPUDrawRectangleSize::R8x8:
+        case GPU_RECTANGLE_SIZE_8X8:
           rectangle_width = 8;
           rectangle_height = 8;
           break;
-        case GPUDrawRectangleSize::R16x16:
+        case GPU_RECTANGLE_SIZE_16X16:
           rectangle_width = 16;
           rectangle_height = 16;
           break;
         default:
         {
-          const uint32_t width_and_height = FifoPop();
+          const uint32_t width_and_height = GPU_FIFO_POP();
           rectangle_width = static_cast<int32_t>(width_and_height & VRAM_WIDTH_MASK);
           rectangle_height = static_cast<int32_t>((width_and_height >> 16) & VRAM_HEIGHT_MASK);
 
@@ -873,7 +824,7 @@ void GPU_HW::LoadVertices()
         break;
       }
 
-      if (!IsDrawingAreaIsValid())
+      if (!GPU_IS_DRAWING_AREA_VALID())
         return;
 
       // we can split the rectangle up into potentially 8 quads
@@ -914,122 +865,107 @@ void GPU_HW::LoadVertices()
         tex_top = 0;
       }
 
-      const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(pos_x, m_drawing_area.left, m_drawing_area.right));
-      const uint32_t clip_right =
-        static_cast<uint32_t>(std::clamp<int32_t>(pos_x + rectangle_width, m_drawing_area.left, m_drawing_area.right)) + 1u;
-      const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(pos_y, m_drawing_area.top, m_drawing_area.bottom));
-      const uint32_t clip_bottom =
-        static_cast<uint32_t>(std::clamp<int32_t>(pos_y + rectangle_height, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+      gpu_rect_t clip;
+      gpu_clip_to_drawing_area(&clip, pos_x, pos_y, pos_x + rectangle_width, pos_y + rectangle_height);
+      m_vram_dirty_rect.Include(clip.left, clip.right, clip.top, clip.bottom);
+      gpu_add_rectangle_ticks(clip.right - clip.left, clip.bottom - clip.top, rc);
 
-      m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-      AddDrawRectangleTicks(clip_right - clip_left, clip_bottom - clip_top, rc.texture_enable, rc.transparency_enable);
-
-      if (m_sw_renderer)
+      if (g_gpu.software_readbacks)
       {
-        GPUBackendDrawRectangleCommand* cmd = m_sw_renderer->NewDrawRectangleCommand();
-        FillDrawCommand(cmd, rc);
+        gpu_rectangle_command_t* cmd = gpu_backend_new_rectangle(rc);
+        cmd->position = GPU_XY(pos_x, pos_y);
+        cmd->size = GPU_XY(rectangle_width, rectangle_height);
         cmd->color = color;
-        cmd->x = pos_x;
-        cmd->y = pos_y;
-        cmd->width = static_cast<uint16_t>(rectangle_width);
-        cmd->height = static_cast<uint16_t>(rectangle_height);
-        cmd->texcoord = (static_cast<uint16_t>(texcoord_y) << 8) | static_cast<uint16_t>(texcoord_x);
-        m_sw_renderer->PushCommand(cmd);
+        cmd->texcoord = texcoord;
+        gpu_backend_push(&cmd->draw);
       }
     }
     break;
 
-    case GPUPrimitive::Line:
+    case GPU_PRIMITIVE_LINE:
     {
       if (m_batch.use_depth_buffer)
         SetBatchDepthBuffer(false);
 
-      if (!rc.polyline)
+      if (!(rc & GPU_RC_POLYLINE))
       {
         uint32_t start_color, end_color;
-        GPUVertexPosition start_pos, end_pos;
-        if (rc.shading_enable)
+        uint32_t start_pos, end_pos;
+        if (rc & GPU_RC_SHADED)
         {
-          start_color = rc.color_for_first_vertex;
-          start_pos.bits = FifoPop();
-          end_color = FifoPop() & UINT32_C(0x00FFFFFF);
-          end_pos.bits = FifoPop();
+          start_color = (rc & GPU_RC_COLOR_MASK);
+          start_pos = GPU_FIFO_POP();
+          end_color = GPU_FIFO_POP() & UINT32_C(0x00FFFFFF);
+          end_pos = GPU_FIFO_POP();
         }
         else
         {
-          start_color = end_color = rc.color_for_first_vertex;
-          start_pos.bits = FifoPop();
-          end_pos.bits = FifoPop();
+          start_color = end_color = (rc & GPU_RC_COLOR_MASK);
+          start_pos = GPU_FIFO_POP();
+          end_pos = GPU_FIFO_POP();
         }
 
-        if (!IsDrawingAreaIsValid())
+        if (!GPU_IS_DRAWING_AREA_VALID())
           return;
 
-        int32_t start_x = start_pos.x + m_drawing_offset.x;
-        int32_t start_y = start_pos.y + m_drawing_offset.y;
-        int32_t end_x = end_pos.x + m_drawing_offset.x;
-        int32_t end_y = end_pos.y + m_drawing_offset.y;
+        int32_t start_x = GPU_VERTEX_X(start_pos) + g_gpu.drawing_offset_x;
+        int32_t start_y = GPU_VERTEX_Y(start_pos) + g_gpu.drawing_offset_y;
+        int32_t end_x = GPU_VERTEX_X(end_pos) + g_gpu.drawing_offset_x;
+        int32_t end_y = GPU_VERTEX_Y(end_pos) + g_gpu.drawing_offset_y;
         const auto [min_x, max_x] = MinMax(start_x, end_x);
         const auto [min_y, max_y] = MinMax(start_y, end_y);
         if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
           return;
 
-        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
-        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
-        const uint32_t clip_bottom =
-          static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
-
-        m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-        AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
+        gpu_rect_t clip;
+        gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
+        m_vram_dirty_rect.Include(clip.left, clip.right, clip.top, clip.bottom);
+        gpu_add_line_ticks(clip.right - clip.left, clip.bottom - clip.top);
 
         // TODO: Should we do a PGXP lookup here? Most lines are 2D.
         DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
                  static_cast<float>(end_y), end_color, depth);
 
-        if (m_sw_renderer)
+        if (g_gpu.software_readbacks)
         {
-          GPUBackendDrawLineCommand* cmd = m_sw_renderer->NewDrawLineCommand(2);
-          FillDrawCommand(cmd, rc);
-          cmd->vertices[0].Set(start_x, start_y, start_color);
-          cmd->vertices[1].Set(end_x, end_y, end_color);
-          m_sw_renderer->PushCommand(cmd);
+          gpu_line_command_t* cmd = gpu_backend_new_line(rc, 2);
+          cmd->vertices[0].position = GPU_XY(start_x, start_y);
+          cmd->vertices[0].color = start_color;
+          cmd->vertices[1].position = GPU_XY(end_x, end_y);
+          cmd->vertices[1].color = end_color;
+          gpu_backend_push(&cmd->draw);
         }
       }
       else
       {
         // Multiply by two because we don't use line strips.
-        const uint32_t num_vertices = GetPolyLineVertexCount();
+        const uint32_t num_vertices = GPU_POLYLINE_VERTEX_COUNT();
 
-        if (!IsDrawingAreaIsValid())
+        if (!GPU_IS_DRAWING_AREA_VALID())
           return;
 
-        const bool shaded = rc.shading_enable;
+        const bool shaded = (rc & GPU_RC_SHADED) != 0;
 
         uint32_t buffer_pos = 0;
-        const GPUVertexPosition start_vp{m_blit_buffer[buffer_pos++]};
-        int32_t start_x = start_vp.x + m_drawing_offset.x;
-        int32_t start_y = start_vp.y + m_drawing_offset.y;
-        uint32_t start_color = rc.color_for_first_vertex;
+        const uint32_t start_pos = g_gpu.blit_buffer[buffer_pos++];
+        int32_t start_x = GPU_VERTEX_X(start_pos) + g_gpu.drawing_offset_x;
+        int32_t start_y = GPU_VERTEX_Y(start_pos) + g_gpu.drawing_offset_y;
+        uint32_t start_color = (rc & GPU_RC_COLOR_MASK);
 
-        GPUBackendDrawLineCommand* cmd;
-        if (m_sw_renderer)
+        gpu_line_command_t* cmd = nullptr;
+        if (g_gpu.software_readbacks)
         {
-          cmd = m_sw_renderer->NewDrawLineCommand(num_vertices);
-          FillDrawCommand(cmd, rc);
-          cmd->vertices[0].Set(start_x, start_y, start_color);
-        }
-        else
-        {
-          cmd = nullptr;
+          cmd = gpu_backend_new_line(rc, num_vertices);
+          cmd->vertices[0].position = GPU_XY(start_x, start_y);
+          cmd->vertices[0].color = start_color;
         }
 
         for (uint32_t i = 1; i < num_vertices; i++)
         {
-          const uint32_t end_color = shaded ? (m_blit_buffer[buffer_pos++] & UINT32_C(0x00FFFFFF)) : start_color;
-          const GPUVertexPosition vp{m_blit_buffer[buffer_pos++]};
-          const int32_t end_x = m_drawing_offset.x + vp.x;
-          const int32_t end_y = m_drawing_offset.y + vp.y;
+          const uint32_t end_color = shaded ? (g_gpu.blit_buffer[buffer_pos++] & UINT32_C(0x00FFFFFF)) : start_color;
+          const uint32_t end_pos = g_gpu.blit_buffer[buffer_pos++];
+          const int32_t end_x = g_gpu.drawing_offset_x + GPU_VERTEX_X(end_pos);
+          const int32_t end_y = g_gpu.drawing_offset_y + GPU_VERTEX_Y(end_pos);
 
           const auto [min_x, max_x] = MinMax(start_x, end_x);
           const auto [min_y, max_y] = MinMax(start_y, end_y);
@@ -1038,15 +974,10 @@ void GPU_HW::LoadVertices()
           }
           else
           {
-            const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
-            const uint32_t clip_right =
-              static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-            const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
-            const uint32_t clip_bottom =
-              static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
-
-            m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-            AddDrawLineTicks(clip_right - clip_left, clip_bottom - clip_top, rc.shading_enable);
+            gpu_rect_t clip;
+            gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
+            m_vram_dirty_rect.Include(clip.left, clip.right, clip.top, clip.bottom);
+            gpu_add_line_ticks(clip.right - clip.left, clip.bottom - clip.top);
 
             // TODO: Should we do a PGXP lookup here? Most lines are 2D.
             DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
@@ -1058,11 +989,14 @@ void GPU_HW::LoadVertices()
           start_color = end_color;
 
           if (cmd)
-            cmd->vertices[i].Set(end_x, end_y, end_color);
+          {
+            cmd->vertices[i].position = GPU_XY(end_x, end_y);
+            cmd->vertices[i].color = end_color;
+          }
         }
 
         if (cmd)
-          m_sw_renderer->PushCommand(cmd);
+          gpu_backend_push(&cmd->draw);
       }
     }
     break;
@@ -1074,17 +1008,17 @@ void GPU_HW::LoadVertices()
 
 void GPU_HW::CalcScissorRect(int* left, int* top, int* right, int* bottom)
 {
-  *left = m_drawing_area.left * m_resolution_scale;
-  *right = std::max<uint32_t>((m_drawing_area.right + 1) * m_resolution_scale, *left + 1);
-  *top = m_drawing_area.top * m_resolution_scale;
-  *bottom = std::max<uint32_t>((m_drawing_area.bottom + 1) * m_resolution_scale, *top + 1);
+  *left = g_gpu.drawing_area.left * m_resolution_scale;
+  *right = std::max<uint32_t>((g_gpu.drawing_area.right + 1) * m_resolution_scale, *left + 1);
+  *top = g_gpu.drawing_area.top * m_resolution_scale;
+  *bottom = std::max<uint32_t>((g_gpu.drawing_area.bottom + 1) * m_resolution_scale, *top + 1);
 }
 
 GPU_HW::VRAMFillUBOData GPU_HW::GetVRAMFillUBOData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) const
 {
   // drop precision unless true colour is enabled
   if (!m_true_color)
-    color = VRAMRGBA5551ToRGBA8888(VRAMRGBA8888ToRGBA5551(color));
+    color = VRAM_RGBA5551_TO_RGBA8888(VRAM_RGBA8888_TO_RGBA5551(color));
 
   VRAMFillUBOData uniforms;
   uniforms.u_dst_x = (x % VRAM_WIDTH) * m_resolution_scale;
@@ -1094,7 +1028,7 @@ GPU_HW::VRAMFillUBOData GPU_HW::GetVRAMFillUBOData(uint32_t x, uint32_t y, uint3
   std::tie(uniforms.u_fill_color[0], uniforms.u_fill_color[1], uniforms.u_fill_color[2], uniforms.u_fill_color[3]) =
     RGBA8ToFloat(color);
 
-  uniforms.u_interlaced_displayed_field = GetActiveLineLSB();
+  uniforms.u_interlaced_displayed_field = g_gpu.crtc.active_line_lsb;
   return uniforms;
 }
 
@@ -1132,7 +1066,7 @@ GPU_HW::VRAMWriteUBOData GPU_HW::GetVRAMWriteUBOData(uint32_t x, uint32_t y, uin
 bool GPU_HW::UseVRAMCopyShader(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) const
 {
   // masking enabled, oversized, or overlapping
-  return (m_GPUSTAT.IsMaskingEnabled() || ((src_x % VRAM_WIDTH) + width) > VRAM_WIDTH ||
+  return ((g_gpu.stat & (GPUSTAT_SET_MASK | GPUSTAT_CHECK_MASK)) != 0 || ((src_x % VRAM_WIDTH) + width) > VRAM_WIDTH ||
           ((src_y % VRAM_HEIGHT) + height) > VRAM_HEIGHT || ((dst_x % VRAM_WIDTH) + width) > VRAM_WIDTH ||
           ((dst_y % VRAM_HEIGHT) + height) > VRAM_HEIGHT ||
           Common::Rectangle<uint32_t>::FromExtents(src_x, src_y, width, height)
@@ -1150,7 +1084,7 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
                                     ((dst_y + height) % VRAM_HEIGHT) * m_resolution_scale,
                                     width * m_resolution_scale,
                                     height * m_resolution_scale,
-                                    m_GPUSTAT.set_mask_while_drawing ? 1u : 0u,
+                                    (g_gpu.stat & GPUSTAT_SET_MASK) ? 1u : 0u,
                                     GetCurrentNormalizedVertexDepth(),
                                     // Cbuffer-routed RESOLUTION_SCALE - the shader's VRAM_SIZE / RCP_VRAM_SIZE
                                     // aliases now derive from this field instead of having m_resolution_scale
@@ -1161,34 +1095,50 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
   return uniforms;
 }
 
+// Whether the texture page, or the palette if there is one, overlaps with rect.
+static bool IsCurrentTextureIn(const Common::Rectangle<uint32_t>& rect)
+{
+  static constexpr uint32_t page_widths[4] = {TEXTURE_PAGE_WIDTH / 4, TEXTURE_PAGE_WIDTH / 2, TEXTURE_PAGE_WIDTH,
+                                              TEXTURE_PAGE_WIDTH};
+  static constexpr uint32_t palette_widths[4] = {16, 256, 0, 0};
+  const gpu_draw_mode_t& dm = g_gpu.draw_mode;
+  const uint32_t texture_mode = GPU_DRAW_MODE_TEXTURE_MODE(dm.mode);
+
+  if (Common::Rectangle<uint32_t>::FromExtents(GPU_DRAW_MODE_PAGE_X(dm.mode), GPU_DRAW_MODE_PAGE_Y(dm.mode),
+                                               page_widths[texture_mode], TEXTURE_PAGE_HEIGHT)
+        .Intersects(rect))
+    return true;
+
+  return GPU_DRAW_MODE_USES_PALETTE(dm.mode) &&
+         Common::Rectangle<uint32_t>::FromExtents(dm.texture_palette_x, dm.texture_palette_y,
+                                                  palette_widths[texture_mode], 1)
+           .Intersects(rect);
+}
+
 void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect)
 {
   m_vram_dirty_rect.Include(rect);
 
   // the vram area can include the texture page, but the game can leave it as-is. in this case, set it as dirty so the
   // shadow texture is updated
-  if (!m_draw_mode.IsTexturePageChanged() &&
-      (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(rect) ||
-       (m_draw_mode.mode_reg.IsUsingPalette() && m_draw_mode.GetTexturePaletteRectangle().Intersects(rect))))
-  {
-    m_draw_mode.SetTexturePageChanged();
-  }
+  if (!g_gpu.draw_mode.texture_page_changed && IsCurrentTextureIn(rect))
+    g_gpu.draw_mode.texture_page_changed = true;
 }
 
 void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
 {
   uint32_t required_vertices;
-  switch (m_render_command.primitive)
+  switch (GPU_RC_PRIMITIVE(g_gpu.render_command))
   {
-    case GPUPrimitive::Polygon:
-      required_vertices = m_render_command.quad_polygon ? 6 : 3;
+    case GPU_PRIMITIVE_POLYGON:
+      required_vertices = (g_gpu.render_command & GPU_RC_QUAD) ? 6 : 3;
       break;
-    case GPUPrimitive::Rectangle:
+    case GPU_PRIMITIVE_RECTANGLE:
       required_vertices = MAX_VERTICES_FOR_RECTANGLE;
       break;
-    case GPUPrimitive::Line:
+    case GPU_PRIMITIVE_LINE:
     default:
-      required_vertices = m_render_command.polyline ? (GetPolyLineVertexCount() * 6u) : 6u;
+      required_vertices = (g_gpu.render_command & GPU_RC_POLYLINE) ? (GPU_POLYLINE_VERTEX_COUNT() * 6u) : 6u;
       break;
   }
 
@@ -1222,104 +1172,30 @@ void GPU_HW::ResetBatchVertexDepth()
 
 void GPU_HW::UpdateSoftwareRenderer(bool copy_vram_from_hw)
 {
-  const bool current_enabled = (m_sw_renderer != nullptr);
-  const bool new_enabled = g_settings.gpu_use_software_renderer_for_readbacks;
-  if (current_enabled == new_enabled)
+  const bool enabled = g_settings.gpu_use_software_renderer_for_readbacks;
+  if (g_gpu.software_readbacks == enabled)
     return;
 
-  m_vram_ptr = m_vram_shadow.data();
-
-  if (!new_enabled)
+  if (!enabled)
   {
-    if (m_sw_renderer)
-      m_sw_renderer->Shutdown();
-    m_sw_renderer.reset();
+    gpu_backend_stop();
+    g_gpu.software_readbacks = false;
     return;
   }
 
-  std::unique_ptr<GPU_SW_Backend> sw_renderer = std::make_unique<GPU_SW_Backend>();
-  if (!sw_renderer->Initialize(true))
-    return;
-
-  // We need to fill in the SW renderer's VRAM with the current state for hot toggles.
+  // It goes on from what the hardware has drawn so far.
   if (copy_vram_from_hw)
   {
     FlushRender();
     ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-    std::memcpy(sw_renderer->GetVRAM(), m_vram_ptr, sizeof(uint16_t) * VRAM_WIDTH * VRAM_HEIGHT);
-
-    // Sync the drawing area.
-    GPUBackendSetDrawingAreaCommand* cmd = sw_renderer->NewSetDrawingAreaCommand();
-    cmd->new_area = m_drawing_area;
-    sw_renderer->PushCommand(cmd);
   }
 
-  m_sw_renderer = std::move(sw_renderer);
-  m_vram_ptr = m_sw_renderer->GetVRAM();
-}
+  if (!gpu_backend_start(true))
+    return;
 
-void GPU_HW::FillBackendCommandParameters(GPUBackendCommand* cmd) const
-{
-  cmd->params.bits = 0;
-  cmd->params.check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
-  cmd->params.set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
-  cmd->params.active_line_lsb = m_crtc_state.active_line_lsb;
-  cmd->params.interlaced_rendering = IsInterlacedRenderingEnabled();
-}
-
-void GPU_HW::FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const
-{
-  FillBackendCommandParameters(cmd);
-  cmd->rc.bits = rc.bits;
-  cmd->draw_mode.bits = m_draw_mode.mode_reg.bits;
-  cmd->palette.bits = m_draw_mode.palette_reg;
-  cmd->window = m_draw_mode.texture_window;
-}
-
-void GPU_HW::ReadSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
-{
-  m_sw_renderer->Sync(false);
-}
-
-void GPU_HW::UpdateSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
-                                        bool check_mask)
-{
-  const uint32_t num_words = width * height;
-  GPUBackendUpdateVRAMCommand* cmd = m_sw_renderer->NewUpdateVRAMCommand(num_words);
-  FillBackendCommandParameters(cmd);
-  cmd->params.set_mask_while_drawing = set_mask;
-  cmd->params.check_mask_before_draw = check_mask;
-  cmd->x = static_cast<uint16_t>(x);
-  cmd->y = static_cast<uint16_t>(y);
-  cmd->width = static_cast<uint16_t>(width);
-  cmd->height = static_cast<uint16_t>(height);
-  std::memcpy(cmd->data, data, sizeof(uint16_t) * num_words);
-  m_sw_renderer->PushCommand(cmd);
-}
-
-void GPU_HW::FillSoftwareRendererVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
-{
-  GPUBackendFillVRAMCommand* cmd = m_sw_renderer->NewFillVRAMCommand();
-  FillBackendCommandParameters(cmd);
-  cmd->x = static_cast<uint16_t>(x);
-  cmd->y = static_cast<uint16_t>(y);
-  cmd->width = static_cast<uint16_t>(width);
-  cmd->height = static_cast<uint16_t>(height);
-  cmd->color = color;
-  m_sw_renderer->PushCommand(cmd);
-}
-
-void GPU_HW::CopySoftwareRendererVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
-{
-  GPUBackendCopyVRAMCommand* cmd = m_sw_renderer->NewCopyVRAMCommand();
-  FillBackendCommandParameters(cmd);
-  cmd->src_x = static_cast<uint16_t>(src_x);
-  cmd->src_y = static_cast<uint16_t>(src_y);
-  cmd->dst_x = static_cast<uint16_t>(dst_x);
-  cmd->dst_y = static_cast<uint16_t>(dst_y);
-  cmd->width = static_cast<uint16_t>(width);
-  cmd->height = static_cast<uint16_t>(height);
-  m_sw_renderer->PushCommand(cmd);
+  g_gpu.software_readbacks = true;
+  if (copy_vram_from_hw)
+    gpu_backend_set_drawing_area();
 }
 
 void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
@@ -1344,7 +1220,7 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
   IncludeVRAMDirtyRectangle(
     Common::Rectangle<uint32_t>::FromExtents(dst_x, dst_y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
 
-  if (m_GPUSTAT.check_mask_before_draw)
+  if (IsCheckingMask())
   {
     // set new vertex counter since we want this to take into consideration previous masked pixels
     m_current_depth++;
@@ -1353,18 +1229,16 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
 
 void GPU_HW::DispatchRenderCommand()
 {
-  const GPURenderCommand rc{m_render_command.bits};
+  const uint32_t rc = g_gpu.render_command;
 
   GPUTextureMode texture_mode;
-  if (rc.IsTexturingEnabled())
+  if (GPU_RC_IS_TEXTURED(rc))
   {
     // texture page changed - check that the new page doesn't intersect the drawing area
-    if (m_draw_mode.IsTexturePageChanged())
+    if (g_gpu.draw_mode.texture_page_changed)
     {
-      m_draw_mode.ClearTexturePageChangedFlag();
-      if (m_vram_dirty_rect.Valid() && (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(m_vram_dirty_rect) ||
-                                        (m_draw_mode.mode_reg.IsUsingPalette() &&
-                                         m_draw_mode.GetTexturePaletteRectangle().Intersects(m_vram_dirty_rect))))
+      g_gpu.draw_mode.texture_page_changed = false;
+      if (m_vram_dirty_rect.Valid() && IsCurrentTextureIn(m_vram_dirty_rect))
       {
         if (m_batch_current_vertex_ptr != m_batch_start_vertex_ptr)
           FlushRender();
@@ -1373,24 +1247,25 @@ void GPU_HW::DispatchRenderCommand()
       }
     }
 
-    texture_mode = m_draw_mode.mode_reg.texture_mode;
-    if (rc.raw_texture_enable)
+    texture_mode = static_cast<GPUTextureMode>(GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode));
+    if (rc & GPU_RC_RAW_TEXTURE)
     {
       texture_mode =
-        static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | static_cast<uint8_t>(GPUTextureMode::RawTextureBit));
+        static_cast<GPUTextureMode>(static_cast<uint8_t>(texture_mode) | GPU_TEXTURE_MODE_RAW_BIT);
     }
   }
   else
   {
-    texture_mode = GPUTextureMode::Disabled;
+    texture_mode = GPU_TEXTURE_MODE_DISABLED;
   }
 
   // has any state changed which requires a new batch?
   const GPUTransparencyMode transparency_mode =
-    rc.transparency_enable ? m_draw_mode.mode_reg.transparency_mode : GPUTransparencyMode::Disabled;
-  const bool dithering_enable = (!m_true_color && rc.IsDitheringEnabled()) ? m_GPUSTAT.dither_enable : false;
+    (rc & GPU_RC_TRANSPARENT) ? static_cast<GPUTransparencyMode>(GPU_DRAW_MODE_TRANSPARENCY(g_gpu.draw_mode.mode)) :
+                                GPU_TRANSPARENCY_MODE_DISABLED;
+  const bool dithering_enable = !m_true_color && GPU_RC_CAN_DITHER(rc) && (g_gpu.stat & GPU_DRAW_MODE_DITHER) != 0;
   if (texture_mode != m_batch.texture_mode || transparency_mode != m_batch.transparency_mode ||
-      transparency_mode == GPUTransparencyMode::BackgroundMinusForeground || dithering_enable != m_batch.dithering)
+      transparency_mode == GPU_TRANSPARENCY_MODE_B_MINUS_F || dithering_enable != m_batch.dithering)
   {
     FlushRender();
   }
@@ -1398,7 +1273,7 @@ void GPU_HW::DispatchRenderCommand()
   EnsureVertexBufferSpaceForCurrentCommand();
 
   // transparency mode change
-  if (m_batch.transparency_mode != transparency_mode && transparency_mode != GPUTransparencyMode::Disabled)
+  if (m_batch.transparency_mode != transparency_mode && transparency_mode != GPU_TRANSPARENCY_MODE_DISABLED)
   {
     static constexpr float transparent_alpha[4][2] = {{0.5f, 0.5f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {0.25f, 1.0f}};
 
@@ -1410,8 +1285,8 @@ void GPU_HW::DispatchRenderCommand()
     m_batch_ubo_data.u_dst_alpha_factor = dst_alpha_factor;
   }
 
-  const bool check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
-  const bool set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
+  const bool check_mask_before_draw = IsCheckingMask();
+  const bool set_mask_while_drawing = (g_gpu.stat & GPUSTAT_SET_MASK) != 0;
   if (m_batch.check_mask_before_draw != check_mask_before_draw ||
       m_batch.set_mask_while_drawing != set_mask_while_drawing)
   {
@@ -1421,7 +1296,7 @@ void GPU_HW::DispatchRenderCommand()
     m_batch_ubo_data.u_set_mask_while_drawing = static_cast<uint32_t>(set_mask_while_drawing);
   }
 
-  m_batch.interlacing = IsInterlacedRenderingEnabled();
+  m_batch.interlacing = GPU_IS_INTERLACED_RENDERING_ENABLED();
   // u_interlacing gates the discard in the FS body; the value is
   // updated on every SetDrawMode so a display-mode flip mid-frame
   // is picked up by the next FlushRender. The displayed-field LSB
@@ -1435,7 +1310,7 @@ void GPU_HW::DispatchRenderCommand()
   m_batch_ubo_data.u_interlacing = new_interlacing;
   if (m_batch.interlacing)
   {
-    const uint32_t displayed_field = GetActiveLineLSB();
+    const uint32_t displayed_field = g_gpu.crtc.active_line_lsb;
     m_batch_ubo_dirty |= (m_batch_ubo_data.u_interlaced_displayed_field != displayed_field);
     m_batch_ubo_data.u_interlaced_displayed_field = displayed_field;
   }
@@ -1455,31 +1330,27 @@ void GPU_HW::DispatchRenderCommand()
   m_batch_ubo_dirty |= (m_batch_ubo_data.u_dithering != new_dithering);
   m_batch_ubo_data.u_dithering = new_dithering;
 
-  if (m_draw_mode.IsTextureWindowChanged())
+  if (g_gpu.draw_mode.texture_window_changed)
   {
-    m_draw_mode.ClearTextureWindowChangedFlag();
+    g_gpu.draw_mode.texture_window_changed = false;
 
-    m_batch_ubo_data.u_texture_window_and[0] = static_cast<uint32_t>(m_draw_mode.texture_window.and_x);
-    m_batch_ubo_data.u_texture_window_and[1] = static_cast<uint32_t>(m_draw_mode.texture_window.and_y);
-    m_batch_ubo_data.u_texture_window_or[0] = static_cast<uint32_t>(m_draw_mode.texture_window.or_x);
-    m_batch_ubo_data.u_texture_window_or[1] = static_cast<uint32_t>(m_draw_mode.texture_window.or_y);
+    m_batch_ubo_data.u_texture_window_and[0] = static_cast<uint32_t>(g_gpu.draw_mode.texture_window.and_x);
+    m_batch_ubo_data.u_texture_window_and[1] = static_cast<uint32_t>(g_gpu.draw_mode.texture_window.and_y);
+    m_batch_ubo_data.u_texture_window_or[0] = static_cast<uint32_t>(g_gpu.draw_mode.texture_window.or_x);
+    m_batch_ubo_data.u_texture_window_or[1] = static_cast<uint32_t>(g_gpu.draw_mode.texture_window.or_y);
     m_batch_ubo_dirty = true;
   }
 
-  if (m_drawing_area_changed)
+  if (g_gpu.drawing_area_changed)
   {
-    m_drawing_area_changed = false;
+    g_gpu.drawing_area_changed = false;
     SetScissorFromDrawingArea();
 
     if (m_pgxp_depth_buffer && m_last_depth_z < 1.0f)
       ClearDepthBuffer();
 
-    if (m_sw_renderer)
-    {
-      GPUBackendSetDrawingAreaCommand* cmd = m_sw_renderer->NewSetDrawingAreaCommand();
-      cmd->new_area = m_drawing_area;
-      m_sw_renderer->PushCommand(cmd);
-    }
+    if (g_gpu.software_readbacks)
+      gpu_backend_set_drawing_area();
   }
 
   LoadVertices();
@@ -1536,4 +1407,136 @@ void GPU_HW::FlushRender()
   }
   else
     DrawBatchVertices(m_batch.GetRenderMode(), m_batch_base_vertex, vertex_count);
+}
+
+/* The table through which gpu.c uses the one there is. */
+static std::unique_ptr<GPU_HW> s_renderer;
+
+static bool Initialize()
+{
+  return s_renderer->Initialize(reinterpret_cast<HostDisplay*>(g_gpu.display));
+}
+
+static void Destroy()
+{
+  s_renderer.reset();
+}
+
+static void Reset(bool clear_vram)
+{
+  s_renderer->Reset(clear_vram);
+}
+
+static void UpdateSettings()
+{
+  s_renderer->UpdateSettings();
+}
+
+static bool DoVRAMTexture(bool reading, host_display_texture_t** texture)
+{
+  return s_renderer->DoVRAMTexture(reading, reinterpret_cast<HostDisplayTexture**>(texture));
+}
+
+static void StateLoaded()
+{
+  s_renderer->StateLoaded();
+}
+
+static void ResetAPIState()
+{
+  s_renderer->ResetGraphicsAPIState();
+}
+
+static void RestoreAPIState()
+{
+  s_renderer->RestoreGraphicsAPIState();
+}
+
+static void ReadVRAM(uint32_t position, uint32_t size)
+{
+  s_renderer->ReadVRAM(GPU_XY_W(position), GPU_XY_H(position), GPU_XY_W(size), GPU_XY_H(size));
+}
+
+static void FillVRAM(uint32_t position, uint32_t size, uint32_t color)
+{
+  s_renderer->FillVRAM(GPU_XY_W(position), GPU_XY_H(position), GPU_XY_W(size), GPU_XY_H(size), color);
+}
+
+static void UpdateVRAM(uint32_t position, uint32_t size, const void* data, bool set_mask, bool check_mask)
+{
+  s_renderer->UpdateVRAM(GPU_XY_W(position), GPU_XY_H(position), GPU_XY_W(size), GPU_XY_H(size), data, set_mask,
+                         check_mask);
+}
+
+static void CopyVRAM(uint32_t source, uint32_t destination, uint32_t size)
+{
+  s_renderer->CopyVRAM(GPU_XY_W(source), GPU_XY_H(source), GPU_XY_W(destination), GPU_XY_H(destination),
+                       GPU_XY_W(size), GPU_XY_H(size));
+}
+
+static void Draw()
+{
+  s_renderer->DispatchRenderCommand();
+}
+
+static void Flush()
+{
+  s_renderer->FlushRender();
+}
+
+static void ClearDisplay()
+{
+  s_renderer->ClearDisplay();
+}
+
+static void UpdateDisplay()
+{
+  s_renderer->UpdateDisplay();
+}
+
+#define HARDWARE_RENDERER(do_vram_texture)                                                                             \
+  {                                                                                                                    \
+    Initialize, Destroy, Reset, UpdateSettings, do_vram_texture, StateLoaded, ResetAPIState, RestoreAPIState,          \
+      ReadVRAM, FillVRAM, UpdateVRAM, CopyVRAM, Draw, Flush, ClearDisplay, UpdateDisplay                               \
+  }
+
+static const gpu_renderer_t s_table = HARDWARE_RENDERER(DoVRAMTexture);
+
+const gpu_renderer_t* gpu_hw_renderer(GPURenderer renderer)
+{
+  switch (renderer)
+  {
+    case GPU_RENDERER_HARDWARE_OPENGL:
+      s_renderer = GPU_HW::CreateOpenGLRenderer();
+      return &s_table;
+
+    case GPU_RENDERER_HARDWARE_VULKAN:
+      s_renderer = GPU_HW::CreateVulkanRenderer();
+      return &s_table;
+
+#ifdef __SWITCH__
+    case GPU_RENDERER_HARDWARE_DEKO3D:
+      s_renderer = GPU_HW::CreateDeko3DRenderer();
+      return &s_table;
+#endif
+
+#ifdef _WIN32
+    case GPU_RENDERER_HARDWARE_D3D11:
+      s_renderer = GPU_HW::CreateD3D11Renderer();
+      return &s_table;
+
+#ifdef USE_D3D12
+    case GPU_RENDERER_HARDWARE_D3D12:
+    {
+      // This one does not keep VRAM in textures of its own; it goes to the state.
+      static const gpu_renderer_t table = HARDWARE_RENDERER(nullptr);
+      s_renderer = GPU_HW::CreateD3D12Renderer();
+      return &table;
+    }
+#endif
+#endif
+
+    default:
+      return &g_gpu_sw_renderer;
+  }
 }

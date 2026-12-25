@@ -9,6 +9,7 @@
 #include "common/memory_arena.h"
 #include "cpu_core.h"
 #include "dma.h"
+#include "gpu.h"
 #include "interrupt_controller.h"
 #include "mdec.h"
 #include "pad.h"

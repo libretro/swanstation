@@ -20,6 +20,7 @@
 #include "cpu_core.h"
 #include "dma.h"
 #include "exe_loader.h"
+#include "gpu.h"
 #include "host_interface.h"
 #include "interrupt_controller.h"
 #include "libcrypt_game_codes.h"

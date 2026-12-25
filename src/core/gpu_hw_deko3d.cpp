@@ -246,38 +246,35 @@ void GPU_HW_Deko3D::Reset(bool clear_vram)
   }
 }
 
-bool GPU_HW_Deko3D::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW_Deko3D::DoVRAMTexture(bool reading, HostDisplayTexture** host_texture)
 {
-  if (host_texture)
+  const uint32_t width = VRAM_WIDTH * m_resolution_scale;
+  const uint32_t height = VRAM_HEIGHT * m_resolution_scale;
+
+  if (reading)
   {
-    const uint32_t width = VRAM_WIDTH * m_resolution_scale;
-    const uint32_t height = VRAM_HEIGHT * m_resolution_scale;
-
-    if (sw->reading)
+    if (!dk3d_gpu_load_vram(m_gpu, static_cast<const dk3d_texture_t*>((*host_texture)->GetHandle())))
+      return false;
+  }
+  else
+  {
+    HostDisplayTexture* htex = *host_texture;
+    if (!htex || htex->GetWidth() != width || htex->GetHeight() != height)
     {
-      if (!dk3d_gpu_load_vram(m_gpu, static_cast<const dk3d_texture_t*>((*host_texture)->GetHandle())))
+      delete htex;
+
+      htex = m_host_display->CreateTexture(width, height, 1, 1, 1, HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+               .release();
+      *host_texture = htex;
+      if (!htex)
         return false;
     }
-    else
-    {
-      HostDisplayTexture* htex = *host_texture;
-      if (!htex || htex->GetWidth() != width || htex->GetHeight() != height)
-      {
-        delete htex;
 
-        htex = m_host_display->CreateTexture(width, height, 1, 1, 1, HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
-                 .release();
-        *host_texture = htex;
-        if (!htex)
-          return false;
-      }
-
-      if (!dk3d_gpu_save_vram(m_gpu, static_cast<dk3d_texture_t*>(htex->GetHandle())))
-        return false;
-    }
+    if (!dk3d_gpu_save_vram(m_gpu, static_cast<dk3d_texture_t*>(htex->GetHandle())))
+      return false;
   }
 
-  return GPU_HW::DoState(sw, host_texture, update_display);
+  return true;
 }
 
 void GPU_HW_Deko3D::RestoreGraphicsAPIState()
@@ -315,8 +312,6 @@ bool GPU_HW_Deko3D::CreateFramebuffer()
 
 void GPU_HW_Deko3D::UpdateSettings()
 {
-  GPU_HW::UpdateSettings();
-
   // The shaders read the settings from the uniform block and the draw state is chosen per batch,
   // so only a change of the framebuffer itself leaves anything to do.
   // Downsampling changes the size of the frames, which there has to be memory for as well.
@@ -335,7 +330,7 @@ void GPU_HW_Deko3D::UpdateSettings()
     return;
 
   RestoreGraphicsAPIState();
-  UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
+  UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
   UpdateDepthBufferFromMaskBit();
   UpdateDisplay();
   ResetGraphicsAPIState();
@@ -387,33 +382,29 @@ void GPU_HW_Deko3D::SetScissorFromDrawingArea()
 
 void GPU_HW_Deko3D::ClearDisplay()
 {
-  GPU_HW::ClearDisplay();
-
   m_host_display->ClearDisplayTexture();
   dk3d_gpu_clear_display(m_gpu);
 }
 
 void GPU_HW_Deko3D::UpdateDisplay()
 {
-  GPU_HW::UpdateDisplay();
-
-  m_host_display->SetDisplayParameters(m_crtc_state.display_width, m_crtc_state.display_height,
-                                       m_crtc_state.display_origin_left, m_crtc_state.display_origin_top,
-                                       m_crtc_state.display_vram_width, m_crtc_state.display_vram_height,
-                                       GetDisplayAspectRatio());
+  m_host_display->SetDisplayParameters(g_gpu.crtc.display_width, g_gpu.crtc.display_height,
+                                       g_gpu.crtc.display_origin_left, g_gpu.crtc.display_origin_top,
+                                       g_gpu.crtc.display_vram_width, g_gpu.crtc.display_vram_height,
+                                       gpu_display_aspect_ratio());
 
   // The frame is the whole display at the scale the frontend was told, with the active area drawn
   // into it. Downsampling brings it down to native resolution.
-  const bool depth_24 = m_GPUSTAT.display_area_color_depth_24;
+  const bool depth_24 = IsDisplay24Bit();
   const uint32_t resolution_scale = depth_24 ? 1 : m_resolution_scale;
   const uint32_t frame_scale = GetFrameScale();
-  const uint32_t frame_width = m_crtc_state.display_width * frame_scale;
-  const uint32_t frame_height = m_crtc_state.display_height * frame_scale;
+  const uint32_t frame_width = g_gpu.crtc.display_width * frame_scale;
+  const uint32_t frame_height = g_gpu.crtc.display_height * frame_scale;
   const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
-  const uint32_t field_offset = (interlaced != InterlacedRenderMode::None) ? GetInterlacedDisplayField() : 0;
+  const uint32_t field_offset = (interlaced != InterlacedRenderMode::None) ? g_gpu.crtc.interlaced_field : 0;
 
-  if (IsDisplayDisabled() || frame_width == 0 || frame_height == 0 || m_crtc_state.display_vram_width == 0 ||
-      m_crtc_state.display_vram_height == 0)
+  if (GPU_IS_DISPLAY_DISABLED() || frame_width == 0 || frame_height == 0 || g_gpu.crtc.display_vram_width == 0 ||
+      g_gpu.crtc.display_vram_height == 0)
   {
     m_host_display->ClearDisplayTexture();
     return;
@@ -422,12 +413,12 @@ void GPU_HW_Deko3D::UpdateDisplay()
   dk3d_display_params params;
   params.frame_dims = DK3D_PAIR(frame_width, frame_height);
   params.draw_pos =
-    DK3D_PAIR(m_crtc_state.display_origin_left * frame_scale, m_crtc_state.display_origin_top * frame_scale);
+    DK3D_PAIR(g_gpu.crtc.display_origin_left * frame_scale, g_gpu.crtc.display_origin_top * frame_scale);
   params.draw_dims =
-    DK3D_PAIR(m_crtc_state.display_vram_width * frame_scale, m_crtc_state.display_vram_height * frame_scale);
-  params.vram_offset[0] = m_crtc_state.regs.X * resolution_scale;
-  params.vram_offset[1] = m_crtc_state.display_vram_top * resolution_scale + field_offset;
-  params.crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
+    DK3D_PAIR(g_gpu.crtc.display_vram_width * frame_scale, g_gpu.crtc.display_vram_height * frame_scale);
+  params.vram_offset[0] = GPU_DISPLAY_START_X() * resolution_scale;
+  params.vram_offset[1] = g_gpu.crtc.display_vram_top * resolution_scale + field_offset;
+  params.crop_left = GPU_DISPLAY_CROP_LEFT() * resolution_scale;
   params.field_offset = field_offset;
   params.output_scale = frame_scale;
   params.source_dims = params.draw_dims;
@@ -441,8 +432,8 @@ void GPU_HW_Deko3D::UpdateDisplay()
   if (IsUsingDownsampling())
   {
     params.flags |= DK3D_DISPLAY_DOWNSAMPLE;
-    params.source_dims = DK3D_PAIR(m_crtc_state.display_vram_width * m_resolution_scale,
-                                   m_crtc_state.display_vram_height * m_resolution_scale);
+    params.source_dims = DK3D_PAIR(g_gpu.crtc.display_vram_width * m_resolution_scale,
+                                   g_gpu.crtc.display_vram_height * m_resolution_scale);
   }
 
   dk3d_gpu_update_display(m_gpu, &params);
@@ -453,9 +444,9 @@ void GPU_HW_Deko3D::UpdateDisplay()
 
 void GPU_HW_Deko3D::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
+  if (g_gpu.software_readbacks)
   {
-    ReadSoftwareRendererVRAM(x, y, width, height);
+    gpu_backend_sync(false);
     return;
   }
 
@@ -463,13 +454,13 @@ void GPU_HW_Deko3D::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
   dk3d_gpu_read_vram(m_gpu, DK3D_PAIR(copy_rect.left, copy_rect.top),
                      DK3D_PAIR(copy_rect.GetWidth(), copy_rect.GetHeight()),
-                     &m_vram_shadow[copy_rect.top * VRAM_WIDTH + copy_rect.left], VRAM_WIDTH);
+                     &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left], VRAM_WIDTH);
 }
 
 void GPU_HW_Deko3D::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    FillSoftwareRendererVRAM(x, y, width, height, color);
+  if (g_gpu.software_readbacks)
+    gpu_backend_fill_vram(GPU_XY(x, y), GPU_XY(width, height), color);
 
   GPU_HW::FillVRAM(x, y, width, height, color);
 
@@ -477,7 +468,7 @@ void GPU_HW_Deko3D::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   const VRAMFillUBOData uniforms = GetVRAMFillUBOData(x, y, width, height, color);
   const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height) * m_resolution_scale);
   uint32_t flags = 0;
-  if (IsInterlacedRenderingEnabled())
+  if (GPU_IS_INTERLACED_RENDERING_ENABLED())
     flags |= DK3D_FILL_INTERLACED;
   if (IsVRAMFillOversized(x, y, width, height))
     flags |= DK3D_FILL_WRAPPED;
@@ -490,8 +481,8 @@ void GPU_HW_Deko3D::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
 void GPU_HW_Deko3D::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    UpdateSoftwareRendererVRAM(x, y, width, height, data, set_mask, check_mask);
+  if (g_gpu.software_readbacks)
+    gpu_backend_update_vram(GPU_XY(x, y), GPU_XY(width, height), data, set_mask, check_mask);
 
   const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
   GPU_HW::UpdateVRAM(bounds.left, bounds.top, bounds.GetWidth(), bounds.GetHeight(), data, set_mask, check_mask);
@@ -512,8 +503,8 @@ void GPU_HW_Deko3D::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
 void GPU_HW_Deko3D::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  if (IsUsingSoftwareRendererForReadbacks())
-    CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
+  if (g_gpu.software_readbacks)
+    gpu_backend_copy_vram(GPU_XY(src_x, src_y), GPU_XY(dst_x, dst_y), GPU_XY(width, height));
 
   if (UseVRAMCopyShader(src_x, src_y, dst_x, dst_y, width, height))
   {
@@ -527,7 +518,7 @@ void GPU_HW_Deko3D::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
     uint32_t flags = 0;
-    if (m_GPUSTAT.check_mask_before_draw && !m_pgxp_depth_buffer)
+    if (IsCheckingMask() && !m_pgxp_depth_buffer)
       flags |= DK3D_OP_DEPTH_TEST;
     if (m_pgxp_depth_buffer)
       flags |= DK3D_OP_PGXP_DEPTH;
@@ -535,7 +526,7 @@ void GPU_HW_Deko3D::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     dk3d_gpu_copy_vram_masked(m_gpu, &uniforms, flags, DK3D_PAIR(dst_bounds_scaled.left, dst_bounds_scaled.top),
                               DK3D_PAIR(dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight()));
 
-    if (m_GPUSTAT.check_mask_before_draw)
+    if (IsCheckingMask())
       m_current_depth++;
 
     return;
@@ -570,7 +561,7 @@ void GPU_HW_Deko3D::ClearDepthBuffer()
   m_last_depth_z = 1.0f;
 }
 
-std::unique_ptr<GPU> GPU::CreateHardwareDeko3DRenderer()
+std::unique_ptr<GPU_HW> GPU_HW::CreateDeko3DRenderer()
 {
   return std::make_unique<GPU_HW_Deko3D>();
 }

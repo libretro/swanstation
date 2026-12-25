@@ -1,542 +1,286 @@
-#pragma once
-#include "timing_event.h"
-#include "common/bitfield.h"
-#include "common/fifo_queue.h"
-#include "common/rectangle.h"
-#include "gpu_types.h"
-#include "timers.h"
-#include "types.h"
-#include <algorithm>
-#include <array>
-#include <deque>
-#include <memory>
-#include <vector>
+#ifndef SWANSTATION_CORE_GPU_H
+#define SWANSTATION_CORE_GPU_H
 
+#include <boolean.h>
+#include <retro_common_api.h>
+
+#include "c_bridge.h"
+#include "c_types.h"
+#include "common/fifo.h"
 #include "common/state_wrapper.h"
+#include "gpu_types.h"
+#include "timing_event.h"
 
-class HostDisplay;
-class HostDisplayTexture;
+RETRO_BEGIN_DECLS
 
-class Timers;
+/* GPUSTAT */
+#define GPUSTAT_TRANSPARENCY_SHIFT      5
+#define GPUSTAT_DRAW_TO_DISPLAYED_FIELD (1u << 10)
+#define GPUSTAT_SET_MASK                (1u << 11) /* pixels are drawn with the mask bit set */
+#define GPUSTAT_CHECK_MASK              (1u << 12) /* pixels with the mask bit are not drawn over */
+#define GPUSTAT_INTERLACED_FIELD        (1u << 13)
+#define GPUSTAT_REVERSE                 (1u << 14)
+#define GPUSTAT_TEXTURE_DISABLE         (1u << 15)
+#define GPUSTAT_HORIZONTAL_RESOLUTION_2 (1u << 16)
+#define GPUSTAT_HORIZONTAL_RESOLUTION_1 (3u << 17)
+#define GPUSTAT_VERTICAL_RESOLUTION     (1u << 19)
+#define GPUSTAT_PAL                     (1u << 20)
+#define GPUSTAT_DISPLAY_24BIT           (1u << 21)
+#define GPUSTAT_VERTICAL_INTERLACE      (1u << 22)
+#define GPUSTAT_DISPLAY_DISABLE         (1u << 23)
+#define GPUSTAT_INTERRUPT               (1u << 24)
+#define GPUSTAT_DMA_REQUEST             (1u << 25)
+#define GPUSTAT_IDLE                    (1u << 26)
+#define GPUSTAT_READY_TO_SEND_VRAM      (1u << 27)
+#define GPUSTAT_READY_TO_RECEIVE_DMA    (1u << 28)
+#define GPUSTAT_DMA_DIRECTION_SHIFT     29
+#define GPUSTAT_DMA_DIRECTION           (3u << GPUSTAT_DMA_DIRECTION_SHIFT)
+#define GPUSTAT_DISPLAY_LINE_LSB        (1u << 31)
 
-class GPU
+/* Words that wait to be executed, and the most vertices a poly-line is drawn with in one piece. */
+#define GPU_FIFO_SIZE              4096u
+#define GPU_MAX_POLYLINE_VERTICES  1024u
+/* The words of the largest image. */
+#define GPU_BLIT_BUFFER_SIZE       (VRAM_WIDTH * VRAM_HEIGHT / 2u)
+
+typedef struct gpu_draw_mode
 {
-public:
-  enum class BlitterState : uint8_t
-  {
-    Idle,
-    ReadingVRAM,
-    WritingVRAM,
-    DrawingPolyLine
-  };
+   uint16_t mode;    /* GPU_DRAW_MODE_* */
+   uint16_t palette; /* GPU_PALETTE_* */
+   uint32_t texture_window_value;
 
-  enum class DMADirection : uint32_t
-  {
-    Off = 0,
-    FIFO = 1,
-    CPUtoGP0 = 2,
-    GPUREADtoCPU = 3
-  };
+   /* What these come to. */
+   uint32_t texture_page_x;
+   uint32_t texture_page_y;
+   uint32_t texture_palette_x;
+   uint32_t texture_palette_y;
+   GPUTextureWindow texture_window;
+   bool     texture_x_flip;
+   bool     texture_y_flip;
+   /* For the renderer, which clears them. */
+   bool     texture_page_changed;
+   bool     texture_window_changed;
+} gpu_draw_mode_t;
 
-  static constexpr uint32_t MAX_FIFO_SIZE = 4096, DOT_TIMER_INDEX = 0, HBLANK_TIMER_INDEX = 1;
+typedef struct gpu_crtc
+{
+   /* GP1(05h), GP1(06h) and GP1(07h) */
+   uint32_t display_address_start;
+   uint32_t horizontal_display_range;
+   uint32_t vertical_display_range;
 
-  /* Longer poly-lines are drawn in pieces, so the vertex buffer stays bounded. */
-  static constexpr uint32_t MAX_POLYLINE_VERTICES = 1024;
+   uint16_t dot_clock_divider;
 
-  /* DMA time one command batch may take before it counts as GPU time; see ExecuteCommands(). */
-  static constexpr TickCount MAX_DMA_TICKS_PER_BATCH = 65536;
+   /* The picture in pixels. How much of the overscan area is in it is a setting. */
+   uint16_t display_width;
+   uint16_t display_height;
 
-  static constexpr uint16_t NTSC_TICKS_PER_LINE = 3413, NTSC_HSYNC_TICKS = 200, NTSC_TOTAL_LINES = 263,
-                       PAL_TICKS_PER_LINE = 3406,
-                       PAL_HSYNC_TICKS = 200, // actually one more on odd lines
-    PAL_TOTAL_LINES = 314;
+   /* Where in it the part that comes from VRAM starts. */
+   uint16_t display_origin_left;
+   uint16_t display_origin_top;
 
-  static constexpr uint16_t NTSC_HORIZONTAL_ACTIVE_START = 488, NTSC_HORIZONTAL_ACTIVE_END = 3288,
-                       NTSC_VERTICAL_ACTIVE_START = 16, NTSC_VERTICAL_ACTIVE_END = 256,
-                       PAL_HORIZONTAL_ACTIVE_START = 487, PAL_HORIZONTAL_ACTIVE_END = 3282,
-                       PAL_VERTICAL_ACTIVE_START = 20, PAL_VERTICAL_ACTIVE_END = 308;
+   /* That part in VRAM. */
+   uint16_t display_vram_left;
+   uint16_t display_vram_top;
+   uint16_t display_vram_width;
+   uint16_t display_vram_height;
 
-  // Base class constructor.
-  GPU();
-  virtual ~GPU();
+   /* What is in the picture, in GPU ticks and lines, all of it in the active region. */
+   uint16_t horizontal_visible_start;
+   uint16_t horizontal_visible_end;
+   uint16_t vertical_visible_start;
+   uint16_t vertical_visible_end;
 
-  virtual bool Initialize(HostDisplay* host_display);
-  virtual void Reset(bool clear_vram);
-  virtual bool DoState(state_wrapper_t* sw, HostDisplayTexture** save_to_texture, bool update_display);
+   uint16_t horizontal_display_start;
+   uint16_t horizontal_display_end;
+   uint16_t vertical_display_start;
+   uint16_t vertical_display_end;
 
-  // Graphics API state reset/restore - call when drawing the UI etc.
-  virtual void ResetGraphicsAPIState();
-  virtual void RestoreGraphicsAPIState();
+   uint16_t horizontal_total;
+   uint16_t horizontal_sync_start; /* not in the state */
+   uint16_t vertical_total;
 
-  void CPUClockChanged();
+   TickCount fractional_ticks;
+   TickCount current_tick_in_scanline;
+   uint32_t  current_scanline;
+   TickCount fractional_dot_ticks; /* only with the dot clock timer */
 
-  // MMIO access
-  uint32_t ReadRegister(uint32_t offset);
-  void WriteRegister(uint32_t offset, uint32_t value);
+   bool in_hblank;
+   bool in_vblank;
 
-  // DMA access
-  void DMARead(uint32_t* words, uint32_t word_count);
+   uint8_t interlaced_field; /* 0 = odd, 1 = even */
+   uint8_t interlaced_display_field;
+   uint8_t active_line_lsb; /* of the lines in VRAM that are on screen */
+} gpu_crtc_t;
 
-  ALWAYS_INLINE bool BeginDMAWrite() const { return (m_GPUSTAT.dma_direction == DMADirection::CPUtoGP0); }
-  ALWAYS_INLINE void DMAWrite(uint32_t address, uint32_t value)
-  {
-    /* Only a block or manual transfer far larger than any game uses fills the FIFO; past that the words are
-     * dropped, as pushing would wrap over unread ones. */
-    if (!m_fifo.IsFull())
-      m_fifo.Push((static_cast<uint64_t>(address) << 32) | static_cast<uint64_t>(value));
-  }
-  void EndDMAWrite();
+/* What draws. All of them get positions and sizes as GPU_XY, inside VRAM,
+ * though position plus size can go over its edges, where it wraps around.
+ * The GPU's own state is up to date when they are called. */
+typedef struct gpu_renderer
+{
+   /* False if it cannot be used, in which case destroy is called too. */
+   bool (*initialize)(void);
+   void (*destroy)(void);
 
-  /// Returns true if no data is being sent from VRAM to the DAC or that no portion of VRAM would be visible on screen.
-  ALWAYS_INLINE bool IsDisplayDisabled() const
-  {
-    return m_GPUSTAT.display_disable || m_crtc_state.display_vram_width == 0 || m_crtc_state.display_vram_height == 0;
-  }
+   void (*reset)(bool clear_vram);
+   void (*update_settings)(void);
+   /* Everything in VRAM to a texture, made or replaced as needed, or back
+    * from one; NULL for a renderer that only has VRAM itself. */
+   bool (*do_vram_texture)(bool reading, host_display_texture_t **texture);
+   /* After a state was loaded; NULL if there is nothing to do. */
+   void (*state_loaded)(void);
 
-  /// Returns true if scanout should be interlaced.
-  ALWAYS_INLINE bool IsInterlacedDisplayEnabled() const
-  {
-    return (!m_force_progressive_scan) && m_GPUSTAT.vertical_interlace;
-  }
+   /* Before and after anything else uses the graphics API. */
+   void (*reset_api_state)(void);
+   void (*restore_api_state)(void);
 
-  /// Returns true if interlaced rendering is enabled and force progressive scan is disabled.
-  ALWAYS_INLINE bool IsInterlacedRenderingEnabled() const
-  {
-    return (!m_force_progressive_scan) && m_GPUSTAT.SkipDrawingToActiveField();
-  }
+   /* Brings this area of g_vram up to date. */
+   void (*read_vram)(uint32_t position, uint32_t size);
+   void (*fill_vram)(uint32_t position, uint32_t size, uint32_t color);
+   /* data holds the pixels line by line. It may be g_vram, for all of it. */
+   void (*update_vram)(uint32_t position, uint32_t size, const void *data, bool set_mask, bool check_mask);
+   void (*copy_vram)(uint32_t source, uint32_t destination, uint32_t size);
+   /* g_gpu.render_command, with the rest of it in the FIFO, or for a poly-line in the blit buffer. */
+   void (*draw)(void);
+   /* Everything drawn so far uses the state as it is now, which is about to change. */
+   void (*flush)(void);
 
-  /// Returns the number of pending GPU ticks.
-  TickCount GetPendingCRTCTicks() const;
-  TickCount GetPendingCommandTicks() const;
+   void (*clear_display)(void);
+   void (*update_display)(void);
+} gpu_renderer_t;
 
-  /// Returns true if enough ticks have passed for the raster to be on the next line.
-  bool IsCRTCScanlinePending() const;
+typedef struct gpu_state
+{
+   uint32_t        stat; /* GPUSTAT_* */
+   uint32_t        render_command; /* GPU_RC_* */
+   gpu_draw_mode_t draw_mode;
+   /* All four edges belong to it. */
+   gpu_rect_t      drawing_area;
+   int32_t         drawing_offset_x;
+   int32_t         drawing_offset_y;
+   bool            drawing_area_changed; /* for the renderer, which clears it */
+   /* The software renderer runs alongside a hardware one, so g_vram is up to date after a sync. */
+   bool            software_readbacks;
 
-  /// Returns true if a raster scanline or command execution is pending.
-  bool IsCommandCompletionPending() const;
+   bool            console_is_pal;
+   bool            texture_disable_allowed;
+   bool            force_progressive_scan;
+   bool            force_ntsc_timings;
 
-  /// Synchronizes the CRTC, updating the hblank timer.
-  void SynchronizeCRTC();
+   /* Commands run right now, and words came in meanwhile. */
+   bool            syncing;
+   bool            fifo_pushed;
 
-  /// Recompile shaders/recreate framebuffers when needed.
-  virtual void UpdateSettings();
+   uint8_t         blitter_state;
+   uint32_t        command_total_words;
+   TickCount       pending_command_ticks;
+   TickCount       max_run_ahead;
+   uint32_t        fifo_size; /* what the GPU says it has; see gpu.c */
+   uint32_t        gpuread_latch;
 
-  float ComputeVerticalFrequency() const;
-  float GetDisplayAspectRatio() const;
+   gpu_crtc_t      crtc;
+   timing_event_t  crtc_tick_event;
+   timing_event_t  command_tick_event;
 
-  // gpu_hw_d3d11.cpp
-  static std::unique_ptr<GPU> CreateHardwareD3D11Renderer();
+   /* The image on its way to or from VRAM. */
+   struct
+   {
+      uint16_t x;
+      uint16_t y;
+      uint16_t width;
+      uint16_t height;
+      uint16_t col;
+      uint16_t row;
+   } vram_transfer;
 
-  // gpu_hw_d3d12.cpp
-  static std::unique_ptr<GPU> CreateHardwareD3D12Renderer();
+   /* Words of an image or a poly-line that is not complete. */
+   uint32_t       *blit_buffer;
+   uint32_t        blit_size;
+   uint32_t        blit_remaining_words;
 
-  // gpu_hw_opengl.cpp
-  static std::unique_ptr<GPU> CreateHardwareOpenGLRenderer();
+   const gpu_renderer_t *renderer;
+   host_display_t       *display;
 
-  // gpu_hw_vulkan.cpp
-  static std::unique_ptr<GPU> CreateHardwareVulkanRenderer();
+   /* The address a word comes from, for PGXP, and the word in the lower half. */
+   FIFO_DECLARE(uint64_t, GPU_FIFO_SIZE) fifo;
+} gpu_state_t;
 
-#ifdef __SWITCH__
-  // gpu_hw_deko3d.cpp
-  static std::unique_ptr<GPU> CreateHardwareDeko3DRenderer();
+/* Only the GPU and its renderer change these. With a hardware renderer
+ * g_vram is a copy, of which read_vram brings areas up to date. */
+extern gpu_state_t g_gpu;
+extern uint16_t    g_vram[VRAM_WIDTH * VRAM_HEIGHT];
+
+/* On the current display; false, with none, if that renderer cannot be used. */
+bool gpu_create(GPURenderer renderer);
+void gpu_destroy(void);
+void gpu_reset(void);
+/* Video memory goes to or comes from vram_texture instead of the state if it is not NULL; a texture is made
+ * where it points when there is none that fits. */
+bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bool update_display);
+void gpu_update_settings(void);
+void gpu_cpu_clock_changed(void);
+/* Around anything that makes the GPU draw. */
+#define gpu_restore_graphics_api_state() g_gpu.renderer->restore_api_state()
+#define gpu_reset_graphics_api_state()   g_gpu.renderer->reset_api_state()
+
+uint32_t gpu_read_register(uint32_t offset);
+void gpu_write_register(uint32_t offset, uint32_t value);
+void gpu_dma_read(uint32_t *words, uint32_t word_count);
+/* Feeds word_count words of RAM, from address on in steps of increment, to GP0. */
+void gpu_dma_write_ram(uint32_t address, uint32_t increment, uint32_t mask, uint32_t word_count);
+
+/* The raster is on another line than the state says. */
+bool gpu_is_crtc_scanline_pending(void);
+#define gpu_synchronize_crtc() timing_event_invoke_early(&g_gpu.crtc_tick_event, false)
+#define gpu_crtc_frequency()   ((TickCount)(g_gpu.console_is_pal ? 53203425 : 53693175))
+/* A light gun looking at window_x, window_y sees the beam at tick on line;
+ * false if the picture is not there. */
+bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
+      uint32_t *tick, uint32_t *line);
+
+/* For the renderers */
+
+/* 480 lines, of which only the ones that are not on screen are drawn. */
+#define GPUSTAT_SKIPS_ACTIVE_FIELD(stat) \
+   (((stat) & (GPUSTAT_VERTICAL_RESOLUTION | GPUSTAT_VERTICAL_INTERLACE | GPUSTAT_DRAW_TO_DISPLAYED_FIELD)) == \
+    (GPUSTAT_VERTICAL_RESOLUTION | GPUSTAT_VERTICAL_INTERLACE))
+#define GPU_IS_INTERLACED_RENDERING_ENABLED() \
+   (!g_gpu.force_progressive_scan && GPUSTAT_SKIPS_ACTIVE_FIELD(g_gpu.stat))
+#define GPU_IS_INTERLACED_DISPLAY_ENABLED() \
+   (!g_gpu.force_progressive_scan && (g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE) != 0)
+/* Nothing of VRAM is on screen. */
+#define GPU_IS_DISPLAY_DISABLED() \
+   ((g_gpu.stat & GPUSTAT_DISPLAY_DISABLE) != 0 || g_gpu.crtc.display_vram_width == 0 || \
+    g_gpu.crtc.display_vram_height == 0)
+#define GPU_IS_DRAWING_AREA_VALID() \
+   (g_gpu.drawing_area.left <= g_gpu.drawing_area.right && g_gpu.drawing_area.top <= g_gpu.drawing_area.bottom)
+
+/* Where the display starts in VRAM, and how many pixels of a line are left out before the first one shown. */
+#define GPU_DISPLAY_START_X() (g_gpu.crtc.display_address_start & 0x3FFu)
+#define GPU_DISPLAY_START_Y() ((g_gpu.crtc.display_address_start >> 10) & 0x1FFu)
+#define GPU_DISPLAY_CROP_LEFT() ((g_gpu.crtc.display_vram_left - GPU_DISPLAY_START_X()) & VRAM_WIDTH_MASK)
+
+#define GPU_FIFO_POP()        ((uint32_t)FIFO_POP(g_gpu.fifo))
+#define GPU_FIFO_PEEK(offset) ((uint32_t)FIFO_PEEK(g_gpu.fifo, offset))
+
+/* A shaded one has a colour before every vertex but the first. */
+#define GPU_POLYLINE_VERTEX_COUNT() \
+   ((g_gpu.render_command & GPU_RC_SHADED) ? ((g_gpu.blit_size + 1u) >> 1) : g_gpu.blit_size)
+
+float gpu_display_aspect_ratio(void);
+
+/* The part of a primitive that is in the drawing area, right and bottom exclusive. */
+void gpu_clip_to_drawing_area(gpu_rect_t *clip, int32_t min_x, int32_t min_y, int32_t max_x, int32_t max_y);
+/* The time it takes to draw. Vertices are GPU_XY, width and height those of the clipped primitive. */
+void gpu_add_triangle_ticks(uint32_t v0, uint32_t v1, uint32_t v2, uint32_t rc);
+void gpu_add_rectangle_ticks(uint32_t width, uint32_t height, uint32_t rc);
+void gpu_add_line_ticks(uint32_t width, uint32_t height);
+
+/* Never NULL; the software renderer if there is no such hardware one. It
+ * exists from here until destroy. */
+extern const gpu_renderer_t g_gpu_sw_renderer;
+const gpu_renderer_t *gpu_hw_renderer(GPURenderer renderer);
+
+RETRO_END_DECLS
+
 #endif
-
-  // gpu_sw.cpp
-  static std::unique_ptr<GPU> CreateSoftwareRenderer();
-
-  // Converts window coordinates into horizontal ticks and scanlines. Returns false if out of range. Used for lightguns.
-  bool ConvertScreenCoordinatesToBeamTicksAndLines(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
-                                                   uint32_t* out_tick, uint32_t* out_line) const;
-
-  // Returns the video clock frequency.
-  TickCount GetCRTCFrequency() const;
-
-protected:
-  TickCount CRTCTicksToSystemTicks(TickCount crtc_ticks, TickCount fractional_ticks) const;
-  TickCount SystemTicksToCRTCTicks(TickCount sysclk_ticks, TickCount* fractional_ticks) const;
-
-  // The GPU internally appears to run at 2x the system clock.
-  ALWAYS_INLINE static constexpr TickCount GPUTicksToSystemTicks(TickCount gpu_ticks)
-  {
-    return std::max<TickCount>((gpu_ticks + 1) >> 1, 1);
-  }
-  ALWAYS_INLINE static constexpr TickCount SystemTicksToGPUTicks(TickCount sysclk_ticks) { return sysclk_ticks << 1; }
-
-  static constexpr std::tuple<uint8_t, uint8_t> UnpackTexcoord(uint16_t texcoord)
-  {
-    return std::make_tuple(static_cast<uint8_t>(texcoord), static_cast<uint8_t>(texcoord >> 8));
-  }
-
-  void SoftReset();
-
-  // Sets dots per scanline
-  void UpdateCRTCConfig();
-  void UpdateCRTCDisplayParameters();
-
-  // Update ticks for this execution slice
-  void UpdateCRTCTickEvent();
-  void UpdateCommandTickEvent();
-
-  // Updates dynamic bits in GPUSTAT (ready to send VRAM/ready to receive DMA)
-  void UpdateDMARequest();
-  void UpdateGPUIdle();
-
-  // Ticks for hblank/vblank.
-  void CRTCTickEvent(TickCount ticks);
-  void CommandTickEvent(TickCount ticks);
-
-  /// Returns 0 if the currently-displayed field is on odd lines (1,3,5,...) or 1 if even (2,4,6,...).
-  ALWAYS_INLINE uint32_t GetInterlacedDisplayField() const { return static_cast<uint32_t>(m_crtc_state.interlaced_field); }
-
-  /// Returns 0 if the currently-displayed field is on an even line in VRAM, otherwise 1.
-  ALWAYS_INLINE uint32_t GetActiveLineLSB() const { return static_cast<uint32_t>(m_crtc_state.active_line_lsb); }
-
-  /// Sets/decodes GP0(E1h) (set draw mode).
-  void SetDrawMode(uint16_t bits);
-
-  /// Sets/decodes polygon/rectangle texture palette value.
-  void SetTexturePalette(uint16_t bits);
-
-  /// Sets/decodes texture window bits.
-  void SetTextureWindow(uint32_t value);
-
-  uint32_t ReadGPUREAD();
-  void FinishVRAMWrite();
-
-  /// Returns the number of vertices in the buffered poly-line.
-  ALWAYS_INLINE uint32_t GetPolyLineVertexCount() const
-  {
-    return (static_cast<uint32_t>(m_blit_buffer.size()) + static_cast<uint32_t>(m_render_command.shading_enable)) >>
-           static_cast<uint8_t>(m_render_command.shading_enable);
-  }
-
-  /// Returns true if the drawing area is valid (i.e. left <= right, top <= bottom).
-  ALWAYS_INLINE bool IsDrawingAreaIsValid() const { return m_drawing_area.Valid(); }
-
-  /// Clamps the specified coordinates to the drawing area.
-  ALWAYS_INLINE void ClampCoordinatesToDrawingArea(int32_t* x, int32_t* y)
-  {
-    const int32_t x_value = *x;
-    if (x_value < static_cast<int32_t>(m_drawing_area.left))
-      *x = m_drawing_area.left;
-    else if (x_value >= static_cast<int32_t>(m_drawing_area.right))
-      *x = m_drawing_area.right - 1;
-
-    const int32_t y_value = *y;
-    if (y_value < static_cast<int32_t>(m_drawing_area.top))
-      *y = m_drawing_area.top;
-    else if (y_value >= static_cast<int32_t>(m_drawing_area.bottom))
-      *y = m_drawing_area.bottom - 1;
-  }
-
-  void AddCommandTicks(TickCount ticks);
-
-  void WriteGP1(uint32_t value);
-  void EndCommand();
-  void ExecuteCommands();
-
-  // Rendering in the backend
-  virtual void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-  virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color);
-  virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask);
-  virtual void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
-  virtual void DispatchRenderCommand();
-  virtual void FlushRender();
-  virtual void ClearDisplay();
-  virtual void UpdateDisplay();
-
-  ALWAYS_INLINE void AddDrawTriangleTicks(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, bool shaded, bool textured,
-                                          bool semitransparent)
-  {
-    // This will not produce the correct results for triangles which are partially outside the clip area.
-    // However, usually it'll undershoot not overshoot. If we wanted to make this more accurate, we'd need to intersect
-    // the edges with the clip rectangle.
-    ClampCoordinatesToDrawingArea(&x1, &y1);
-    ClampCoordinatesToDrawingArea(&x2, &y2);
-    ClampCoordinatesToDrawingArea(&x3, &y3);
-
-    TickCount pixels = std::abs((x1 * y2 + x2 * y3 + x3 * y1 - x1 * y3 - x2 * y1 - x3 * y2) / 2);
-    if (textured)
-      pixels += pixels;
-    if (semitransparent || m_GPUSTAT.check_mask_before_draw)
-      pixels += (pixels + 1) / 2;
-    if (m_GPUSTAT.SkipDrawingToActiveField())
-      pixels /= 2;
-
-    AddCommandTicks(pixels);
-  }
-  ALWAYS_INLINE void AddDrawRectangleTicks(uint32_t width, uint32_t height, bool textured, bool semitransparent)
-  {
-    uint32_t ticks_per_row = width;
-    if (textured)
-      ticks_per_row += width;
-    if (semitransparent || m_GPUSTAT.check_mask_before_draw)
-      ticks_per_row += (width + 1u) / 2u;
-    if (m_GPUSTAT.SkipDrawingToActiveField())
-      height = std::max<uint32_t>(height / 2, 1u);
-
-    AddCommandTicks(ticks_per_row * height);
-  }
-  ALWAYS_INLINE void AddDrawLineTicks(uint32_t width, uint32_t height, bool shaded)
-  {
-    if (m_GPUSTAT.SkipDrawingToActiveField())
-      height = std::max<uint32_t>(height / 2, 1u);
-
-    AddCommandTicks(std::max(width, height));
-  }
-
-  HostDisplay* m_host_display = nullptr;
-
-  timing_event_t m_crtc_tick_event = {};
-  timing_event_t m_command_tick_event = {};
-
-  // Pointer to VRAM, used for reads/writes. In the hardware backends, this is the shadow buffer.
-  uint16_t* m_vram_ptr = nullptr;
-
-  union GPUSTAT
-  {
-    uint32_t bits;
-    BitField<uint32_t, uint8_t, 0, 4> texture_page_x_base;
-    BitField<uint32_t, uint8_t, 4, 1> texture_page_y_base;
-    BitField<uint32_t, GPUTransparencyMode, 5, 2> semi_transparency_mode;
-    BitField<uint32_t, GPUTextureMode, 7, 2> texture_color_mode;
-    BitField<uint32_t, bool, 9, 1> dither_enable;
-    BitField<uint32_t, bool, 10, 1> draw_to_displayed_field;
-    BitField<uint32_t, bool, 11, 1> set_mask_while_drawing;
-    BitField<uint32_t, bool, 12, 1> check_mask_before_draw;
-    BitField<uint32_t, uint8_t, 13, 1> interlaced_field;
-    BitField<uint32_t, bool, 14, 1> reverse_flag;
-    BitField<uint32_t, bool, 15, 1> texture_disable;
-    BitField<uint32_t, uint8_t, 16, 1> horizontal_resolution_2;
-    BitField<uint32_t, uint8_t, 17, 2> horizontal_resolution_1;
-    BitField<uint32_t, bool, 19, 1> vertical_resolution;
-    BitField<uint32_t, bool, 20, 1> pal_mode;
-    BitField<uint32_t, bool, 21, 1> display_area_color_depth_24;
-    BitField<uint32_t, bool, 22, 1> vertical_interlace;
-    BitField<uint32_t, bool, 23, 1> display_disable;
-    BitField<uint32_t, bool, 24, 1> interrupt_request;
-    BitField<uint32_t, bool, 25, 1> dma_data_request;
-    BitField<uint32_t, bool, 26, 1> gpu_idle;
-    BitField<uint32_t, bool, 27, 1> ready_to_send_vram;
-    BitField<uint32_t, bool, 28, 1> ready_to_recieve_dma;
-    BitField<uint32_t, DMADirection, 29, 2> dma_direction;
-    BitField<uint32_t, bool, 31, 1> display_line_lsb;
-
-    ALWAYS_INLINE bool IsMaskingEnabled() const
-    {
-      static constexpr uint32_t MASK = ((1 << 11) | (1 << 12));
-      return ((bits & MASK) != 0);
-    }
-    ALWAYS_INLINE bool SkipDrawingToActiveField() const
-    {
-      static constexpr uint32_t MASK = (1 << 19) | (1 << 22) | (1 << 10);
-      static constexpr uint32_t ACTIVE = (1 << 19) | (1 << 22);
-      return ((bits & MASK) == ACTIVE);
-    }
-    ALWAYS_INLINE bool InInterleaved480iMode() const
-    {
-      static constexpr uint32_t ACTIVE = (1 << 19) | (1 << 22);
-      return ((bits & ACTIVE) == ACTIVE);
-    }
-
-    // During transfer/render operations, if ((dst_pixel & mask_and) == 0) { pixel = src_pixel | mask_or }
-    ALWAYS_INLINE uint16_t GetMaskAND() const
-    {
-      // return check_mask_before_draw ? 0x8000 : 0x0000;
-      return static_cast<uint16_t>((bits << 3) & 0x8000);
-    }
-    ALWAYS_INLINE uint16_t GetMaskOR() const
-    {
-      // return set_mask_while_drawing ? 0x8000 : 0x0000;
-      return static_cast<uint16_t>((bits << 4) & 0x8000);
-    }
-  } m_GPUSTAT = {};
-
-  struct DrawMode
-  {
-    static constexpr uint16_t PALETTE_MASK = UINT16_C(0b0111111111111111);
-    static constexpr uint32_t TEXTURE_WINDOW_MASK = UINT32_C(0b11111111111111111111);
-
-    // original values
-    GPUDrawModeReg mode_reg;
-    uint16_t palette_reg; // from vertex
-    uint32_t texture_window_value;
-
-    // decoded values
-    uint32_t texture_page_x;
-    uint32_t texture_page_y;
-    uint32_t texture_palette_x;
-    uint32_t texture_palette_y;
-    GPUTextureWindow texture_window;
-    bool texture_x_flip;
-    bool texture_y_flip;
-    bool texture_page_changed;
-    bool texture_window_changed;
-
-    /// Returns a rectangle comprising the texture palette area.
-    ALWAYS_INLINE_RELEASE Common::Rectangle<uint32_t> GetTexturePaletteRectangle() const
-    {
-      static constexpr std::array<uint32_t, 4> palette_widths = {{16, 256, 0, 0}};
-      return Common::Rectangle<uint32_t>::FromExtents(texture_palette_x, texture_palette_y,
-                                                 palette_widths[static_cast<uint8_t>(mode_reg.texture_mode.GetValue())], 1);
-    }
-
-    ALWAYS_INLINE bool IsTexturePageChanged() const { return texture_page_changed; }
-    ALWAYS_INLINE void SetTexturePageChanged() { texture_page_changed = true; }
-    ALWAYS_INLINE void ClearTexturePageChangedFlag() { texture_page_changed = false; }
-
-    ALWAYS_INLINE bool IsTextureWindowChanged() const { return texture_window_changed; }
-    ALWAYS_INLINE void SetTextureWindowChanged() { texture_window_changed = true; }
-    ALWAYS_INLINE void ClearTextureWindowChangedFlag() { texture_window_changed = false; }
-  } m_draw_mode = {};
-
-  Common::Rectangle<uint32_t> m_drawing_area{0, 0, VRAM_WIDTH, VRAM_HEIGHT};
-
-  struct DrawingOffset
-  {
-    int32_t x;
-    int32_t y;
-  } m_drawing_offset = {};
-
-  bool m_console_is_pal = false;
-  bool m_set_texture_disable_mask = false;
-  bool m_drawing_area_changed = false;
-  bool m_force_progressive_scan = false;
-  bool m_force_ntsc_timings = false;
-
-  struct CRTCState
-  {
-    struct Regs
-    {
-      static constexpr uint32_t DISPLAY_ADDRESS_START_MASK = 0b111'11111111'11111110;
-      static constexpr uint32_t HORIZONTAL_DISPLAY_RANGE_MASK = 0b11111111'11111111'11111111;
-      static constexpr uint32_t VERTICAL_DISPLAY_RANGE_MASK = 0b1111'11111111'11111111;
-
-      union
-      {
-        uint32_t display_address_start;
-        BitField<uint32_t, uint16_t, 0, 10> X;
-        BitField<uint32_t, uint16_t, 10, 9> Y;
-      };
-      union
-      {
-        uint32_t horizontal_display_range;
-        BitField<uint32_t, uint16_t, 0, 12> X1;
-        BitField<uint32_t, uint16_t, 12, 12> X2;
-      };
-
-      union
-      {
-        uint32_t vertical_display_range;
-        BitField<uint32_t, uint16_t, 0, 10> Y1;
-        BitField<uint32_t, uint16_t, 10, 10> Y2;
-      };
-    } regs;
-
-    uint16_t dot_clock_divider;
-
-    // Size of the simulated screen in pixels. Depending on crop mode, this may include overscan area.
-    uint16_t display_width;
-    uint16_t display_height;
-
-    // Top-left corner in screen coordinates where the outputted portion of VRAM is first visible.
-    uint16_t display_origin_left;
-    uint16_t display_origin_top;
-
-    // Rectangle in VRAM coordinates describing the area of VRAM that is visible on screen.
-    uint16_t display_vram_left;
-    uint16_t display_vram_top;
-    uint16_t display_vram_width;
-    uint16_t display_vram_height;
-
-    // Visible range of the screen, in GPU ticks/lines. Clamped to lie within the active video region.
-    uint16_t horizontal_visible_start;
-    uint16_t horizontal_visible_end;
-    uint16_t vertical_visible_start;
-    uint16_t vertical_visible_end;
-
-    uint16_t horizontal_display_start;
-    uint16_t horizontal_display_end;
-    uint16_t vertical_display_start;
-    uint16_t vertical_display_end;
-
-    uint16_t horizontal_total;
-    uint16_t horizontal_sync_start; // <- not currently saved to state, so we don't have to bump the version
-    uint16_t vertical_total;
-
-    TickCount fractional_ticks;
-    TickCount current_tick_in_scanline;
-    uint32_t current_scanline;
-
-    TickCount fractional_dot_ticks; // only used when timer0 is enabled
-
-    bool in_hblank;
-    bool in_vblank;
-
-    uint8_t interlaced_field; // 0 = odd, 1 = even
-    uint8_t interlaced_display_field;
-    uint8_t active_line_lsb;
-  } m_crtc_state = {};
-
-  BlitterState m_blitter_state = BlitterState::Idle;
-  uint32_t m_command_total_words = 0;
-  TickCount m_pending_command_ticks = 0;
-
-  /// GPUREAD value for non-VRAM-reads.
-  uint32_t m_GPUREAD_latch = 0;
-
-  /// True if currently executing/syncing.
-  bool m_syncing = false;
-  bool m_fifo_pushed = false;
-
-  struct VRAMTransfer
-  {
-    uint16_t x;
-    uint16_t y;
-    uint16_t width;
-    uint16_t height;
-    uint16_t col;
-    uint16_t row;
-  } m_vram_transfer = {};
-
-  HeapFIFOQueue<uint64_t, MAX_FIFO_SIZE> m_fifo;
-  std::vector<uint32_t> m_blit_buffer;
-  uint32_t m_blit_remaining_words;
-  GPURenderCommand m_render_command{};
-
-  ALWAYS_INLINE uint32_t FifoPop() { return static_cast<uint32_t>(m_fifo.Pop()); }
-  ALWAYS_INLINE uint32_t FifoPeek() { return static_cast<uint32_t>(m_fifo.Peek()); }
-  ALWAYS_INLINE uint32_t FifoPeek(uint32_t i) { return static_cast<uint32_t>(m_fifo.Peek(i)); }
-
-  TickCount m_max_run_ahead = 128;
-  uint32_t m_fifo_size = 128;
-
-private:
-  using GP0CommandHandler = bool (GPU::*)();
-  using GP0CommandHandlerTable = std::array<GP0CommandHandler, 256>;
-  static GP0CommandHandlerTable GenerateGP0CommandHandlerTable();
-
-  // Rendering commands, returns false if not enough data is provided
-  bool HandleUnknownGP0Command();
-  bool HandleNOPCommand();
-  bool HandleClearCacheCommand();
-  bool HandleInterruptRequestCommand();
-  bool HandleSetDrawModeCommand();
-  bool HandleSetTextureWindowCommand();
-  bool HandleSetDrawingAreaTopLeftCommand();
-  bool HandleSetDrawingAreaBottomRightCommand();
-  bool HandleSetDrawingOffsetCommand();
-  bool HandleSetMaskBitCommand();
-  bool HandleRenderPolygonCommand();
-  bool HandleRenderRectangleCommand();
-  bool HandleRenderLineCommand();
-  bool HandleRenderPolyLineCommand();
-  bool HandleFillRectangleCommand();
-  bool HandleCopyRectangleCPUToVRAMCommand();
-  bool HandleCopyRectangleVRAMToCPUCommand();
-  bool HandleCopyRectangleVRAMToVRAMCommand();
-
-  static const GP0CommandHandlerTable s_GP0_command_handler_table;
-};
-
-extern std::unique_ptr<GPU> g_gpu;
