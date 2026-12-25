@@ -83,9 +83,9 @@ static const a64::XRegister GetFastmemBasePtrReg()
 
 CodeGenerator::CodeGenerator(jit_code_buffer_t* code_buffer)
   : m_code_buffer(code_buffer), m_register_cache(*this),
-    m_near_emitter(static_cast<vixl::byte*>(code_buffer->free_code_ptr), JIT_CODE_BUFFER_FREE_CODE_SPACE(code_buffer),
+    m_near_emitter(static_cast<vixl::byte*>(JIT_CODE_BUFFER_WRITABLE(code_buffer->free_code_ptr)), JIT_CODE_BUFFER_FREE_CODE_SPACE(code_buffer),
                    a64::PositionDependentCode),
-    m_far_emitter(static_cast<vixl::byte*>(code_buffer->free_far_code_ptr), JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(code_buffer),
+    m_far_emitter(static_cast<vixl::byte*>(JIT_CODE_BUFFER_WRITABLE(code_buffer->free_far_code_ptr)), JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(code_buffer),
                   a64::PositionDependentCode),
     m_emit(&m_near_emitter)
 {
@@ -109,8 +109,14 @@ void CodeGenerator::InitHostRegs()
 {
   // TODO: function calls mess up the parameter registers if we use them.. fix it
   // allocate nonvolatile before volatile
+#ifdef HOST_SWITCH
+  // x17 is gone after a page fault there, see switch_host.h.
+  m_register_cache.SetHostRegAllocationOrder(
+    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16});
+#else
   m_register_cache.SetHostRegAllocationOrder(
     {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17});
+#endif
   m_register_cache.SetCallerSavedHostRegs({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
   m_register_cache.SetCalleeSavedHostRegs({19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30});
   m_register_cache.SetCPUPtrHostReg(RCPUPTR);
@@ -1616,7 +1622,7 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
     static_cast<int64_t>(reinterpret_cast<intptr_t>(lbi.host_slowmem_pc) - reinterpret_cast<intptr_t>(lbi.host_pc));
 
   // turn it into a jump to the slowmem handler
-  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(lbi.host_pc), lbi.host_code_size,
+  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(JIT_CODE_BUFFER_WRITABLE(lbi.host_pc)), lbi.host_code_size,
                                      a64::PositionDependentCode);
   emit.b(jump_distance >> 2);
 
@@ -1630,7 +1636,7 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
 
 void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)
 {
-  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), pc_size, a64::PositionDependentCode);
+  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(JIT_CODE_BUFFER_WRITABLE(pc)), pc_size, a64::PositionDependentCode);
   emit.ret();
 
   const int32_t nops = (static_cast<int32_t>(pc_size) - static_cast<int32_t>(emit.GetCursorOffset())) / 4;
@@ -1645,7 +1651,7 @@ void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
   // check jump distance
   const int64_t jump_distance = static_cast<int64_t>(reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(pc));
 
-  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(pc), pc_size, a64::PositionDependentCode);
+  vixl::aarch64::MacroAssembler emit(static_cast<vixl::byte*>(JIT_CODE_BUFFER_WRITABLE(pc)), pc_size, a64::PositionDependentCode);
   emit.b(jump_distance >> 2);
 
   // shouldn't have any nops

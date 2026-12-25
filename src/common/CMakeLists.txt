@@ -40,6 +40,8 @@ add_library(common
   memory_arena.h
   page_fault_handler.c
   page_fault_handler.h
+  switch_host.c
+  switch_host.h
   platform.h
   rectangle.h
   state_wrapper.c

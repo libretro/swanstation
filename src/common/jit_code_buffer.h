@@ -11,7 +11,18 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "switch_host.h"
+
 RETRO_BEGIN_DECLS
+
+/* Every address of the buffer's is where the code runs. This is where to
+ * write it, which on the Switch is another. */
+#ifdef HOST_SWITCH
+extern ptrdiff_t g_jit_code_buffer_write_offset;
+#define JIT_CODE_BUFFER_WRITABLE(ptr) ((void*)((uint8_t*)(ptr) + g_jit_code_buffer_write_offset))
+#else
+#define JIT_CODE_BUFFER_WRITABLE(ptr) ((void*)(ptr))
+#endif
 
 /* Executable memory handed out front to back: a near region for block
  * bodies and a far region for their slow paths. */
@@ -38,7 +49,7 @@ typedef struct jit_code_buffer
 bool jit_code_buffer_allocate(jit_code_buffer_t *buf, uint32_t size, uint32_t far_code_size);
 
 /* Makes the caller's memory executable, with guard_size inaccessible
- * bytes at each end. */
+ * bytes at each end. Not on the Switch. */
 bool jit_code_buffer_initialize(jit_code_buffer_t *buf, void *buffer, uint32_t size,
       uint32_t far_code_size, uint32_t guard_size);
 

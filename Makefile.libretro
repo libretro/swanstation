@@ -139,6 +139,11 @@ ifneq (,$(findstring unix,$(platform)))
    ifeq ($(CPU_ARCH),aarch32)
       FLAGS += -marm -march=armv7-a
    endif
+   # The Switch's code memory and faults, on 64-bit ARM Linux (tests/switch).
+   ifeq ($(SWITCH_HOST_TEST),1)
+      FLAGS += -DSWITCH_HOST_TEST -DSWITCH_MODULE -Itests/switch/sdk
+      WITH_MMAP_FASTMEM := 0
+   endif
 
 # macOS
 else ifeq ($(platform), osx)
@@ -195,9 +200,10 @@ else ifeq ($(platform), libnx)
    FLAGS += -march=armv8-a -mtune=cortex-a57 -mtp=soft -fPIE -mcpu=cortex-a57+crc+fp+simd
    FLAGS += -ffunction-sections -fdata-sections -ftls-model=local-exec
    FLAGS += -I$(LIBNX)/include -I$(PORTLIBS)/include
-   # The recompiler's code buffer and fastmem are built on mmap() and
-   # fault handlers, which this target does not have.
-   WITH_RECOMPILER   := 0
+   # Code memory and page faults are in src/common/switch_host.c. There is no
+   # mmap() for the other kind of fastmem.
+   CPU_ARCH          := aarch64
+   WITH_RECOMPILER   := 1
    WITH_MMAP_FASTMEM := 0
 
 # Nintendo Switch 2 (libounce, devkitA64): a module RetroArch loads. The
@@ -213,8 +219,10 @@ else ifeq ($(platform), libounce)
    FLAGS   += -D__SWITCH__ -D__SWITCH2__ -DSWITCH=1
    FLAGS   += -I$(DEVKITPRO)/portlibs/switch2/include -I$(DEVKITPRO)/portlibs/switch/include -I$(DEVKITPRO)/libounce/include
    LDFLAGS += -lnx
+   FLAGS   += -DSWITCH_MODULE
    # As on the Switch
-   WITH_RECOMPILER   := 0
+   CPU_ARCH          := aarch64
+   WITH_RECOMPILER   := 1
    WITH_MMAP_FASTMEM := 0
 
 # Unrecognised platform - emit a clear error rather than silently building
@@ -365,6 +373,7 @@ SOURCES_C += \
    $(COMMON_DIR)/log.c \
    $(COMMON_DIR)/memory_arena.c \
    $(COMMON_DIR)/page_fault_handler.c \
+   $(COMMON_DIR)/switch_host.c \
    $(COMMON_DIR)/state_wrapper.c
 
 # ---------------------------------------------------------------------
@@ -422,6 +431,9 @@ endif
 
 # deko3d hardware GPU backend - the Switch and the Switch 2: the renderer in
 # C, its baked shaders, and the glue to the GPU and display classes.
+ifeq ($(SWITCH_HOST_TEST),1)
+SOURCES_C += tests/switch/system.c
+endif
 ifneq (,$(filter libnx libounce, $(platform)))
 SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_deko3d.cpp
 SOURCES_C   += \

@@ -6,6 +6,8 @@
 
 #if defined(_WIN32)
 #include "windows_headers.h"
+#elif defined(HOST_SWITCH)
+ptrdiff_t g_jit_code_buffer_write_offset;
 #else
 #include <errno.h>
 #include <sys/mman.h>
@@ -27,6 +29,10 @@ bool jit_code_buffer_allocate(jit_code_buffer_t *buf, uint32_t size, uint32_t fa
 
 #if defined(_WIN32)
    ptr = VirtualAlloc(NULL, size + far_code_size, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+   if (!ptr)
+      return false;
+#elif defined(HOST_SWITCH)
+   ptr = switch_code_make(size + far_code_size, &g_jit_code_buffer_write_offset);
    if (!ptr)
       return false;
 #else
@@ -56,6 +62,7 @@ bool jit_code_buffer_allocate(jit_code_buffer_t *buf, uint32_t size, uint32_t fa
    return true;
 }
 
+#ifndef HOST_SWITCH
 bool jit_code_buffer_initialize(jit_code_buffer_t *buf, void *buffer, uint32_t size,
       uint32_t far_code_size, uint32_t guard_size)
 {
@@ -100,6 +107,7 @@ bool jit_code_buffer_initialize(jit_code_buffer_t *buf, void *buffer, uint32_t s
    buf->owns_buffer       = false;
    return true;
 }
+#endif
 
 void jit_code_buffer_destroy(jit_code_buffer_t *buf)
 {
@@ -107,10 +115,13 @@ void jit_code_buffer_destroy(jit_code_buffer_t *buf)
    {
 #if defined(_WIN32)
       VirtualFree(buf->code_ptr, 0, MEM_RELEASE);
+#elif defined(HOST_SWITCH)
+      switch_code_free();
 #else
       munmap(buf->code_ptr, buf->total_size);
 #endif
    }
+#ifndef HOST_SWITCH
    else if (buf->code_ptr)
    {
 #if defined(_WIN32)
@@ -120,6 +131,7 @@ void jit_code_buffer_destroy(jit_code_buffer_t *buf)
       mprotect(buf->code_ptr, buf->total_size, (int)buf->old_protection);
 #endif
    }
+#endif
 
    memset(buf, 0, sizeof(*buf));
 }
@@ -159,14 +171,14 @@ void jit_code_buffer_reset(jit_code_buffer_t *buf)
 
    buf->free_code_ptr = buf->code_ptr + buf->guard_size;
    buf->code_used     = 0;
-   memset(buf->free_code_ptr, 0, buf->code_size);
+   memset(JIT_CODE_BUFFER_WRITABLE(buf->free_code_ptr), 0, buf->code_size);
    jit_code_buffer_flush_instruction_cache(buf->free_code_ptr, buf->code_size);
 
    if (buf->far_code_size > 0)
    {
       buf->free_far_code_ptr = buf->far_code_ptr;
       buf->far_code_used     = 0;
-      memset(buf->free_far_code_ptr, 0, buf->far_code_size);
+      memset(JIT_CODE_BUFFER_WRITABLE(buf->free_far_code_ptr), 0, buf->far_code_size);
       jit_code_buffer_flush_instruction_cache(buf->free_far_code_ptr, buf->far_code_size);
    }
 
@@ -183,7 +195,7 @@ void jit_code_buffer_align(jit_code_buffer_t *buf, uint32_t alignment, uint8_t p
    if (num_bytes > space)
       num_bytes = space;
 
-   memset(buf->free_code_ptr, padding_value, num_bytes);
+   memset(JIT_CODE_BUFFER_WRITABLE(buf->free_code_ptr), padding_value, num_bytes);
    buf->free_code_ptr += num_bytes;
    buf->code_used     += num_bytes;
 }
@@ -192,6 +204,8 @@ void jit_code_buffer_flush_instruction_cache(void *address, uint32_t size)
 {
 #if defined(_WIN32)
    FlushInstructionCache(GetCurrentProcess(), address, size);
+#elif defined(HOST_SWITCH)
+   switch_code_publish(address, size);
 #elif defined(__APPLE__)
    /* Apple's own call. On iOS and tvOS the builtin below becomes a call
     * to a compiler-rt symbol those SDKs do not ship. */

@@ -26,12 +26,14 @@ static constexpr uint32_t INVALIDATE_THRESHOLD_TO_DISABLE_LINKING = 10;
 #ifdef WITH_RECOMPILER
 
 // Currently remapping the code buffer doesn't work in macOS or Haiku.
-#if !defined(__HAIKU__) && !defined(__APPLE__)
+// The Switch's system gives the memory.
+#if !defined(__HAIKU__) && !defined(__APPLE__) && !defined(HOST_SWITCH)
 #define USE_STATIC_CODE_BUFFER 1
 #endif
 
-#if defined(CPU_AARCH32)
+#if defined(CPU_AARCH32) || defined(HOST_SWITCH)
 // Use a smaller code buffer size on AArch32 to have a better chance of being in range.
+// The Switch 2 needs all of it twice.
 static constexpr uint32_t RECOMPILER_CODE_CACHE_SIZE = 16 * 1024 * 1024;
 static constexpr uint32_t RECOMPILER_FAR_CODE_CACHE_SIZE = 8 * 1024 * 1024;
 #else
@@ -222,26 +224,41 @@ static bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool i
 #endif
 #endif // WITH_RECOMPILER
 
+#ifdef WITH_RECOMPILER
+// Without memory for code the cached interpreter runs, without page faults the recompiler goes without fastmem.
+static void InitializeRecompiler()
+{
+  if (!SETTINGS_USING_RECOMPILER())
+    return;
+
+#ifdef USE_STATIC_CODE_BUFFER
+  const bool has_buffer = jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage),
+                                                     RECOMPILER_FAR_CODE_CACHE_SIZE, RECOMPILER_GUARD_SIZE);
+#else
+  const bool has_buffer = false;
+#endif
+  if (!has_buffer &&
+      !jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE))
+  {
+    Log_ErrorPrintf("No memory for the recompiler's code, using the cached interpreter");
+    g_settings.cpu_execution_mode = CPU_EXECUTION_MODE_CACHED_INTERPRETER;
+    return;
+  }
+
+  AllocateFastMap();
+
+  if (SETTINGS_USING_FASTMEM() && !InitializeFastmem())
+    g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
+
+  CompileDispatcher();
+  ResetFastMap();
+}
+#endif
+
 void Initialize()
 {
 #ifdef WITH_RECOMPILER
-  if (SETTINGS_USING_RECOMPILER())
-  {
-#ifdef USE_STATIC_CODE_BUFFER
-    const bool has_buffer = jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage),
-                                                     RECOMPILER_FAR_CODE_CACHE_SIZE, RECOMPILER_GUARD_SIZE);
-#else
-    const bool has_buffer = false;
-#endif
-    if (!has_buffer && !jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE)) { }
-
-    AllocateFastMap();
-
-    if (SETTINGS_USING_FASTMEM() && !InitializeFastmem()) { }
-
-    CompileDispatcher();
-    ResetFastMap();
-  }
+  InitializeRecompiler();
 #endif
 }
 
@@ -420,21 +437,7 @@ void Reinitialize()
   ShutdownFastmem();
   jit_code_buffer_destroy(&s_code_buffer);
 
-  if (SETTINGS_USING_RECOMPILER())
-  {
-
-#ifdef USE_STATIC_CODE_BUFFER
-    jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage), RECOMPILER_FAR_CODE_CACHE_SIZE,RECOMPILER_GUARD_SIZE);
-#else
-    jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE);
-#endif
-
-    if (SETTINGS_USING_FASTMEM() && !InitializeFastmem()) { }
-
-    AllocateFastMap();
-    CompileDispatcher();
-    ResetFastMap();
-  }
+  InitializeRecompiler();
 #endif
 }
 

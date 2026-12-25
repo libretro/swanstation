@@ -15,8 +15,12 @@
 #include "log.h"
 #include "platform.h"
 
+#include "switch_host.h"
+
 #if defined(_WIN32)
 #include "windows_headers.h"
+#elif defined(HOST_SWITCH)
+/* switch_host.c has the handler. */
 #elif defined(__linux__) || defined(__ANDROID__)
 #include <signal.h>
 #include <ucontext.h>
@@ -236,6 +240,9 @@ bool page_fault_handler_install(page_fault_callback_t callback)
       }
 #endif
    }
+#elif defined(HOST_SWITCH)
+   if (!switch_faults_install(callback))
+      return false;
 #else
    return false;
 #endif
@@ -252,6 +259,8 @@ bool page_fault_handler_remove(void)
 #if defined(USE_VEH)
    RemoveVectoredExceptionHandler(s_veh_handle);
    s_veh_handle = NULL;
+#elif defined(HOST_SWITCH)
+   switch_faults_remove();
 #elif defined(USE_SIGSEGV)
 #if defined(USE_SIGBUS)
    if (sigaction(SIGBUS, &s_old_sigbus_action, NULL) < 0)

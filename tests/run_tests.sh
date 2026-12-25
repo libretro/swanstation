@@ -108,10 +108,20 @@
 #                                     METAL_KEEP names a directory for the programs and the pictures,
 #                                     for tests/metal/mac_check.sh; METAL_ONLY picks pictures by name
 #
+# The Switch's memory for code and page faults (src/common/switch_host.c) are run
+# on Linux by a core for 64-bit ARM made with tests/switch, whose system.c says
+# what SWITCH_WAY and SWITCH_STATS do:
+#   make -f Makefile.libretro CPU_ARCH=aarch64 CC=aarch64-linux-gnu-gcc \
+#        CXX=aarch64-linux-gnu-g++ SWITCH_HOST_TEST=1
+#   CC=aarch64-linux-gnu-gcc FE_FASTMEM=LUT FE_OPTIONS=CPU_FastmemRewrite=true \
+#        RUN="qemu-aarch64-static -cpu cortex-a72 -L /usr/aarch64-linux-gnu" \
+#        tests/run_tests.sh swanstation_libretro.so bus
+#
 # UPDATE_EXPECTED=1 rewrites an expected file from the core under test.
 # Needs clang, ld.lld and llvm-objcopy for the MIPS test ROMs, python3, and a
 # host C compiler for the frontend. CC and FRONTEND_CFLAGS pick the host
-# compiler and its flags (match the core's sanitizers); FE_CPU and FE_FASTMEM
+# compiler and its flags (match the core's sanitizers), RUN what to run the
+# frontend with if the core is for another processor; FE_CPU and FE_FASTMEM
 # pick the core's CPU mode. A run fails on a nonzero exit, a sanitizer report
 # or a hang (TIMEOUT seconds per run, default 300).
 set -eu
@@ -164,7 +174,7 @@ run_rom()
   mkdir -p "$dir"
   python3 "$TESTS/guest/mkrom.py" "$WORK/$1.rom" "$dir/bios.bin" "$2" "$3"
   rc=0
-  FE_DIR="$dir" timeout "$TIMEOUT" "$WORK/frontend" "$CORE" "$4" ${5:-} > "$WORK/run.log" 2>&1 || rc=$?
+  FE_DIR="$dir" timeout "$TIMEOUT" ${RUN:-} "$WORK/frontend" "$CORE" "$4" ${5:-} > "$WORK/run.log" 2>&1 || rc=$?
   rm -rf "$dir"
   if [ $rc -ne 0 ] || grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer|WARNING: ThreadSanitizer" "$WORK/run.log"; then
     [ $rc -eq 124 ] && echo "timed out after $TIMEOUT s"
