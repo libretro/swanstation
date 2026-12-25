@@ -81,6 +81,9 @@
 #                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
 #   display                           pictures with borders that move about, drawn into the core's own
 #                                     buffer and into one the frontend lends: both must show the same
+#   display24                         a 24-bit picture shown from places where its lines run over the edge of
+#                                     VRAM: it must look the same from all of them
+#   vramwrite                         images written over pixels that the mask bit protects
 #   runahead                          a console running ahead of its input reset while the input changes:
 #                                     it must stay reset
 #   gamesettings                      what games change of the settings, and that nothing of it is left
@@ -660,6 +663,40 @@ EOF
     echo "display: $own"
     ;;
 
+  display24)
+    build_rom display_24bit
+    export FE_PICTURE=1
+    for mode in 0 1 2 3 4; do
+      # Only what is shown at the end: how long it takes to draw depends on nothing here.
+      if ! FE_PICTURE_LAST=1 RAMDUMP=0:1 run_rom display_24bit 1 "$mode" 60 ||
+        ! grep -q "^00000000 00c0ffee" "$WORK/run.log"; then
+        echo "display24: place $mode failed"
+        exit 1
+      fi
+      picture=$(grep "^picture:" "$WORK/run.log")
+      [ "$mode" = 0 ] && want=$picture
+      if [ "$picture" != "$want" ]; then
+        echo "display24: place 0: $want"
+        echo "display24: place $mode: $picture"
+        exit 1
+      fi
+    done
+    echo "display24: $want"
+    ;;
+
+  vramwrite)
+    build_rom vram_write
+    for t in true false; do
+      if ! FE_GPUTHREAD=$t RAMDUMP=0:3 run_rom vram_write 1 0 60 ||
+        ! grep -q "^00000000 00c0ffee" "$WORK/run.log" || ! grep -q "^00000004 00000000" "$WORK/run.log"; then
+        grep "^0000000" "$WORK/run.log" || true
+        echo "vramwrite: failed"
+        exit 1
+      fi
+    done
+    echo "vramwrite: passed"
+    ;;
+
   image)
     lrc="$TESTS/../dep/libretro-common"
     "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -DHAVE_RPNG -DHAVE_RJPEG -DHAVE_RBMP -DHAVE_RTGA -I"$lrc/include" \
@@ -733,6 +770,50 @@ EOF
         exit 1
       fi
       grep "^gl_run:" "$WORK/run.log"
+
+      # The same 24-bit picture from each place in VRAM, as in display24.
+      build_rom display_24bit
+      for mode in 0 1 2 3 4; do
+        python3 "$TESTS/guest/mkrom.py" "$WORK/display_24bit.rom" "$dir/bios.bin" 1 "$mode"
+        if ! GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 90 \
+          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+          swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+          cat "$WORK/run.log"
+          echo "opengl: $api, 24-bit place $mode failed"
+          exit 1
+        fi
+        picture=$(grep "^picture:" "$WORK/run.log")
+        [ "$mode" = 0 ] && want=$picture
+        if [ "$picture" != "$want" ]; then
+          echo "opengl: $api, 24-bit place 0: $want, place $mode: $picture"
+          exit 1
+        fi
+      done
+
+      # What the software renderer kept alongside reads back has to be what is on screen, also after a
+      # runahead went back to an earlier frame.
+      build_rom gpu_readback
+      for case in "0 true 0" "0 false 0" "1 true 2"; do
+        set -- $case
+        python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 "$1"
+        for soft in false true; do
+          if ! GLR_INPUT=$3 GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
+            "$WORK/disc.cue" 91 swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+            swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing="$2" \
+            swanstation_Main_RunaheadFrameCount="$3" \
+            swanstation_GPU_UseSoftwareRendererForReadbacks=$soft > "$WORK/run.log" 2>&1; then
+            cat "$WORK/run.log"
+            echo "opengl: $api, readback failed"
+            exit 1
+          fi
+          picture=$(grep "^picture:" "$WORK/run.log")
+          [ $soft = false ] && want=$picture
+          if [ "$picture" != "$want" ]; then
+            echo "opengl: $api, progressive $2, runahead $3: $want, with software readbacks $picture"
+            exit 1
+          fi
+        done
+      done
     done
     ;;
 

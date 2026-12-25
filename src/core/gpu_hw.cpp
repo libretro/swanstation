@@ -147,6 +147,21 @@ bool GPU_HW::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, boo
   if (!GPU::DoState(sw, host_texture, update_display))
     return false;
 
+  if (host_texture)
+  {
+    /* The texture does not have what the software renderer kept alongside. */
+    bool has_vram = (m_sw_renderer != nullptr);
+    state_do_bool(sw, &has_vram);
+    if (has_vram)
+    {
+      if (m_sw_renderer)
+        m_sw_renderer->Sync(false);
+      state_do_bytes(sw, m_vram_ptr, VRAM_SIZE);
+    }
+    if (sw->error)
+      return false;
+  }
+
   // invalidate the whole VRAM read texture when loading state
   if (sw->reading)
   {
@@ -1249,7 +1264,7 @@ void GPU_HW::FillBackendCommandParameters(GPUBackendCommand* cmd) const
   cmd->params.check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
   cmd->params.set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
   cmd->params.active_line_lsb = m_crtc_state.active_line_lsb;
-  cmd->params.interlaced_rendering = m_GPUSTAT.SkipDrawingToActiveField();
+  cmd->params.interlaced_rendering = IsInterlacedRenderingEnabled();
 }
 
 void GPU_HW::FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const

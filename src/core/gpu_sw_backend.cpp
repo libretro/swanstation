@@ -816,8 +816,10 @@ void GPU_SW_Backend::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t
       {
         // TODO: Handle unaligned reads...
         uint16_t* pixel_ptr = &dst_row_ptr[(x + col++) % VRAM_WIDTH];
+        /* A protected pixel uses up its word of the image all the same. */
+        const uint16_t src_pixel = *(src_ptr++);
         if (((*pixel_ptr) & mask_and) == 0)
-          *pixel_ptr = *(src_ptr++) | mask_or;
+          *pixel_ptr = src_pixel | mask_or;
       }
     }
   }

@@ -18,6 +18,8 @@
  * fails if the core does not ask for the API on offer, if no frame comes
  * out of the hardware framebuffer, or if the context has an error pending
  * after any frame. GLR_DIR is the system/save directory (default ".").
+ * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
+ * of all of them. GLR_INPUT=1 presses a button every few frames.
  * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
 #include <stdarg.h>
 #include <stdint.h>
@@ -50,6 +52,7 @@ typedef void         (*glr_fb_tex_t)(unsigned target, unsigned attachment, unsig
 typedef void         (*glr_fb_rb_t)(unsigned target, unsigned attachment, unsigned rbtarget, unsigned rb);
 typedef unsigned     (*glr_status_t)(unsigned target);
 typedef unsigned     (*glr_error_t)(void);
+typedef void         (*glr_read_t)(int x, int y, int w, int h, unsigned format, unsigned type, void *pixels);
 
 static char *opt_keys[64], *opt_vals[64];
 static int nopts;
@@ -59,6 +62,8 @@ static int want_gles;
 static unsigned host_fbo;
 static unsigned hw_frames;
 static unsigned unresolved;
+static unsigned picture_w, picture_h;
+static uint32_t picture_hash;
 
 static void log_cb(enum retro_log_level level, const char *fmt, ...)
 {
@@ -145,14 +150,50 @@ static bool environ_cb(unsigned cmd, void *data)
 
 static void video_cb(const void *d, unsigned w, unsigned h, size_t p)
 {
-   (void)w; (void)h; (void)p;
+   (void)p;
+   picture_w = 0;
    if (d == RETRO_HW_FRAME_BUFFER_VALID)
+   {
       hw_frames++;
+      picture_w = w;
+      picture_h = h;
+   }
 }
 static void audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
 static size_t audio_batch_cb(const int16_t *d, size_t f) { (void)d; return f; }
 static void input_poll_cb(void) { }
-static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id) { (void)p; (void)d; (void)i; (void)id; return 0; }
+static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
+{
+   /* A button that is held and let go */
+   static unsigned presses;
+   (void)i;
+   if (!getenv("GLR_INPUT") || !atoi(getenv("GLR_INPUT")) || p != 0 || d != RETRO_DEVICE_JOYPAD || id != RETRO_DEVICE_ID_JOYPAD_B)
+      return 0;
+   return (int16_t)((++presses / 5u) & 1u);
+}
+
+/* Adds the picture of the frame that just ran to the checksum, or starts it again with it */
+static void add_picture(int restart)
+{
+   glr_bind_t      bind_fb = (glr_bind_t)eglGetProcAddress("glBindFramebuffer");
+   glr_read_t      read_px = (glr_read_t)eglGetProcAddress("glReadPixels");
+   const size_t    size    = (size_t)picture_w * picture_h * 4;
+   unsigned char  *pixels  = size ? (unsigned char*)malloc(size) : NULL;
+   size_t          i;
+
+   if (!pixels)
+      return;
+   bind_fb(GLR_FRAMEBUFFER, host_fbo);
+   read_px(0, 0, (int)picture_w, (int)picture_h, GLR_RGBA, GLR_UNSIGNED_BYTE, pixels);
+   bind_fb(GLR_FRAMEBUFFER, 0);
+   if (restart)
+      picture_hash = 0;
+   picture_hash = (picture_hash * 16777619u + picture_w) * 16777619u + picture_h;
+   for (i = 0; i < size; i++)
+      if ((i & 3) != 3)
+         picture_hash = picture_hash * 16777619u + pixels[i];
+   free(pixels);
+}
 
 static void *load_file(const char *path, size_t *size)
 {
@@ -356,6 +397,8 @@ int main(int argc, char **argv)
             hw.context_reset();
          }
          retro_run();
+         if (getenv("GLR_PICTURE") && (i == frames - 1 || atoi(getenv("GLR_PICTURE")) > 1))
+            add_picture(atoi(getenv("GLR_PICTURE")) == 1);
          if ((err = get_error()) != 0)
          {
             fprintf(stderr, "gl_run: GL error 0x%04X after frame %d\n", err, i);
@@ -369,6 +412,7 @@ int main(int argc, char **argv)
       if (hw.context_destroy && getenv("GLR_DESTROY_LAST"))
          hw.context_destroy();
       retro_deinit();
+      free((void*)game.data);
    }
 
    if (!hw_frames)
@@ -378,5 +422,7 @@ int main(int argc, char **argv)
    }
    printf("gl_run: %s %u.%u, %u of %d frames from the hardware renderer, %u names unresolved\n",
          want_gles ? "OpenGL ES" : "OpenGL", hw.version_major, hw.version_minor, hw_frames, frames, unresolved);
+   if (getenv("GLR_PICTURE"))
+      printf("picture: sum %08x\n", (unsigned)picture_hash);
    return 0;
 }

@@ -44,7 +44,8 @@
  * FE_RESTORE=1 saves a state half way through and loads it at once.
  * FE_FRAMEBUFFER=1 lends the core a framebuffer to draw in, filled with junk
  *                         and with guard bytes behind it that must stay as they are.
- * FE_PICTURE=1 prints how many pictures there were and their checksum.
+ * FE_PICTURE=1 prints how many pictures there were and their checksum;
+ *                    FE_PICTURE_LAST=1 makes that the checksum of the last one alone.
  * FE_GAME=1 prints the title and code of the game and the console's region.
  * FE_RESET=n resets the console n frames before the end.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
@@ -277,6 +278,8 @@ static void video_cb(const void* data, unsigned w, unsigned h, size_t pitch)
   }
   if (!data || !getenv("FE_PICTURE"))
     return;
+  if (getenv("FE_PICTURE_LAST"))
+    picture_hash = 0;
   picture_hash = (picture_hash * 16777619u + w) * 16777619u + h;
   for (y = 0; y < h; y++)
   {

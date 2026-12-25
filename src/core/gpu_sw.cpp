@@ -437,7 +437,9 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
   const uint32_t rows = height >> interlaced_shift;
   dst_stride <<= interlaced_shift;
 
-  if ((src_x + width) <= VRAM_WIDTH && (src_y + (rows << interleaved_shift)) <= VRAM_HEIGHT)
+  /* Three bytes a pixel: the line is half as long again in VRAM as on screen. */
+  if ((src_x + (((skip_x + width) * 3 + 1) / 2)) <= VRAM_WIDTH &&
+      (src_y + (rows << interleaved_shift)) <= VRAM_HEIGHT)
   {
     const uint8_t* src_ptr = reinterpret_cast<const uint8_t*>(&m_vram_ptr[src_y * VRAM_WIDTH + src_x]) + (skip_x * 3);
     const uint32_t src_stride = (VRAM_WIDTH << interleaved_shift) * sizeof(uint16_t);
@@ -507,7 +509,7 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
         const uint32_t offset = (src_x + (((skip_x + col) * 3) / 2));
         const uint16_t s0 = src_row_ptr[offset % VRAM_WIDTH];
         const uint16_t s1 = src_row_ptr[(offset + 1) % VRAM_WIDTH];
-        const uint8_t shift = static_cast<uint8_t>(col & 1u) * 8;
+        const uint8_t shift = static_cast<uint8_t>((skip_x + col) & 1u) * 8;
         const uint32_t rgb = (((static_cast<uint32_t>(s1) << 16) | static_cast<uint32_t>(s0)) >> shift);
 
         if constexpr (display_format == HostDisplayPixelFormat::RGBA8)
@@ -520,11 +522,11 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
         }
         else if constexpr (display_format == HostDisplayPixelFormat::RGB565)
         {
-          *(dst_row_ptr++) = ((rgb >> 3) & 0x1F) | (((rgb >> 10) << 5) & 0x7E0) | (((rgb >> 19) << 11) & 0x3E0000);
+          *(dst_row_ptr++) = ((rgb << 8) & 0xF800) | ((rgb >> 5) & 0x7E0) | ((rgb >> 19) & 0x1F);
         }
         else if constexpr (display_format == HostDisplayPixelFormat::RGBA5551)
         {
-          *(dst_row_ptr++) = ((rgb >> 3) & 0x1F) | (((rgb >> 11) << 5) & 0x3E0) | (((rgb >> 19) << 10) & 0x1F0000);
+          *(dst_row_ptr++) = ((rgb << 7) & 0x7C00) | ((rgb >> 6) & 0x3E0) | ((rgb >> 19) & 0x1F);
         }
       }
 
@@ -598,7 +600,7 @@ void GPU_SW::UpdateDisplay()
       if (m_GPUSTAT.display_area_color_depth_24)
       {
         CopyOut24Bit(m_24bit_display_format, m_crtc_state.regs.X, vram_offset_y + field,
-                     m_crtc_state.display_vram_left - m_crtc_state.regs.X, display_width, display_height, field, true,
+                     (m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK, display_width, display_height, field, true,
                      m_GPUSTAT.vertical_resolution);
       }
       else
@@ -612,7 +614,7 @@ void GPU_SW::UpdateDisplay()
       if (m_GPUSTAT.display_area_color_depth_24)
       {
         CopyOut24Bit(m_24bit_display_format, m_crtc_state.regs.X, vram_offset_y,
-                     m_crtc_state.display_vram_left - m_crtc_state.regs.X, display_width, display_height, 0, false,
+                     (m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK, display_width, display_height, 0, false,
                      false);
       }
       else

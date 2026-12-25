@@ -427,7 +427,7 @@ void GPU_HW_Deko3D::UpdateDisplay()
     DK3D_PAIR(m_crtc_state.display_vram_width * frame_scale, m_crtc_state.display_vram_height * frame_scale);
   params.vram_offset[0] = m_crtc_state.regs.X * resolution_scale;
   params.vram_offset[1] = m_crtc_state.display_vram_top * resolution_scale + field_offset;
-  params.crop_left = (m_crtc_state.display_vram_left - m_crtc_state.regs.X) * resolution_scale;
+  params.crop_left = ((m_crtc_state.display_vram_left - m_crtc_state.regs.X) & VRAM_WIDTH_MASK) * resolution_scale;
   params.field_offset = field_offset;
   params.output_scale = frame_scale;
   params.source_dims = params.draw_dims;
