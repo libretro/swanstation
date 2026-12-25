@@ -54,7 +54,7 @@ TextureReplacements::TextureReplacements() = default;
 
 TextureReplacements::~TextureReplacements() = default;
 
-void TextureReplacements::SetGameID(std::string game_id)
+void TextureReplacements::SetGameID(const std::string& game_id)
 {
   if (m_game_id == game_id)
     return;
@@ -71,12 +71,11 @@ const TextureReplacementTexture* TextureReplacements::GetVRAMWriteReplacement(ui
   if (it == m_vram_write_replacements.end())
     return nullptr;
 
-  return LoadTexture(it->second);
+  return it->second.texture.IsValid() ? &it->second.texture : LoadTexture(it->second);
 }
 
 void TextureReplacements::Shutdown()
 {
-  m_texture_cache.clear();
   m_vram_write_replacements.clear();
   m_game_id.clear();
 }
@@ -97,29 +96,25 @@ TextureReplacementHash TextureReplacements::GetVRAMWriteHash(uint32_t width, uin
 
 void TextureReplacements::Reload()
 {
+  // Texels already decoded stay with the files that are still there.
+  VRAMWriteReplacementMap previous = std::move(m_vram_write_replacements);
   m_vram_write_replacements.clear();
 
   if (g_settings.texture_replacements.AnyReplacementsEnabled())
     FindTextures(GetSourceDirectory());
 
-  if (g_settings.texture_replacements.preload_textures)
-    PreloadTextures();
-
-  PurgeUnreferencedTexturesFromCache();
-}
-
-void TextureReplacements::PurgeUnreferencedTexturesFromCache()
-{
-  TextureCache old_map = std::move(m_texture_cache);
-  for (const auto& it : m_vram_write_replacements)
+  for (auto& it : m_vram_write_replacements)
   {
-    auto it2 = old_map.find(it.second);
-    if (it2 != old_map.end())
+    const auto old = previous.find(it.first);
+    if (old != previous.end() && old->second.filename == it.second.filename)
     {
-      m_texture_cache[it.second] = std::move(it2->second);
-      old_map.erase(it2);
+      it.second.texture = std::move(old->second.texture);
+      it.second.load_failed = old->second.load_failed;
     }
   }
+
+  if (g_settings.texture_replacements.preload_textures)
+    PreloadTextures();
 }
 
 bool TextureReplacements::ParseReplacementFilename(const std::string& filename,
@@ -188,11 +183,12 @@ void TextureReplacements::FindTextures(const std::string& dir)
         auto it = m_vram_write_replacements.find(hash);
         if (it != m_vram_write_replacements.end())
         {
-          Log_WarningPrintf("Duplicate VRAM write replacement: '%s' and '%s'", it->second.c_str(), fd.FileName.c_str());
+          Log_WarningPrintf("Duplicate VRAM write replacement: '%s' and '%s'", it->second.filename.c_str(),
+                            fd.FileName.c_str());
           continue;
         }
 
-        m_vram_write_replacements.emplace(hash, std::move(fd.FileName));
+        m_vram_write_replacements[hash].filename = std::move(fd.FileName);
       }
       break;
     }
@@ -201,22 +197,23 @@ void TextureReplacements::FindTextures(const std::string& dir)
   Log_InfoPrintf("Found %zu replacement VRAM writes for '%s'", m_vram_write_replacements.size(), m_game_id.c_str());
 }
 
-const TextureReplacementTexture* TextureReplacements::LoadTexture(const std::string& filename)
+const TextureReplacementTexture* TextureReplacements::LoadTexture(VRAMWriteReplacement& replacement)
 {
-  auto it = m_texture_cache.find(filename);
-  if (it != m_texture_cache.end())
-    return &it->second;
+  if (replacement.texture.IsValid())
+    return &replacement.texture;
+  if (replacement.load_failed)
+    return nullptr;
 
-  Common::RGBA8Image image;
-  if (!Common::LoadImageFromFile(&image, filename.c_str()))
+  if (!Common::LoadImageFromFile(&replacement.texture, replacement.filename.c_str()))
   {
-    Log_ErrorPrintf("Failed to load '%s'", filename.c_str());
+    Log_ErrorPrintf("Failed to load '%s'", replacement.filename.c_str());
+    replacement.load_failed = true;
     return nullptr;
   }
 
-  Log_InfoPrintf("Loaded '%s': %ux%u", filename.c_str(), image.GetWidth(), image.GetHeight());
-  it = m_texture_cache.emplace(filename, std::move(image)).first;
-  return &it->second;
+  Log_InfoPrintf("Loaded '%s': %ux%u", replacement.filename.c_str(), replacement.texture.GetWidth(),
+                 replacement.texture.GetHeight());
+  return &replacement.texture;
 }
 
 void TextureReplacements::PreloadTextures()
@@ -234,7 +231,7 @@ void TextureReplacements::PreloadTextures()
     last_update_time = Common::Timer::GetValue();                                                                     \
   }
 
-  for (const auto& it : m_vram_write_replacements)
+  for (auto& it : m_vram_write_replacements)
   {
     UPDATE_PROGRESS();
 

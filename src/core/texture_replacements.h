@@ -43,7 +43,7 @@ public:
   TextureReplacements();
   ~TextureReplacements();
 
-  void SetGameID(std::string game_id);
+  void SetGameID(const std::string& game_id);
 
   void Reload();
 
@@ -52,8 +52,16 @@ public:
   void Shutdown();
 
 private:
-  using VRAMWriteReplacementMap = std::unordered_map<TextureReplacementHash, std::string>;
-  using TextureCache = std::unordered_map<std::string, TextureReplacementTexture>;
+  // A replacement found on disk: its file, and its texels once a VRAM
+  // write has asked for them. A file that did not decode is not read again.
+  struct VRAMWriteReplacement
+  {
+    std::string filename;
+    TextureReplacementTexture texture;
+    bool load_failed = false;
+  };
+
+  using VRAMWriteReplacementMap = std::unordered_map<TextureReplacementHash, VRAMWriteReplacement>;
 
   static bool ParseReplacementFilename(const std::string& filename, TextureReplacementHash* replacement_hash,
                                        ReplacmentType* replacement_type);
@@ -64,13 +72,10 @@ private:
 
   void FindTextures(const std::string& dir);
 
-  const TextureReplacementTexture* LoadTexture(const std::string& filename);
+  const TextureReplacementTexture* LoadTexture(VRAMWriteReplacement& replacement);
   void PreloadTextures();
-  void PurgeUnreferencedTexturesFromCache();
 
   std::string m_game_id;
-
-  TextureCache m_texture_cache;
 
   VRAMWriteReplacementMap m_vram_write_replacements;
 };

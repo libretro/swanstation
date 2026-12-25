@@ -1013,12 +1013,15 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
   }
 
   Common::Error error;
-  std::string media_filename;
+  // The disc's path: the caller's, or read from the state into storage of
+  // its own when the caller names none.
+  std::string media_filename_storage;
+  const char* media_filename = "";
   std::unique_ptr<CDImage> media;
   if (media_path)
   {
     media_filename = media_path;
-    header.media_filename_length = static_cast<uint32_t>(media_filename.size());
+    header.media_filename_length = static_cast<uint32_t>(std::strlen(media_path));
     header.media_subimage_index = media_subimage_index;
   }
   if (header.media_filename_length > 0)
@@ -1027,37 +1030,39 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     {
       if (header.media_filename_length > state->GetSize())
         return false;
-      media_filename.resize(header.media_filename_length);
+      media_filename_storage.resize(header.media_filename_length);
       if (!state->SeekAbsolute(header.offset_to_media_filename) ||
-          !state->Read2(media_filename.data(), header.media_filename_length))
+          !state->Read2(media_filename_storage.data(), header.media_filename_length))
       {
         return false;
       }
+      media_filename = media_filename_storage.c_str();
     }
 
-    if (g_cdrom.HasMedia() && g_cdrom.GetMediaFileName() == media_filename)
+    const std::string_view media_filename_view(media_filename, header.media_filename_length);
+    if (g_cdrom.HasMedia() && g_cdrom.GetMediaFileName() == media_filename_view)
     {
-      Log_InfoPrintf("Re-using same media '%s'", media_filename.c_str());
       media = g_cdrom.RemoveMedia(false);
     }
     else
     {
       /* The path comes from the state file; only open content the frontend gave us. */
-      if (media_filename.find('\0') == std::string::npos && g_host_interface->IsKnownMediaPath(media_filename))
-        media = OpenCDImage(media_filename.c_str(), &error, false, ShouldCheckForImagePatches());
+      if (std::strlen(media_filename) == header.media_filename_length &&
+          g_host_interface->IsKnownMediaPath(media_filename_view))
+        media = OpenCDImage(media_filename, &error, false, ShouldCheckForImagePatches());
       else
         error.SetMessage("not part of the loaded content");
       if (!media)
       {
         g_host_interface->ReportFormattedError(
           g_host_interface->TranslateString("System", "Failed to open CD image '%s' used by save state: %s."),
-          media_filename.c_str(), error.GetCodeAndMessage().GetCharArray());
+          media_filename, error.GetCodeAndMessage().GetCharArray());
         return false;
       }
     }
   }
 
-  UpdateRunningGame(media_filename.c_str(), media.get());
+  UpdateRunningGame(media_filename, media.get());
 
   if (media && header.version >= 51)
   {
@@ -1069,12 +1074,12 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
       g_host_interface->ReportFormattedError(
         g_host_interface->TranslateString("System",
                                           "Failed to switch to subimage %u in CD image '%s' used by save state: %s."),
-        header.media_subimage_index + 1u, media_filename.c_str(), error.GetCodeAndMessage().GetCharArray());
+        header.media_subimage_index + 1u, media_filename, error.GetCodeAndMessage().GetCharArray());
       return false;
     }
     else
     {
-      Log_InfoPrintf("Switched to subimage %u in '%s'", header.media_subimage_index, media_filename.c_str());
+      Log_InfoPrintf("Switched to subimage %u in '%s'", header.media_subimage_index, media_filename);
     }
   }
 

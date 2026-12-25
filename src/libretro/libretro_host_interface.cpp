@@ -54,7 +54,7 @@ struct DiskStateHeader
   uint32_t path_length;
 };
 
-std::optional<uint32_t> FindDiskImage(const HostInterface::DiskControlInfo& info, const std::string& path,
+std::optional<uint32_t> FindDiskImage(const HostInterface::DiskControlInfo& info, const std::string_view& path,
                                       uint32_t preferred_index)
 {
   if (preferred_index < info.image_count && info.image_paths[preferred_index] == path)
@@ -995,18 +995,19 @@ bool HostInterface::retro_serialize(void* data, size_t size)
 {
   if (!data || size > UINT32_MAX)
     return false;
-  std::unique_ptr<ByteStream> stream = ByteStream_CreateMemoryStream(data, static_cast<uint32_t>(size));
-  if (!System::SaveState(stream.get()))
+  // The state is written straight into the frontend's buffer.
+  MemoryByteStream stream(data, static_cast<uint32_t>(size));
+  if (!System::SaveState(&stream))
     return false;
 
   const DiskControlInfo& info = m_disk_control_info;
   const bool no_disc = info.image_index >= info.image_count;
-  const std::string path = no_disc ? std::string() : info.image_paths[info.image_index];
+  const std::string_view path = no_disc ? std::string_view() : std::string_view(info.image_paths[info.image_index]);
   const DiskStateHeader header{DISK_STATE_MAGIC, DISK_STATE_VERSION,
                                (System::IsMediaTrayOpen() ? DISK_STATE_EJECTED : 0u) | (no_disc ? DISK_STATE_NO_DISC : 0u) |
                                  (info.has_sub_images ? DISK_STATE_CONTAINER : 0u),
                                info.image_index, static_cast<uint32_t>(path.size())};
-  return stream->Write2(&header, sizeof(header)) && stream->Write2(path.data(), header.path_length);
+  return stream.Write2(&header, sizeof(header), nullptr) && stream.Write2(path.data(), header.path_length, nullptr);
 }
 
 bool HostInterface::retro_unserialize(const void* data, size_t size)
@@ -1025,7 +1026,9 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
 
   DiskControlInfo& info = m_disk_control_info;
   uint32_t selected_index = info.image_index;
-  std::string media_path;
+  // The disc a state names is borrowed: its path from the state itself, the
+  // image it resolves to from the disk control list.
+  const std::string* media_path = nullptr;
   const char* media_override = nullptr;
   uint32_t media_subimage_index = 0;
   uint64_t trailer_magic = 0;
@@ -1043,10 +1046,10 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
         header.path_length > size - data_end - sizeof(header))
       return false;
 
-    std::string path(reinterpret_cast<const char*>(data) + data_end + sizeof(header), header.path_length);
+    const std::string_view path(reinterpret_cast<const char*>(data) + data_end + sizeof(header), header.path_length);
     const bool no_disc = (header.flags & DISK_STATE_NO_DISC) != 0;
     const bool ejected = (header.flags & DISK_STATE_EJECTED) != 0;
-    if (path.find('\0') != std::string::npos || no_disc != path.empty() ||
+    if (path.find('\0') != std::string_view::npos || no_disc != path.empty() ||
         (state_header.media_filename_length != 0) != (!no_disc && !ejected))
       return false;
 
@@ -1062,11 +1065,11 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
       selected_index = index.value();
       if (!ejected)
       {
-        media_path = info.has_sub_images ? info.sub_images_parent_path : info.image_paths[selected_index];
+        media_path = info.has_sub_images ? &info.sub_images_parent_path : &info.image_paths[selected_index];
         media_subimage_index = info.has_sub_images ? selected_index : 0;
       }
     }
-    media_override = media_path.c_str();
+    media_override = media_path ? media_path->c_str() : "";
   }
   else if (state_header.media_filename_length != 0)
   {
@@ -1102,9 +1105,9 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
     if (!index.has_value())
       return false;
     selected_index = index.value();
-    media_path = info.has_sub_images ? info.sub_images_parent_path : info.image_paths[selected_index];
+    media_path = info.has_sub_images ? &info.sub_images_parent_path : &info.image_paths[selected_index];
     media_subimage_index = info.has_sub_images ? selected_index : 0;
-    media_override = media_path.c_str();
+    media_override = media_path->c_str();
   }
   // Ask the frontend whether this load is for runahead / rewind / netplay
   // rollback or a normal disk load. The runahead flavours guarantee the
@@ -1126,8 +1129,8 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
    * because they can happen every frame; LoadState resets the system if one of those states is rejected. */
   const bool restore_on_failure = !is_memory_state && ctx != RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
 
-  std::unique_ptr<ByteStream> stream = ByteStream_CreateReadOnlyMemoryStream(data, static_cast<uint32_t>(size));
-  if (!System::LoadState(stream.get(), is_memory_state, restore_on_failure, media_override, media_subimage_index))
+  ReadOnlyMemoryByteStream stream(data, static_cast<uint32_t>(size));
+  if (!System::LoadState(&stream, is_memory_state, restore_on_failure, media_override, media_subimage_index))
     return false;
 
   info.image_index = selected_index;
@@ -2517,7 +2520,7 @@ bool HostInterface::DiskControlSetInitialImage(unsigned index, const char* path)
   return true;
 }
 
-bool HostInterface::IsKnownMediaPath(const std::string& path) const
+bool HostInterface::IsKnownMediaPath(const std::string_view& path) const
 {
   size_t i;
   if (path.empty())
