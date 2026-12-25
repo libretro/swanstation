@@ -1,15 +1,26 @@
 #include "bios.h"
 
+#include <stdlib.h>
 #include <string.h>
 
+#include <compat/posix_string.h>
+#include <file/file_path.h>
 #include <lrc_hash.h>
+#include <retro_dirent.h>
 #include <streams/file_stream.h>
+
+#include "common/log.h"
+#include "settings.h"
+
+#define BIOS_MAX_PATH 2048
 
 #define ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
 /* OpenBIOS keeps changing, so it goes by its name in the image. */
 static const char s_openbios_magic[8] = {'O', 'p', 'e', 'n', 'B', 'I', 'O', 'S'};
 #define OPENBIOS_MAGIC_OFFSET 0x78
+
+static const char s_channel[] = "BIOS";
 
 static const bios_info_t s_openbios_info = {"OpenBIOS", CONSOLE_REGION_AUTO, false, {0}};
 
@@ -136,6 +147,52 @@ const bios_info_t *bios_info(const uint8_t *image)
    if (memcmp(image + OPENBIOS_MAGIC_OFFSET, s_openbios_magic, sizeof(s_openbios_magic)) == 0)
       return &s_openbios_info;
    return info_for_hash(image);
+}
+
+bool bios_find_image(ConsoleRegion region, const char *directory, uint8_t *image)
+{
+   char               path[BIOS_MAX_PATH];
+   const char        *region_name   = settings_console_region_display_name(region);
+   const bios_info_t *fallback_info = NULL; /* of another region */
+   char              *fallback      = NULL;
+   RDIR              *dir           = retro_opendir_include_hidden(directory, true);
+
+   Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "Searching for a %s BIOS in '%s'...", region_name, directory);
+
+   while (dir && retro_readdir(dir))
+   {
+      const bios_info_t *info;
+      const char        *name = retro_dirent_get_name(dir);
+
+      /* A path that is cut off names another file, and is not one of the right size. */
+      fill_pathname_join_special(path, directory, name, sizeof(path));
+      if (retro_dirent_is_dir(dir, path) || !bios_load_image(path, image) || !(info = bios_info(image)))
+         continue;
+
+      if (info->region == CONSOLE_REGION_AUTO || info->region == region)
+      {
+         Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "Using BIOS '%s': %s", name, info->description);
+         retro_closedir(dir);
+         free(fallback);
+         return true;
+      }
+      if (!fallback && (fallback = strdup(path)) != NULL)
+         fallback_info = info;
+   }
+   if (dir)
+      retro_closedir(dir);
+
+   /* Others may have been read over it. */
+   if (!fallback || !bios_load_image(fallback, image))
+   {
+      free(fallback);
+      Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "No BIOS image found for %s region", region_name);
+      return false;
+   }
+   Log_Writef(s_channel, s_channel, LOGLEVEL_WARNING, "Falling back to possibly-incompatible image '%s': %s", fallback,
+         fallback_info->description);
+   free(fallback);
+   return true;
 }
 
 static void patch(uint8_t *image, uint32_t address, uint32_t instruction)

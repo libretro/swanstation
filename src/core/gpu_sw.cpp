@@ -3,7 +3,6 @@
 #include "common/make_array.h"
 #include "common/platform.h"
 #include "host_display.h"
-#include "system.h"
 #include <algorithm>
 #include <cstring>
 #if defined(CPU_X64)

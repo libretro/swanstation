@@ -4,7 +4,7 @@
 #include "gpu_sw_backend.h"
 #include "pgxp.h"
 #include "settings.h"
-#include "system.h"
+#include "host_interface.h"
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -65,14 +65,12 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
 
   if (m_multisamples != g_settings.gpu_multisamples)
   {
-    g_host_interface->AddFormattedOSDMessage(
-      20.0f, g_host_interface->TranslateString("OSDMessage", "%ux MSAA is not supported, using %ux instead."),
-      g_settings.gpu_multisamples, m_multisamples);
+    host_osd_message(20.0f, "%ux MSAA is not supported, using %ux instead.",
+                     g_settings.gpu_multisamples, m_multisamples);
   }
   if (!m_per_sample_shading && g_settings.gpu_per_sample_shading)
   {
-    g_host_interface->AddOSDMessage(
-      g_host_interface->TranslateStdString("OSDMessage", "SSAA is not supported, using MSAA instead."), 20.0f);
+    host_osd_message(20.0f, "SSAA is not supported, using MSAA instead.");
   }
   if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
   {
@@ -81,10 +79,8 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   if (!m_supports_adaptive_downsampling && g_settings.gpu_resolution_scale > 1 &&
       g_settings.gpu_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
-    g_host_interface->AddOSDMessage(
-      g_host_interface->TranslateStdString(
-        "OSDMessage", "Adaptive downsampling is not supported with the current renderer, using box filter instead."),
-      20.0f);
+    host_osd_message(20.0f,
+                     "Adaptive downsampling is not supported with the current renderer, using box filter instead.");
   }
 
   m_pgxp_depth_buffer = SETTINGS_USING_PGXP_DEPTH_BUFFER();

@@ -7,6 +7,7 @@
 #include <streams/file_stream.h>
 
 #include "c_bridge.h"
+#include "system.h"
 #include "common/log.h"
 
 /* A changed card is saved this long after the last write to it, which is
@@ -123,7 +124,7 @@ static void save_event_callback(void *param, TickCount ticks, TickCount ticks_la
 static memory_card_t *memory_card_new(void)
 {
    memory_card_t *card = (memory_card_t*)calloc(1, sizeof(*card));
-   const TickCount save_delay = system_ticks_per_second() * SAVE_DELAY_IN_SECONDS;
+   const TickCount save_delay = g_system.ticks_per_second * SAVE_DELAY_IN_SECONDS;
 
    if (!card)
       return NULL;
@@ -311,7 +312,7 @@ bool memory_card_transfer(memory_card_t *card, uint8_t data_in, uint8_t *data_ou
             card->sector_offset = 0;
             /* Saved a while from now, unless that is pending or there is no file. */
             if (card->changed && !card->save_event.active && card->filename)
-               timing_event_schedule(&card->save_event, system_ticks_per_second() * SAVE_DELAY_IN_SECONDS);
+               timing_event_schedule(&card->save_event, g_system.ticks_per_second * SAVE_DELAY_IN_SECONDS);
          }
       }
       break;

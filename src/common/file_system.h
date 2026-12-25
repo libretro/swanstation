@@ -19,8 +19,6 @@
 #define FS_OSPATH_SEPARATOR_STR "/"
 #endif
 
-inline constexpr uint32_t FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY = 1;
-
 inline constexpr uint32_t FILESYSTEM_FIND_RECURSIVE = (1 << 0), FILESYSTEM_FIND_RELATIVE_PATHS = (1 << 1),
                      FILESYSTEM_FIND_HIDDEN_FILES = (1 << 2),
                      FILESYSTEM_FIND_FILES = (1 << 4);
@@ -34,25 +32,6 @@ struct FILESYSTEM_FIND_DATA
 namespace FileSystem {
 
 using FindResultsArray = std::vector<FILESYSTEM_FIND_DATA>;
-
-// builds a path relative to the specified file
-std::string BuildRelativePath(const std::string_view& filename, const std::string_view& new_filename);
-
-/// Returns true if the specified path is an absolute path (C:\Path on Windows or /path on Unix).
-bool IsAbsolutePath(const std::string_view& path);
-
-/// Removes the extension of a filename.
-std::string_view StripExtension(const std::string_view& path);
-
-/// Replaces the extension of a filename with another.
-std::string ReplaceExtension(const std::string_view& path, const std::string_view& new_extension);
-
-/// Returns the display name of a filename. Usually this is the same as the path, except on Android
-/// where it resolves a content URI to its name.
-std::string GetDisplayNameFromPath(const std::string_view& path);
-
-/// Returns the file title (less the extension and path) from a filename.
-std::string_view GetFileTitleFromPath(const std::string_view& path);
 
 // search for files
 bool FindFiles(const char* Path, const char* Pattern, uint32_t Flags, FindResultsArray* pResults);

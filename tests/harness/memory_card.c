@@ -15,8 +15,8 @@
 #include <file/file_path.h>
 #include <streams/file_stream.h>
 
-#include "../../src/core/c_bridge.h"
 #include "../../src/core/memory_card.h"
+#include "../../src/core/system.h"
 
 static int s_failures;
 static int s_scheduled;
@@ -32,7 +32,7 @@ static int s_scheduled;
    } while (0)
 
 /* Stand-ins: the save event is only ever scheduled here, never run. */
-TickCount system_ticks_per_second(void) { return PSX_MASTER_CLOCK; }
+system_info_t g_system = {SYSTEM_STATUS_RUNNING, CONSOLE_REGION_NTSC_U, PSX_MASTER_CLOCK, PSX_MASTER_CLOCK / 10, 1, 60.0f};
 
 void timing_event_init(timing_event_t *event, const char *name, TickCount period, TickCount interval,
       timing_event_callback_t callback, void *callback_param, bool activate)

@@ -6,9 +6,9 @@
 #include "host_display.h"
 #include "shader_cache_version.h"
 #include "core/host_interface.h"
+#include <optional>
 #include <cstring>
 #include <libretro.h>
-#include "system.h"
 #include "texture_replacements.h"
 Log_SetChannel(GPU_HW_OpenGL);
 
@@ -483,7 +483,7 @@ bool LibretroOpenGLHostDisplay::Render()
 
   const GLuint fbo = static_cast<GLuint>(
     static_cast<retro_hw_render_callback*>(m_window_info.display_connection)->get_current_framebuffer());
-  const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
+  const uint32_t resolution_scale = HOST_RESOLUTION_SCALE();
   const uint32_t display_width = static_cast<uint32_t>(m_display_width) * resolution_scale;
   const uint32_t display_height = static_cast<uint32_t>(m_display_height) * resolution_scale;
   // Lightgun state was cached at controller-update time; do NOT call
@@ -1194,7 +1194,9 @@ bool GPU_HW_OpenGL::CompilePrograms()
   // re-opening would double-count m_index and leak file handles.
   if (!m_shader_cache.IsOpen())
   {
-    m_shader_cache.Open(IsGLES(), g_host_interface->GetShaderCacheBasePath(), SHADER_CACHE_VERSION);
+    char directory[2048];
+    host_shader_cache_directory(directory, sizeof(directory));
+    m_shader_cache.Open(IsGLES(), directory, SHADER_CACHE_VERSION);
   }
   GL::ShaderCache& shader_cache = m_shader_cache;
 

@@ -4,7 +4,6 @@
 #include "common/string_util.h"
 #include "dma.h"
 #include "host_display.h"
-#include "host_interface.h"
 #include "interrupt_controller.h"
 #include "settings.h"
 #include "system.h"
@@ -36,7 +35,7 @@ bool GPU::Initialize(HostDisplay* host_display)
     true);
   m_fifo_size = g_settings.gpu_fifo_size;
   m_max_run_ahead = g_settings.gpu_max_run_ahead;
-  m_console_is_pal = System::IsPALRegion();
+  m_console_is_pal = (g_system.region == CONSOLE_REGION_PAL);
   UpdateCRTCConfig();
   return true;
 }
@@ -47,10 +46,10 @@ void GPU::UpdateSettings()
   m_fifo_size = g_settings.gpu_fifo_size;
   m_max_run_ahead = g_settings.gpu_max_run_ahead;
 
-  if (m_force_ntsc_timings != g_settings.gpu_force_ntsc_timings || m_console_is_pal != System::IsPALRegion())
+  if (m_force_ntsc_timings != g_settings.gpu_force_ntsc_timings || m_console_is_pal != (g_system.region == CONSOLE_REGION_PAL))
   {
     m_force_ntsc_timings = g_settings.gpu_force_ntsc_timings;
-    m_console_is_pal = System::IsPALRegion();
+    m_console_is_pal = (g_system.region == CONSOLE_REGION_PAL);
     UpdateCRTCConfig();
   }
 
@@ -99,7 +98,7 @@ void GPU::SoftReset()
   m_GPUSTAT.horizontal_resolution_2 = 0;
   m_GPUSTAT.horizontal_resolution_1 = 0;
   m_GPUSTAT.vertical_resolution = false;
-  m_GPUSTAT.pal_mode = System::IsPALRegion();
+  m_GPUSTAT.pal_mode = (g_system.region == CONSOLE_REGION_PAL);
   m_GPUSTAT.display_area_color_depth_24 = false;
   m_GPUSTAT.vertical_interlace = false;
   m_GPUSTAT.display_disable = true;
@@ -521,7 +520,7 @@ float GPU::ComputeVerticalFrequency() const
   const TickCount ticks_per_frame = cs.horizontal_total * cs.vertical_total;
   TickCount fractional_ticks = 0;
   return static_cast<float>(
-    static_cast<double>(SystemTicksToCRTCTicks(System::g_ticks_per_second, &fractional_ticks)) /
+    static_cast<double>(SystemTicksToCRTCTicks(g_system.ticks_per_second, &fractional_ticks)) /
     static_cast<double>(ticks_per_frame));
 }
 
@@ -577,7 +576,7 @@ void GPU::UpdateCRTCConfig()
     cs.current_scanline %= PAL_TOTAL_LINES;
     cs.horizontal_total = PAL_TICKS_PER_LINE;
     cs.horizontal_sync_start = PAL_HSYNC_TICKS;
-    cs.current_tick_in_scanline %= System::ScaleTicksToOverclock(PAL_TICKS_PER_LINE);
+    cs.current_tick_in_scanline %= system_scale_ticks_to_overclock(PAL_TICKS_PER_LINE);
   }
   else
   {
@@ -585,7 +584,7 @@ void GPU::UpdateCRTCConfig()
     cs.current_scanline %= NTSC_TOTAL_LINES;
     cs.horizontal_total = NTSC_TICKS_PER_LINE;
     cs.horizontal_sync_start = NTSC_HSYNC_TICKS;
-    cs.current_tick_in_scanline %= System::ScaleTicksToOverclock(NTSC_TICKS_PER_LINE);
+    cs.current_tick_in_scanline %= system_scale_ticks_to_overclock(NTSC_TICKS_PER_LINE);
   }
 
   cs.in_hblank = (cs.current_tick_in_scanline >= cs.horizontal_sync_start);
@@ -619,12 +618,12 @@ void GPU::UpdateCRTCConfig()
   }
 
   cs.horizontal_display_start =
-    static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_display_start)));
+    static_cast<uint16_t>(system_scale_ticks_to_overclock(static_cast<TickCount>(cs.horizontal_display_start)));
   cs.horizontal_display_end =
-    static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_display_end)));
-  cs.horizontal_total = static_cast<uint16_t>(System::ScaleTicksToOverclock(static_cast<TickCount>(cs.horizontal_total)));
+    static_cast<uint16_t>(system_scale_ticks_to_overclock(static_cast<TickCount>(cs.horizontal_display_end)));
+  cs.horizontal_total = static_cast<uint16_t>(system_scale_ticks_to_overclock(static_cast<TickCount>(cs.horizontal_total)));
 
-  System::SetVerticalFrequency(ComputeVerticalFrequency());
+  g_system.vertical_frequency = ComputeVerticalFrequency();
 
   UpdateCRTCDisplayParameters();
   UpdateCRTCTickEvent();
@@ -927,7 +926,7 @@ void GPU::CRTCTickEvent(TickCount ticks)
         // flush any pending draws and "scan out" the image
         FlushRender();
         UpdateDisplay();
-        System::FrameDone();
+        system_frame_done();
 
         // switch fields early. this is needed so we draw to the correct one.
         if (m_GPUSTAT.InInterleaved480iMode())

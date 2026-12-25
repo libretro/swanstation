@@ -4,7 +4,7 @@
 #include "cpu_core.h"
 #include "cpu_core_private.h"
 #include "host_display.h"
-#include "host_interface.h"
+#include "c_bridge.h"
 #include "pgxp.h"
 #include "settings.h"
 #include "timing_event.h"
@@ -191,15 +191,15 @@ void UpdateAspectRatio()
   {
     case DISPLAY_ASPECT_RATIO_MATCH_WINDOW:
     {
-      const HostDisplay* display = g_host_interface->GetDisplay();
-      if (!display)
+      const uint32_t window = host_display_window_size();
+      if (HOST_SIZE_WIDTH(window) == 0 || HOST_SIZE_HEIGHT(window) == 0)
       {
         s_aspect_ratio = DISPLAY_ASPECT_RATIO_R4_3;
         return;
       }
 
-      num = display->GetWindowWidth();
-      denom = display->GetWindowHeight();
+      num = HOST_SIZE_WIDTH(window);
+      denom = HOST_SIZE_HEIGHT(window);
     }
     break;
 

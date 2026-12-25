@@ -811,6 +811,19 @@ size_t cd_image_get_sub_image_metadata(const cd_image_t *image, uint32_t index, 
    return image->vt->get_sub_image_metadata ? image->vt->get_sub_image_metadata(image, index, type, out, out_size) : 0;
 }
 
+char *cd_image_copy_sub_image_metadata(const cd_image_t *image, uint32_t index, const char *type)
+{
+   const size_t size = 4096;
+   char        *out  = (char*)malloc(size);
+
+   if (out && cd_image_get_sub_image_metadata(image, index, type, out, size) == 0)
+   {
+      free(out);
+      out = NULL;
+   }
+   return out;
+}
+
 /* Fills in a pregap index for a track; the caller adds where it is in the file, if it is. */
 static void cd_index_init_pregap(cd_index_t *index, cd_lba_t disc_lba, uint32_t frames, uint32_t track_number,
       enum cd_track_mode mode, uint8_t control)

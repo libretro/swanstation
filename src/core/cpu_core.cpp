@@ -5,10 +5,8 @@
 #include "cpu_core_private.h"
 #include "cpu_recompiler_thunks.h"
 #include "gte.h"
-#include "host_interface.h"
 #include "pgxp.h"
 #include "settings.h"
-#include "system.h"
 #include "timing_event.h"
 
 namespace CPU {
@@ -125,7 +123,7 @@ bool DoState(state_wrapper_t* sw)
      * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
     if (g_state.load_delay_reg > CPU_REG_COUNT || g_state.next_load_delay_reg > CPU_REG_COUNT ||
         (g_state.regs.pc & 3u) != 0 || (g_state.regs.npc & 3u) != 0 || g_state.pending_ticks < 0 ||
-        g_state.pending_ticks > System::MASTER_CLOCK)
+        g_state.pending_ticks > PSX_MASTER_CLOCK)
     {
       return false;
     }

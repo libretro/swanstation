@@ -5,6 +5,7 @@
 
 #include "bus.h"
 #include "c_bridge.h"
+#include "system.h"
 #include "common/log.h"
 #include "controller.h"
 #include "cpu_core.h"
@@ -873,7 +874,7 @@ static void run_cheat(const cheat_t *cheat)
 
          case CODE_DELAY_ACTIVATION:
             /* 4000 to 5000 is 20 to 30 seconds from the start. */
-            if ((system_frame_number() * 10) / 3 < low)
+            if ((g_system.frame_number * 10) / 3 < low)
                return;
             break;
 

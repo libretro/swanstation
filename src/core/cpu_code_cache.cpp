@@ -481,7 +481,7 @@ CodeBlock* LookupBlock(CodeBlockKey key, bool allow_flush)
   }
 
   CodeBlock* block = new CodeBlock(key);
-  block->recompile_frame_number = System::GetFrameNumber();
+  block->recompile_frame_number = g_system.frame_number;
 
   if (CompileBlock(block, allow_flush))
   {
@@ -534,7 +534,7 @@ recompile:
   RemoveBlockFromHostCodeMap(block);
 #endif
 
-  const uint32_t frame_number = System::GetFrameNumber();
+  const uint32_t frame_number = g_system.frame_number;
   const uint32_t frame_diff = frame_number - block->recompile_frame_number;
   if (frame_diff <= RECOMPILE_FRAMES_TO_FALL_BACK_TO_INTERPRETER)
   {
@@ -751,7 +751,7 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 
   if (block->can_link)
   {
-    const uint32_t frame_number = System::GetFrameNumber();
+    const uint32_t frame_number = g_system.frame_number;
     if (allow_frame_invalidation)
     {
       const uint32_t frame_diff = frame_number - block->invalidate_frame_number;

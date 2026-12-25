@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "c_bridge.h"
+#include "host_interface.h"
+#include "libretro/libretro_options.h"
+#include "system.h"
 
 /* The states of the controllers that only have one command. After the ID and
  * the buttons come up to four more bytes. */
@@ -57,7 +60,7 @@ static void set_analog_mode(controller_t *c, bool enabled)
    if (c->analog_mode == enabled)
       return;
 
-   host_controller_message(enabled ? "Controller %u switched to analog mode."
+   host_osd_message(5.0f, enabled ? "Controller %u switched to analog mode."
                                    : "Controller %u switched to digital mode.", c->index + 1);
    c->analog_mode = enabled;
 }
@@ -75,7 +78,7 @@ static void process_analog_mode_toggle(controller_t *c)
 {
    if (c->analog_locked)
    {
-      host_controller_message(c->analog_mode ? "Controller %u is locked to analog mode by the game."
+      host_osd_message(5.0f, c->analog_mode ? "Controller %u is locked to analog mode by the game."
                                              : "Controller %u is locked to digital mode by the game.", c->index + 1);
       return;
    }
@@ -139,39 +142,38 @@ void controller_load_settings(controller_t *c)
    {
       case CONTROLLER_TYPE_ANALOG_CONTROLLER:
       {
-         float scale = host_get_float_setting(section, "AxisScale", 1.33f);
+         float scale = libretro_option_float(section, "AxisScale", 1.33f);
          if (scale < 0.0f)
             scale = -scale;
          c->axis_scale                  = CLAMP(scale, 0.01f, 1.50f);
-         c->force_analog                = host_get_bool_setting(section, "ForceAnalog", false);
-         c->analog_dpad_in_digital_mode = host_get_bool_setting(section, "AnalogDPadInDigitalMode", false);
+         c->force_analog                = libretro_option_bool(section, "ForceAnalog", false);
+         c->analog_dpad_in_digital_mode = libretro_option_bool(section, "AnalogDPadInDigitalMode", false);
       }
       break;
 
       case CONTROLLER_TYPE_ANALOG_JOYSTICK:
       {
-         const float scale = host_get_float_setting(section, "AxisScale", 1.33f);
+         const float scale = libretro_option_float(section, "AxisScale", 1.33f);
          c->axis_scale     = CLAMP(scale, 0.01f, 1.50f);
       }
       break;
 
       case CONTROLLER_TYPE_NAMCO_GUNCON:
-         c->x_scale = host_get_float_setting(section, "XScale", 1.0f);
-         c->y_scale = host_get_float_setting(section, "YScale", 1.0f);
+         c->x_scale = libretro_option_float(section, "XScale", 1.0f);
+         c->y_scale = libretro_option_float(section, "YScale", 1.0f);
          break;
 
       case CONTROLLER_TYPE_NEGCON:
       case CONTROLLER_TYPE_NEGCON_RUMBLE:
       {
-         char response[16];
-         host_get_string_setting(section, "TwistResponse", response, sizeof(response));
+         const char *response = libretro_option_string(section, "TwistResponse", "");
          if (!strcmp(response, "quadratic"))
             c->twist_response = TWIST_RESPONSE_QUADRATIC;
          else if (!strcmp(response, "cubic"))
             c->twist_response = TWIST_RESPONSE_CUBIC;
          else
             c->twist_response = TWIST_RESPONSE_LINEAR;
-         c->steering_deadzone = host_get_float_setting(section, "SteeringDeadzone", 0.10f);
+         c->steering_deadzone = libretro_option_float(section, "SteeringDeadzone", 0.10f);
       }
       break;
 
@@ -181,7 +183,7 @@ void controller_load_settings(controller_t *c)
 
    if (HAS_COMMANDS(c))
    {
-      const uint32_t bias = (uint32_t)host_get_int_setting(section, "VibrationBias", 8);
+      const uint32_t bias = (uint32_t)libretro_option_int(section, "VibrationBias", 8);
       c->rumble_bias      = (uint8_t)((bias < 255) ? bias : 255);
    }
 }
@@ -298,7 +300,7 @@ bool controller_do_state(controller_t *c, state_wrapper_t *sw)
       STATE_DO(sw, c->state);
 
       if (sw->reading && old_analog_mode != c->analog_mode)
-         host_controller_message(c->analog_mode ? "Controller %u switched to analog mode."
+         host_osd_message(5.0f, c->analog_mode ? "Controller %u switched to analog mode."
                                                 : "Controller %u switched to digital mode.", c->index + 1);
       return true;
    }

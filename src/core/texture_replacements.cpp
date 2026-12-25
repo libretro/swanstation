@@ -3,7 +3,6 @@
 #include "common/log.h"
 #include "common/platform.h"
 #include "common/string_util.h"
-#include "core/host_interface.h"
 #include "host_interface.h"
 #include "settings.h"
 #include <encodings/xxh3.h>
@@ -81,9 +80,10 @@ void TextureReplacements::Shutdown()
 
 std::string TextureReplacements::GetSourceDirectory() const
 {
-  // Use the shader cache path as base for the textures folder
-  std::string cache_folder = g_host_interface_storage.GetShaderCacheBasePath();
-  return g_host_interface->GetUserDirectoryRelativePath("%s" "textures" FS_OSPATH_SEPARATOR_STR "%s", cache_folder.c_str(), m_game_id.c_str());
+  // The textures folder is next to the shader caches.
+  char directory[2048];
+  host_shader_cache_directory(directory, sizeof(directory));
+  return std::string(directory) + "textures" FS_OSPATH_SEPARATOR_STR + m_game_id;
 }
 
 TextureReplacementHash TextureReplacements::GetVRAMWriteHash(uint32_t width, uint32_t height, const void* pixels) const
@@ -225,8 +225,7 @@ void TextureReplacements::PreloadTextures()
 #define UPDATE_PROGRESS()                                                                                              \
   if ((num_textures_loaded * 100u) / total_textures != last_percent)                                                  \
   {                                                                                                                    \
-    g_host_interface->DisplayLoadingScreen("Preloading replacement textures...", 0, static_cast<int>(total_textures),  \
-                                           static_cast<int>(num_textures_loaded));                                     \
+    host_show_progress("Preloading replacement textures...", num_textures_loaded, total_textures);             \
     last_percent = (num_textures_loaded * 100u) / total_textures;                                                      \
   }
 

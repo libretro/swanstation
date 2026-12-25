@@ -1,7 +1,7 @@
 #include "host_display.h"
 #include "common/align.h"
 #include "common/string_util.h"
-#include "host_interface.h"
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstring>

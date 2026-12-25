@@ -8,8 +8,6 @@
 #include "gpu_sw_backend.h"
 #include "host_display.h"
 #include "host_interface.h"
-#include "core/host_interface.h"
-#include "system.h"
 Log_SetChannel(GPU_HW_D3D11);
 
 #define HAVE_D3D11
@@ -332,7 +330,7 @@ bool LibretroD3D11HostDisplay::Render()
     return true;
   }
 
-  const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
+  const uint32_t resolution_scale = HOST_RESOLUTION_SCALE();
   const uint32_t display_width = static_cast<uint32_t>(m_display_width) * resolution_scale;
   const uint32_t display_height = static_cast<uint32_t>(m_display_height) * resolution_scale;
   // Lightgun state was cached at controller-update time; do NOT call

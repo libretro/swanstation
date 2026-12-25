@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/c_bridge.h"
 #include "core/settings.h"
 #include "libretro/libretro_game_settings.h"
 #include "libretro/libretro_options.h"
@@ -48,11 +49,9 @@ bool libretro_option_bool(const char *section, const char *key, bool default_val
    return default_value;
 }
 
-void host_display_get_window_size(uint32_t *width, uint32_t *height);
-void host_display_get_window_size(uint32_t *width, uint32_t *height)
+uint32_t host_display_window_size(void)
 {
-   *width  = 0;
-   *height = 0;
+   return 0;
 }
 
 int main(void)

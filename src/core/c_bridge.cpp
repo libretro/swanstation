@@ -4,14 +4,14 @@
 #include "cpu_code_cache.h"
 #include "cpu_core_private.h"
 #include "gpu.h"
+#include "gte.h"
 #include "host_display.h"
-#include "host_interface.h"
+#include "pgxp.h"
 #include "settings.h"
 #include "system.h"
+#include "texture_replacements.h"
 
 #include <cstring>
-
-#include <compat/strl.h>
 
 void cpu_raise_exception(uint32_t excode)
 {
@@ -43,60 +43,9 @@ void gpu_write_register(uint32_t offset, uint32_t value)
   g_gpu->WriteRegister(offset, value);
 }
 
-void host_report_error(const char* message)
-{
-  g_host_interface->ReportError(message);
-}
-
-uint32_t system_frame_number(void)
-{
-  return System::GetFrameNumber();
-}
-
 void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count)
 {
   CPU::CodeCache::InvalidateCodePages(address, word_count);
-}
-
-TickCount system_max_slice_ticks(void)
-{
-  return System::GetMaxSliceTicks();
-}
-
-TickCount system_ticks_per_second(void)
-{
-  return System::g_ticks_per_second;
-}
-
-TickCount system_scale_ticks_to_overclock(TickCount ticks)
-{
-  return System::ScaleTicksToOverclock(ticks);
-}
-
-TickCount system_unscale_ticks_to_overclock(TickCount ticks, TickCount* remainder)
-{
-  if (!g_settings.cpu_overclock_active)
-    return ticks;
-
-  const uint64_t num = (static_cast<uint32_t>(ticks) * static_cast<uint64_t>(g_settings.cpu_overclock_denominator)) +
-                       static_cast<uint32_t>(*remainder);
-  *remainder = static_cast<uint32_t>(num % g_settings.cpu_overclock_numerator);
-  return static_cast<uint32_t>(num / g_settings.cpu_overclock_numerator);
-}
-
-int system_region(void)
-{
-  return static_cast<int>(System::GetRegion());
-}
-
-int system_console_region_for_disc_region(int disc_region)
-{
-  return static_cast<int>(System::GetConsoleRegionForDiscRegion(static_cast<DiscRegion>(disc_region)));
-}
-
-int system_disc_region_for_image(cd_image_t* image)
-{
-  return static_cast<int>(System::GetRegionForImage(image));
 }
 
 bool gpu_is_crtc_scanline_pending(void)
@@ -141,59 +90,221 @@ TickCount gpu_crtc_frequency(void)
   return g_gpu->GetCRTCFrequency();
 }
 
-void host_controller_message(const char* format, unsigned number)
+/* The C side holds these as types of its own. */
+static inline HostDisplayTexture** TexturePointer(host_display_texture_t** texture)
 {
-  g_host_interface->AddFormattedOSDMessage(5.0f, format, number);
+  return reinterpret_cast<HostDisplayTexture**>(texture);
 }
 
-bool host_get_bool_setting(const char* section, const char* key, bool default_value)
+static inline HostDisplay* CurrentDisplay()
 {
-  return g_host_interface->GetBoolSettingValue(section, key, default_value);
+  return reinterpret_cast<HostDisplay*>(g_host_display);
 }
 
-int32_t host_get_int_setting(const char* section, const char* key, int32_t default_value)
+host_display_t* g_host_display;
+
+void cpu_initialize(void)
 {
-  return g_host_interface->GetIntSettingValue(section, key, default_value);
+  CPU::Initialize();
 }
 
-float host_get_float_setting(const char* section, const char* key, float default_value)
+void cpu_shutdown(void)
 {
-  return g_host_interface->GetFloatSettingValue(section, key, default_value);
+  CPU::Shutdown();
 }
 
-void host_get_string_setting(const char* section, const char* key, char* value, size_t size)
+void cpu_reset(void)
 {
-  strlcpy(value, g_host_interface->GetStringSettingValue(section, key).c_str(), size);
+  CPU::Reset();
 }
 
-void host_display_get_window_size(uint32_t* width, uint32_t* height)
+bool cpu_do_state(state_wrapper_t* sw)
 {
-  const HostDisplay* display = g_host_interface->GetDisplay();
-  *width = display ? display->GetWindowWidth() : 0;
-  *height = display ? display->GetWindowHeight() : 0;
+  return CPU::DoState(sw);
+}
+
+void cpu_execute(void)
+{
+  if (g_state.use_debug_dispatcher)
+    CPU::ExecuteDebug();
+  else if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_INTERPRETER)
+    CPU::Execute();
+#ifdef WITH_RECOMPILER
+  else if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER)
+    CPU::CodeCache::ExecuteRecompiler();
+#endif
+  else
+    CPU::CodeCache::Execute();
+}
+
+void cpu_code_cache_initialize(void)
+{
+  CPU::CodeCache::Initialize();
+}
+
+void cpu_code_cache_shutdown(void)
+{
+  CPU::CodeCache::Shutdown();
+}
+
+void cpu_code_cache_reinitialize(void)
+{
+  CPU::CodeCache::Reinitialize();
+}
+
+void cpu_code_cache_flush(void)
+{
+  CPU::CodeCache::Flush();
+}
+
+void cpu_code_cache_invalidate_all(void)
+{
+  CPU::CodeCache::InvalidateAll();
+}
+
+void gte_update_aspect_ratio(void)
+{
+  GTE::UpdateAspectRatio();
+}
+
+void pgxp_initialize(void)
+{
+  PGXP::Initialize();
+}
+
+void pgxp_reset(void)
+{
+  PGXP::Reset();
+}
+
+void pgxp_shutdown(void)
+{
+  PGXP::Shutdown();
+}
+
+bool gpu_create(GPURenderer renderer)
+{
+  switch (renderer)
+  {
+    case GPU_RENDERER_HARDWARE_OPENGL:
+      g_gpu = GPU::CreateHardwareOpenGLRenderer();
+      break;
+
+    case GPU_RENDERER_HARDWARE_VULKAN:
+      g_gpu = GPU::CreateHardwareVulkanRenderer();
+      break;
+
+#ifdef __SWITCH__
+    case GPU_RENDERER_HARDWARE_DEKO3D:
+      g_gpu = GPU::CreateHardwareDeko3DRenderer();
+      break;
+#endif
+
+#ifdef _WIN32
+    case GPU_RENDERER_HARDWARE_D3D11:
+      g_gpu = GPU::CreateHardwareD3D11Renderer();
+      break;
+#ifdef USE_D3D12
+    case GPU_RENDERER_HARDWARE_D3D12:
+      g_gpu = GPU::CreateHardwareD3D12Renderer();
+      break;
+#endif
+#endif
+
+    case GPU_RENDERER_SOFTWARE:
+    default:
+      g_gpu = GPU::CreateSoftwareRenderer();
+      break;
+  }
+
+  if (g_gpu && g_gpu->Initialize(CurrentDisplay()))
+    return true;
+
+  g_gpu.reset();
+  return false;
+}
+
+void gpu_destroy(void)
+{
+  g_gpu.reset();
+}
+
+void gpu_reset(void)
+{
+  g_gpu->Reset(true);
+}
+
+bool gpu_do_state(state_wrapper_t* sw, host_display_texture_t** vram_texture, bool update_display)
+{
+  return g_gpu->DoState(sw, TexturePointer(vram_texture), update_display);
+}
+
+void gpu_update_settings(void)
+{
+  g_gpu->UpdateSettings();
+}
+
+void gpu_cpu_clock_changed(void)
+{
+  g_gpu->CPUClockChanged();
+}
+
+void gpu_restore_graphics_api_state(void)
+{
+  g_gpu->RestoreGraphicsAPIState();
+}
+
+void gpu_reset_graphics_api_state(void)
+{
+  g_gpu->ResetGraphicsAPIState();
+}
+
+void texture_replacements_set_game(const char* code)
+{
+  g_texture_replacements.SetGameID(code);
+}
+
+void texture_replacements_reload(void)
+{
+  g_texture_replacements.Reload();
+}
+
+void texture_replacements_shutdown(void)
+{
+  g_texture_replacements.Shutdown();
+}
+
+void host_display_texture_destroy(host_display_texture_t* texture)
+{
+  delete reinterpret_cast<HostDisplayTexture*>(texture);
+}
+
+uint32_t host_display_window_size(void)
+{
+  const HostDisplay* display = CurrentDisplay();
+  return display ? HOST_SIZE(display->GetWindowWidth(), display->GetWindowHeight()) : 0;
 }
 
 void host_display_get_mouse_position(int32_t* x, int32_t* y)
 {
-  const HostDisplay* display = g_host_interface->GetDisplay();
-  *x = display->GetMousePositionX();
-  *y = display->GetMousePositionY();
+  const HostDisplay* display = CurrentDisplay();
+  *x = display ? display->GetMousePositionX() : 0;
+  *y = display ? display->GetMousePositionY() : 0;
 }
 
 void host_display_set_mouse_position(int32_t x, int32_t y)
 {
-  HostDisplay* display = g_host_interface->GetDisplay();
+  HostDisplay* display = CurrentDisplay();
+  if (!display)
+    return;
   if (x != display->GetMousePositionX() || y != display->GetMousePositionY())
-    System::SetRunaheadReplayFlag();
+    system_set_runahead_replay_flag();
   display->SetMousePosition(x, y);
 }
 
 void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen)
 {
-  g_host_interface->GetDisplay()->SetLightgunState(raw_x, raw_y, offscreen);
-}
-
-void system_set_runahead_replay_flag(void)
-{
-  System::SetRunaheadReplayFlag();
+  HostDisplay* display = CurrentDisplay();
+  if (display)
+    display->SetLightgunState(raw_x, raw_y, offscreen);
 }

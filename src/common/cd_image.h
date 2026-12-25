@@ -207,6 +207,8 @@ uint32_t cd_image_get_current_sub_image(const cd_image_t *image);
 bool     cd_image_switch_sub_image(cd_image_t *image, uint32_t index, char *error);
 /* "title", "file_title" and "file_path" where the format has them. */
 size_t   cd_image_get_sub_image_metadata(const cd_image_t *image, uint32_t index, const char *type, char *out, size_t out_size);
+/* The same in memory of its own, for the caller to free(); NULL when there is none. */
+char    *cd_image_copy_sub_image_metadata(const cd_image_t *image, uint32_t index, const char *type);
 
 /*
  * For the formats.

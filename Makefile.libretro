@@ -386,10 +386,8 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/gpu_sw_backend.cpp \
    $(CORE_SRC_DIR)/gte.cpp \
    $(CORE_SRC_DIR)/host_display.cpp \
-   $(CORE_SRC_DIR)/host_interface.cpp \
    $(CORE_SRC_DIR)/pgxp.cpp \
    $(CORE_SRC_DIR)/shadergen.cpp \
-   $(CORE_SRC_DIR)/system.cpp \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
 
 SOURCES_C += \
@@ -410,6 +408,7 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/settings.c \
    $(CORE_SRC_DIR)/sio.c \
    $(CORE_SRC_DIR)/spu.c \
+   $(CORE_SRC_DIR)/system.c \
    $(CORE_SRC_DIR)/timers.c \
    $(CORE_SRC_DIR)/timing_event.c
 
@@ -454,12 +453,12 @@ endif
 # ---------------------------------------------------------------------
 LIBRETRO_SRC_DIR := $(SRC_DIR)/libretro
 SOURCES_CXX += \
-   $(LIBRETRO_SRC_DIR)/libretro_host_display.cpp \
-   $(LIBRETRO_SRC_DIR)/libretro_host_interface.cpp
+   $(LIBRETRO_SRC_DIR)/libretro_host_display.cpp
 
 SOURCES_C += \
    $(LIBRETRO_SRC_DIR)/libretro_audio_stream.c \
    $(LIBRETRO_SRC_DIR)/libretro_game_settings.c \
+   $(LIBRETRO_SRC_DIR)/libretro_host_interface.c \
    $(LIBRETRO_SRC_DIR)/libretro_input.c \
    $(LIBRETRO_SRC_DIR)/libretro_options.c
 

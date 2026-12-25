@@ -155,7 +155,6 @@ static void update_analog_combo(controller_t *controller, unsigned port, uint32_
 
 static void update_guncon(controller_t *controller, unsigned port)
 {
-   uint32_t window_width, window_height;
    uint16_t pressed = 0;
    int16_t gun_x, gun_y;
    int32_t x = 0, y = 0;
@@ -177,9 +176,9 @@ static void update_guncon(controller_t *controller, unsigned port)
 
    if (!offscreen)
    {
-      host_display_get_window_size(&window_width, &window_height);
-      x = (((int32_t)gun_x + 0x7FFF) * (int32_t)window_width) / 0xFFFF;
-      y = (((int32_t)gun_y + 0x7FFF) * (int32_t)window_height) / 0xFFFF;
+      const uint32_t window = host_display_window_size();
+      x = (((int32_t)gun_x + 0x7FFF) * (int32_t)HOST_SIZE_WIDTH(window)) / 0xFFFF;
+      y = (((int32_t)gun_y + 0x7FFF) * (int32_t)HOST_SIZE_HEIGHT(window)) / 0xFFFF;
    }
    host_display_set_mouse_position(x, y);
 

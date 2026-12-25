@@ -10,7 +10,6 @@
 #include "host_display.h"
 #include "host_interface.h"
 #include "shader_cache_version.h"
-#include "system.h"
 #define HAVE_D3D12
 #include "libretro_d3d.h"
 #include <cstring>
@@ -278,7 +277,7 @@ bool LibretroD3D12HostDisplay::Render()
     return true;
   }
 
-  const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
+  const uint32_t resolution_scale = HOST_RESOLUTION_SCALE();
   const uint32_t display_width = static_cast<uint32_t>(m_display_width) * resolution_scale;
   const uint32_t display_height = static_cast<uint32_t>(m_display_height) * resolution_scale;
 
@@ -1021,7 +1020,9 @@ bool GPU_HW_D3D12::CompilePipelines()
   // m_pipeline_index entries and leak the previous RFILE* handles.
   if (!m_shader_cache.IsOpen())
   {
-    m_shader_cache.Open(g_host_interface->GetShaderCacheBasePath(), g_d3d12_context->GetDevice(),
+    char directory[2048];
+    host_shader_cache_directory(directory, sizeof(directory));
+    m_shader_cache.Open(directory, g_d3d12_context->GetDevice(),
                         g_d3d12_context->GetFeatureLevel(), SHADER_CACHE_VERSION, false);
   }
 

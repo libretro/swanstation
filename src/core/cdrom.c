@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "c_bridge.h"
+#include "system.h"
 #include "cdrom_async_reader.h"
 #include "common/cd_xa.h"
 #include "common/fifo.h"
@@ -497,7 +498,7 @@ static void process_data_sector_header(const uint8_t *raw_sector)
 
 static TickCount ticks_for_spin_up(void)
 {
-   return system_ticks_per_second(); /* 1 second */
+   return g_system.ticks_per_second; /* 1 second */
 }
 
 static TickCount ticks_for_id_read(void)
@@ -510,7 +511,7 @@ static TickCount ticks_for_id_read(void)
 
 static TickCount ticks_for_read(void)
 {
-   const TickCount ticks_per_second = system_ticks_per_second();
+   const TickCount ticks_per_second = g_system.ticks_per_second;
 
    if (IS_DOUBLE_SPEED())
    {
@@ -539,7 +540,7 @@ static TickCount ticks_for_speed_change(void)
 
 static TickCount ticks_for_toc_read(void)
 {
-   return HAS_MEDIA() ? (TickCount)((uint32_t)system_ticks_per_second() / 2u) : 0;
+   return HAS_MEDIA() ? (TickCount)((uint32_t)g_system.ticks_per_second / 2u) : 0;
 }
 
 /* The disc turns under the drive while it holds its position: what it is
@@ -1224,7 +1225,7 @@ static bool is_media_ps1_disc(void)
 static bool does_media_region_match_console(void)
 {
    return !g_settings.cdrom_region_check ||
-      system_region() == system_console_region_for_disc_region(s_disc_region);
+      g_system.region == system_console_region_for_disc_region(s_disc_region);
 }
 
 /*
@@ -1462,7 +1463,7 @@ static void execute_test_command(uint8_t subcommand)
       case 0x22:
       {
          const char *region;
-         switch (system_region())
+         switch (g_system.region)
          {
             case CONSOLE_REGION_NTSC_J:
                region = "for Japan";

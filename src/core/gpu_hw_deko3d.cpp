@@ -3,7 +3,6 @@
 #include "common/state_wrapper.h"
 #include "host_interface.h"
 #include "settings.h"
-#include "system.h"
 Log_SetChannel(GPU_HW_Deko3D);
 
 class LibretroDeko3DHostDisplayTexture final : public HostDisplayTexture

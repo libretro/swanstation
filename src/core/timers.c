@@ -1,6 +1,7 @@
 #include "timers.h"
 
 #include "c_bridge.h"
+#include "system.h"
 #include "interrupt_controller.h"
 #include "timing_event.h"
 
@@ -14,7 +15,7 @@ static uint32_t s_sysclk_div_8_carry;   /* ticks short of one of timer 2's eight
 
 static TickCount ticks_until_next_interrupt(void)
 {
-   TickCount min_ticks = system_max_slice_ticks();
+   TickCount min_ticks = g_system.max_slice_ticks;
    uint32_t i;
 
    for (i = 0; i < TIMERS_COUNT; i++)

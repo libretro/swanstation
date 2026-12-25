@@ -10,8 +10,6 @@
 #include "common/vulkan/util.h"
 #include "host_display.h"
 #include "host_interface.h"
-#include "core/host_interface.h"
-#include "system.h"
 #include <vulkan/vulkan_symbol_wrapper.h>
 #include <cstring>
 Log_SetChannel(GPU_HW_Vulkan);
@@ -189,7 +187,7 @@ static bool RetroCreateVulkanDeviceCommon(struct retro_vulkan_context* context, 
     Vulkan::Context::GPUList gpus = Vulkan::Context::EnumerateGPUs(instance);
     if (gpus.empty())
     {
-      g_host_interface_storage.ReportError("No GPU provided and none available, cannot create device");
+      host_report_error("No GPU provided and none available, cannot create device");
       return false;
     }
 
@@ -508,7 +506,7 @@ bool LibretroVulkanHostDisplay::Render()
     return true;
   }
 
-  const uint32_t resolution_scale = g_host_interface_storage.GetResolutionScale();
+  const uint32_t resolution_scale = HOST_RESOLUTION_SCALE();
   const uint32_t display_width    = static_cast<uint32_t>(m_display_width) * resolution_scale;
   const uint32_t display_height   = static_cast<uint32_t>(m_display_height) * resolution_scale;
   // Lightgun state was cached at controller-update time; do NOT call

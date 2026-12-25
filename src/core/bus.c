@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "c_bridge.h"
+#include "host_interface.h"
 #include "cdrom.h"
 #include "common/memory_arena.h"
 #include "cpu_core.h"

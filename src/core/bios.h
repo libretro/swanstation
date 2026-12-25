@@ -31,6 +31,10 @@ bool bios_load_image(const char *path, uint8_t *image);
 /* All images are BIOS_SIZE bytes. NULL if it is not a known one. */
 const bios_info_t *bios_info(const uint8_t *image);
 
+/* Reads one for the region from a directory, or else the first known one of another region. False if there is
+ * none, and what is in image then is no use. */
+bool bios_find_image(ConsoleRegion region, const char *directory, uint8_t *image);
+
 /* Skips the BIOS's intro; false if this one cannot be patched. */
 bool bios_patch_fast_boot(uint8_t *image);
 /* Starts the program at pc in place of the BIOS's shell. */

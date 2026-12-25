@@ -1,10 +1,29 @@
 #include "libretro_host_display.h"
 #include "common/align.h"
+#include "common/log.h"
+#include "core/c_bridge.h"
+#include "core/gpu_hw_opengl.h"
+#include "core/gpu_hw_vulkan.h"
 #include "core/host_interface.h"
+#include "core/resources.h"
 #include <array>
 #include <cstring>
 #include <libretro.h>
 #include <tuple>
+
+#ifdef WIN32
+#include "core/gpu_hw_d3d11.h"
+#ifdef USE_D3D12
+#include "core/gpu_hw_d3d12.h"
+#endif
+#endif
+
+#ifdef __SWITCH__
+#include "core/gpu_hw_deko3d.h"
+#endif
+
+Log_SetChannel(HostDisplay);
+
 static retro_pixel_format GetRetroPixelFormat(HostDisplayPixelFormat format)
 {
   switch (format)
@@ -41,7 +60,7 @@ bool LibretroHostDisplay::CheckPixelFormat(retro_pixel_format new_format)
   if (!g_retro_environment_callback(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &new_format))
     return false;
 
-  if (!g_host_interface_storage.UpdateSystemAVInfo(false))
+  if (!host_update_system_av_info(false))
     return false;
 
   m_current_pixel_format = new_format;
@@ -218,4 +237,185 @@ bool LibretroHostDisplay::Render()
     g_retro_video_refresh_callback(nullptr, 0, 0, 0);
 
   return true;
+}
+
+/* The host holds displays as a type of its own. */
+static HostDisplay* ToDisplay(host_display_t* display)
+{
+  return reinterpret_cast<HostDisplay*>(display);
+}
+
+static const HostDisplay* ToDisplay(const host_display_t* display)
+{
+  return reinterpret_cast<const HostDisplay*>(display);
+}
+
+static WindowInfo MakeWindowInfo(retro_hw_render_callback* callback, uint32_t size)
+{
+  WindowInfo wi;
+  wi.display_connection = callback;
+  wi.surface_width = HOST_SIZE_WIDTH(size);
+  wi.surface_height = HOST_SIZE_HEIGHT(size);
+  return wi;
+}
+
+host_display_t* host_display_create_software(uint32_t size)
+{
+  HostDisplay* display = new LibretroHostDisplay();
+  display->CreateRenderDevice(MakeWindowInfo(nullptr, size), {}, false, false);
+  display->InitializeRenderDevice({}, false, false);
+  return reinterpret_cast<host_display_t*>(display);
+}
+
+bool host_display_request_context(GPURenderer renderer, retro_hw_render_callback* callback, bool prefer_gles)
+{
+  switch (renderer)
+  {
+#ifdef WIN32
+    case GPU_RENDERER_HARDWARE_D3D11:
+      return LibretroD3D11HostDisplay::RequestHardwareRendererContext(callback);
+#ifdef USE_D3D12
+    case GPU_RENDERER_HARDWARE_D3D12:
+      return LibretroD3D12HostDisplay::RequestHardwareRendererContext(callback);
+#endif
+#endif
+
+#ifdef __SWITCH__
+    case GPU_RENDERER_HARDWARE_DEKO3D:
+      return LibretroDeko3DHostDisplay::RequestHardwareRendererContext(callback);
+#endif
+
+    case GPU_RENDERER_HARDWARE_VULKAN:
+      return LibretroVulkanHostDisplay::RequestHardwareRendererContext(callback);
+
+    case GPU_RENDERER_HARDWARE_OPENGL:
+      return LibretroOpenGLHostDisplay::RequestHardwareRendererContext(callback, prefer_gles);
+
+    default:
+      Log_ErrorPrintf("Unhandled renderer %s", settings_renderer_name(renderer));
+      return false;
+  }
+}
+
+host_display_t* host_display_create_hardware(GPURenderer renderer, retro_hw_render_callback* callback, uint32_t size,
+                                             const char* shader_cache)
+{
+  HostDisplay* display;
+  switch (renderer)
+  {
+#ifdef WIN32
+    case GPU_RENDERER_HARDWARE_D3D11:
+      display = new LibretroD3D11HostDisplay();
+      break;
+#ifdef USE_D3D12
+    case GPU_RENDERER_HARDWARE_D3D12:
+      display = new LibretroD3D12HostDisplay();
+      break;
+#endif
+#endif
+
+#ifdef __SWITCH__
+    case GPU_RENDERER_HARDWARE_DEKO3D:
+      display = new LibretroDeko3DHostDisplay();
+      break;
+#endif
+
+    case GPU_RENDERER_HARDWARE_VULKAN:
+      display = new LibretroVulkanHostDisplay();
+      break;
+
+    case GPU_RENDERER_HARDWARE_OPENGL:
+      display = new LibretroOpenGLHostDisplay();
+      break;
+
+    default:
+      Log_ErrorPrintf("Unhandled renderer %s", settings_renderer_name(renderer));
+      return nullptr;
+  }
+
+  if (!display->CreateRenderDevice(MakeWindowInfo(callback, size), {}, false, false) ||
+      !display->InitializeRenderDevice(shader_cache, false, false))
+  {
+    delete display;
+    return nullptr;
+  }
+  return reinterpret_cast<host_display_t*>(display);
+}
+
+void host_display_destroy(host_display_t* display)
+{
+  if (!display)
+    return;
+  ToDisplay(display)->DestroyRenderDevice();
+  delete ToDisplay(display);
+}
+
+void host_display_suspend(host_display_t* display)
+{
+  ToDisplay(display)->DestroyResources();
+}
+
+bool host_display_resume(host_display_t* display, retro_hw_render_callback* callback, uint32_t size)
+{
+  return ToDisplay(display)->ChangeRenderWindow(MakeWindowInfo(callback, size)) &&
+         ToDisplay(display)->CreateResources();
+}
+
+GPURenderer host_display_renderer(const host_display_t* display)
+{
+  switch (ToDisplay(display)->GetRenderAPI())
+  {
+    case HostDisplay::RenderAPI::OpenGL:
+    case HostDisplay::RenderAPI::OpenGLES:
+      return GPU_RENDERER_HARDWARE_OPENGL;
+
+    case HostDisplay::RenderAPI::Vulkan:
+      return GPU_RENDERER_HARDWARE_VULKAN;
+
+#ifdef __SWITCH__
+    case HostDisplay::RenderAPI::Deko3D:
+      return GPU_RENDERER_HARDWARE_DEKO3D;
+#endif
+
+#ifdef WIN32
+    case HostDisplay::RenderAPI::D3D11:
+      return GPU_RENDERER_HARDWARE_D3D11;
+#ifdef USE_D3D12
+    case HostDisplay::RenderAPI::D3D12:
+      return GPU_RENDERER_HARDWARE_D3D12;
+#endif
+#endif
+
+    default:
+      return GPU_RENDERER_SOFTWARE;
+  }
+}
+
+void host_display_resize(host_display_t* display, uint32_t size)
+{
+  ToDisplay(display)->ResizeRenderWindow(HOST_SIZE_WIDTH(size), HOST_SIZE_HEIGHT(size));
+}
+
+void host_display_render(host_display_t* display)
+{
+  ToDisplay(display)->Render();
+}
+
+uint32_t host_display_size(const host_display_t* display)
+{
+  return HOST_SIZE(ToDisplay(display)->GetDisplayWidth(), ToDisplay(display)->GetDisplayHeight());
+}
+
+float host_display_aspect_ratio(const host_display_t* display)
+{
+  return ToDisplay(display)->GetDisplayAspectRatio();
+}
+
+void host_display_show_crosshair(host_display_t* display, bool show)
+{
+  if (show)
+    ToDisplay(display)->SetSoftwareCursor(g_crosshair_image, CROSSHAIR_IMAGE_WIDTH, CROSSHAIR_IMAGE_HEIGHT,
+                                          CROSSHAIR_IMAGE_WIDTH * sizeof(uint32_t), 1.0f);
+  else
+    ToDisplay(display)->ClearSoftwareCursor();
 }

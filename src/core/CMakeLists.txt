@@ -48,7 +48,6 @@ add_library(core
     gte_types.h
     host_display.cpp
     host_display.h
-    host_interface.cpp
     host_interface.h
     interrupt_controller.c
     interrupt_controller.h
@@ -74,7 +73,7 @@ add_library(core
     sio.h
     spu.c
     spu.h
-    system.cpp
+    system.c
     system.h
     texture_replacements.cpp
     texture_replacements.h

@@ -2,7 +2,6 @@
 #include "cpu_core.h"
 #include "gpu.h"
 #include "interrupt_controller.h"
-#include "system.h"
 #include "texture_replacements.h"
 
 #define CHECK_COMMAND_SIZE(num_words)                                                                                  \

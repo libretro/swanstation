@@ -256,13 +256,14 @@ bool settings_has_any_per_game_memory_cards(void)
 
 float settings_display_aspect_ratio_value(void)
 {
-   uint32_t width, height;
+   uint32_t window;
 
    switch (g_settings.display_aspect_ratio)
    {
       case DISPLAY_ASPECT_RATIO_MATCH_WINDOW:
-         host_display_get_window_size(&width, &height);
-         return (width && height) ? ((float)width / (float)height) : -1.0f;
+         window = host_display_window_size();
+         return (HOST_SIZE_WIDTH(window) && HOST_SIZE_HEIGHT(window))
+            ? ((float)HOST_SIZE_WIDTH(window) / (float)HOST_SIZE_HEIGHT(window)) : -1.0f;
       case DISPLAY_ASPECT_RATIO_CUSTOM:
          return (float)g_settings.display_aspect_ratio_custom_numerator /
             (float)g_settings.display_aspect_ratio_custom_denominator;

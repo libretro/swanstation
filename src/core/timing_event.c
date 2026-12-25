@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "c_bridge.h"
+#include "system.h"
 #include "cpu_core.h"
 
 static timing_event_t *s_active_events_tail;
@@ -262,7 +263,7 @@ bool timing_events_do_state(state_wrapper_t *sw)
        * ran early has the time the CPU is ahead by against it, which is a
        * slice at most; a crafted state could stall for minutes. */
       const TickCount max_ticks       = INT32_MAX / 2;
-      const TickCount max_slice_ticks = system_max_slice_ticks();
+      const TickCount max_slice_ticks = g_system.max_slice_ticks;
       uint32_t event_count            = 0;
       uint32_t i;
 
