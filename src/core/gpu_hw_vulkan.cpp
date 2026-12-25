@@ -2406,7 +2406,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   gpbuilder.SetVertexShader(vs);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
   gpbuilder.SetMultisamples(g_gpu_hw.multisamples, false);
-  gpbuilder.SetDepthState((depth_test != 0), true,
+  gpbuilder.SetDepthState(true, true,
                           (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
 
   slot = gpbuilder.Create(device, pipeline_cache, false);
@@ -3104,6 +3104,7 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t position, uint32_t size, const void* dat
     if (rtex && BlitVRAMReplacementTexture(rtex, x * g_gpu_hw.resolution_scale, y * g_gpu_hw.resolution_scale,
                                            width * g_gpu_hw.resolution_scale, height * g_gpu_hw.resolution_scale))
     {
+      g_gpu_hw.mask_depth_stale = true;
       return;
     }
   }

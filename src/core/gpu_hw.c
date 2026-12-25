@@ -183,6 +183,8 @@ void gpu_hw_reset(bool clear_vram)
       gpu_backend_reset(clear_vram);
    clear_batch();
    gpu_hw_set_all_dirty();
+   if (clear_vram)
+      g_gpu_hw.mask_depth_stale = false;
 }
 
 uint32_t gpu_hw_update_settings(void)
@@ -297,18 +299,26 @@ static void add_dirty_transfer(const gpu_rect_t *rect)
 
 /* Depth */
 
+static void update_mask_depth(void)
+{
+   if (!g_gpu_hw.pgxp_depth_buffer)
+      g_gpu_hw.driver->update_depth_buffer_from_mask();
+   g_gpu_hw.mask_depth_stale = false;
+}
+
 /* All steps are there again, with what is masked now behind the first. */
 static void reset_depth(void)
 {
    gpu_hw_flush();
-   if (!g_gpu_hw.pgxp_depth_buffer)
-      g_gpu_hw.driver->update_depth_buffer_from_mask();
+   update_mask_depth();
    g_gpu_hw.current_depth = 1;
 }
 
 /* What is written next stays off the masked pixels written before it. */
 static void next_depth(void)
 {
+   if (g_gpu_hw.mask_depth_stale)
+      update_mask_depth();
    if (g_gpu_hw.current_depth >= MAX_DEPTH_STEP)
       reset_depth();
    g_gpu_hw.current_depth++;
@@ -386,6 +396,8 @@ bool gpu_hw_begin_copy(uint32_t source, uint32_t destination, uint32_t size, boo
    add_dirty_transfer(&to);
    if (GPU_HW_IS_CHECKING_MASK())
       next_depth();
+   else if (!needs_shader)
+      g_gpu_hw.mask_depth_stale = true;
    return needs_shader;
 }
 
@@ -479,6 +491,8 @@ void gpu_hw_flush(void)
    g_gpu_hw.next_vertex  = NULL;
    if (count == 0)
       return;
+   if (g_gpu_hw.mask_depth_stale && g_gpu_hw.batch.check_mask)
+      update_mask_depth();
 
    mode = (g_gpu_hw.batch.transparency_mode == GPU_TRANSPARENCY_MODE_DISABLED) ? GPU_HW_RENDER_OPAQUE
       : GPU_HW_RENDER_TRANSPARENT_AND_OPAQUE;

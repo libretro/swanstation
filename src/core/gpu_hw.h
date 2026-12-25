@@ -200,6 +200,9 @@ typedef struct gpu_hw_state
 
    int32_t    current_depth; /* steps from the nearest */
    float      last_depth_z;
+   /* Something wrote to VRAM without the mask bit's part of the depth buffer; it is made again from VRAM when the
+    * bit is checked next. The renderers say so, except for copies they were told need no shader. */
+   bool       mask_depth_stale;
    /* What was drawn since the copy for textures was last up to date, right and bottom exclusive. If that is
     * nothing, they are 0, and left and top the largest there is. */
    gpu_rect_t dirty_rect;

@@ -1856,6 +1856,7 @@ void GPU_HW_D3D11::UpdateVRAM(uint32_t position, uint32_t size, const void* data
     if (rtex && BlitVRAMReplacementTexture(rtex, x * g_gpu_hw.resolution_scale, y * g_gpu_hw.resolution_scale,
                                            width * g_gpu_hw.resolution_scale, height * g_gpu_hw.resolution_scale))
     {
+      g_gpu_hw.mask_depth_stale = true;
       return;
     }
   }

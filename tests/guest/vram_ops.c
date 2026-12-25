@@ -9,7 +9,10 @@
  *
  * Mode 1 draws more small rectangles with the mask bit checked than a depth
  * buffer that stands for it has steps, over an image with masked pixels, and
- * mode 2 over one without. RAM[4] is the checksum after them. */
+ * mode 2 over one without. RAM[4] is the checksum after them.
+ *
+ * Mode 3 is the random operations again, all in one small area, so each finds
+ * the mask bits that others left. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -95,7 +98,7 @@ void test_main(void)
   GP0(0x02000000u);
   GP0(XY(0, 0));
   GP0(XY(1023, 511));
-  if (param_mode)
+  if (param_mode == 1 || param_mode == 2)
   {
     many_rectangles((param_mode == 1) ? 0x80008000u : 0u);
     RAM32(0) = 0xC0FFEEu;
@@ -111,6 +114,12 @@ void test_main(void)
     u32 y = (op & 2u) ? (511u - rng() % 30u) : (rng() & 511u);
     const u32 w = 1u + rng() % 120u;
     const u32 h = 1u + rng() % 80u;
+
+    if (param_mode == 3)
+    {
+      x &= 127u;
+      y &= 63u;
+    }
 
     wait_status(0x04000000u);
     GP0(0xE6000000u | (rng() & 3u));
@@ -140,6 +149,11 @@ void test_main(void)
       {
         dx = (op & 4u) ? (1023u - rng() % 40u) : (rng() & 1023u);
         dy = rng() & 511u;
+        if (param_mode == 3)
+        {
+          dx = (dx & 127u) + ((op & 8u) ? 120u : 0u);
+          dy = (dy & 63u) + ((op & 8u) ? 0u : 80u);
+        }
       } while (meet(x, dx, w, 1024u) && meet(y, dy, h, 512u));
       GP0(0x80000000u);
       GP0(XY(x, y));

@@ -71,9 +71,6 @@ static struct
    GLuint             update_depth_program;
    GLuint             downsample_program;
 
-   /* UPLOAD_COPY does not write to the depth buffer, so the mask bits in VRAM are not in there yet. */
-   bool               mask_depth_stale;
-
    /* What is set, so that it is not set again. */
    GLenum              depth_func; /* 0: unknown */
    GPUTransparencyMode transparency_mode;
@@ -655,7 +652,6 @@ static void update_depth_buffer_from_mask(void)
    gl_program_use(s_gl.update_depth_program);
    draw_screen();
    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-   s_gl.mask_depth_stale = false;
    restore_api_state();
 }
 
@@ -663,13 +659,6 @@ static void update_depth_buffer_from_mask(void)
 static void set_transfer_depth_func(bool check_mask)
 {
    set_depth_func((check_mask && !g_gpu_hw.pgxp_depth_buffer) ? GL_GEQUAL : GL_ALWAYS);
-}
-
-/* Before anything is drawn that checks the mask bit */
-static void sync_mask_depth(void)
-{
-   if (s_gl.mask_depth_stale && !g_gpu_hw.pgxp_depth_buffer)
-      update_depth_buffer_from_mask();
 }
 
 static void clear_depth_buffer(void)
@@ -832,7 +821,7 @@ static void write_with_copy(uint32_t position, uint32_t size, const void *data, 
       }
    }
    gl_stream_buffer_unmap(&s_gl.upload_buffer, num_bytes);
-   s_gl.mask_depth_stale = true;
+   g_gpu_hw.mask_depth_stale = true;
 
    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, s_gl.upload_buffer.id);
    gl_texture_bind((scale > 1) ? &s_gl.vram_encoding : &s_gl.vram);
@@ -890,8 +879,6 @@ static void copy_vram(uint32_t source, uint32_t destination, uint32_t size)
       gpu_hw_copy_uniforms_t uniforms;
       gpu_rect_t             bounds;
 
-      if (GPU_HW_IS_CHECKING_MASK())
-         sync_mask_depth();
       gpu_hw_copy_uniforms(&uniforms, source, destination, size);
       upload_uniforms(&uniforms, sizeof(uniforms));
       gpu_hw_transfer_bounds(&bounds, destination, size);
@@ -951,8 +938,6 @@ static void draw_batch(gpu_hw_render_mode_t mode, uint32_t base_vertex, uint32_t
    const GLuint program = batch_program(mode, g_gpu_hw.batch.texture_mode);
    if (!program)
       return;
-   if (g_gpu_hw.batch.check_mask)
-      sync_mask_depth();
    gl_program_use(program);
    if (s_gl.transparency_mode != g_gpu_hw.batch.transparency_mode || s_gl.render_mode != mode)
    {

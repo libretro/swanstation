@@ -1705,7 +1705,7 @@ GPU_HW_D3D12::ComPtr<ID3D12PipelineState> GPU_HW_D3D12::GetVRAMCopyPipeline(uint
   gpbuilder.SetVertexShader(vs);
   gpbuilder.SetPixelShader(fs);
   gpbuilder.SetMultisamples(g_gpu_hw.multisamples);
-  gpbuilder.SetDepthState((depth_test != 0), true,
+  gpbuilder.SetDepthState(true, true,
                           (depth_test != 0) ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_ALWAYS);
 
   ComPtr<ID3D12PipelineState> fresh = gpbuilder.Create(g_d3d12_context->GetDevice(), m_shader_cache, false);
@@ -2520,6 +2520,7 @@ void GPU_HW_D3D12::UpdateVRAM(uint32_t position, uint32_t size, const void* data
     if (rtex && BlitVRAMReplacementTexture(rtex, x * g_gpu_hw.resolution_scale, y * g_gpu_hw.resolution_scale,
                                            width * g_gpu_hw.resolution_scale, height * g_gpu_hw.resolution_scale))
     {
+      g_gpu_hw.mask_depth_stale = true;
       return;
     }
   }
