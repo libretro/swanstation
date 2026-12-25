@@ -3,6 +3,7 @@
 #include "host_display.h"
 #include "system.h"
 #include <algorithm>
+#include <cstring>
 
 GPU_SW_Backend::GPU_SW_Backend() : GPUBackend()
 {
@@ -857,9 +858,23 @@ void GPU_SW_Backend::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, ui
     return;
   }
 
-  // This doesn't have a fast path, but do we really need one? It's not common.
   const uint16_t mask_and = params.GetMaskAND();
   const uint16_t mask_or = params.GetMaskOR();
+
+  // With no mask to test or set, a row is moved whole. Neither span wraps
+  // here, and a move that overlaps its source gives what the pixel loops
+  // below do: they run backwards exactly when the source is to the left.
+  if (mask_and == 0 && mask_or == 0)
+  {
+    for (uint32_t row = 0; row < height; row++)
+    {
+      const uint16_t* src_row_ptr = &m_vram_ptr[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
+      uint16_t* dst_row_ptr = &m_vram_ptr[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
+      std::memmove(dst_row_ptr + dst_x, src_row_ptr + src_x, width * sizeof(uint16_t));
+    }
+
+    return;
+  }
 
   // Copy in reverse when src_x < dst_x, this is verified on console.
   if (src_x < dst_x || ((src_x + width - 1) % VRAM_WIDTH) < ((dst_x + width - 1) % VRAM_WIDTH))

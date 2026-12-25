@@ -1,7 +1,8 @@
 /* GPU polygon and rectangle test, run in place of the BIOS.
  *
  * Each case draws a run of random triangles, quads and rectangles over a
- * 256x256 area and then reads the area back through GPUREAD: flat and
+ * 256x256 area, copies parts of it over other parts, and then reads the
+ * area back through GPUREAD: flat and
  * shaded, untextured and textured from a 4-bit, 8-bit or 15-bit page with
  * and without modulation, opaque and in each semi-transparency mode, with
  * and without dithering, a texture window, the mask bit set and tested,
@@ -21,6 +22,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 
 #define NUM_CASES      24u
 #define NUM_PRIMITIVES 48u
+#define NUM_COPIES     12u
 
 /* the texture page at 640,0 and the palette at 0,480 */
 #define TPAGE_X 10u
@@ -155,6 +157,23 @@ void test_main(void)
         rectangle();
       else
         polygon(tpage);
+    }
+
+    /* VRAM to VRAM copies inside the area, most of them overlapping
+     * their source to either side, above and below. */
+    for (i = 0; i < NUM_COPIES; i++)
+    {
+      const u32 r = rng();
+      const u32 w = 1u + (r % 64u), h = 1u + ((r >> 8) % 64u);
+      const u32 sx = rng() % 192u, sy = (rng() >> 4) % 192u;
+      const u32 dx = (i & 1u) ? (sx + (rng() % 48u)) % 192u : rng() % 192u;
+      const u32 dy = (i & 2u) ? (sy + (rng() % 48u)) % 192u : (rng() >> 4) % 192u;
+
+      GP0(0x80000000u);
+      GP0(XY(sx, sy));
+      GP0(XY(dx, dy));
+      GP0(XY(w, h));
+      wait_gpu_idle();
     }
 
     /* Read the 256x256 area back: 2 pixels per word. */
