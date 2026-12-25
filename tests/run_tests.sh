@@ -278,6 +278,26 @@ run_hardware() {
     fi
   done
 
+  # A light gun's crosshair is there with the context made anew, too, also where it goes over the edges.
+  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+  want=
+  for gun in "" 0 -32000 32000; do
+    if ! env ${gun:+GLR_GUN=$gun} GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" \
+      "$CORE" "$WORK/disc.cue" 40 swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+      swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+      cat "$WORK/run.log"
+      echo "$SUITE: $api, crosshair at $gun failed"
+      exit 1
+    fi
+    picture=$(grep "^picture:" "$WORK/run.log")
+    if [ -z "$gun" ]; then
+      want=$picture
+    elif [ "$picture" = "$want" ]; then
+      echo "$SUITE: $api, there is no crosshair at $gun"
+      exit 1
+    fi
+  done
+
   # Running each frame twice from a state changes nothing, whether VRAM is in it or stays in a texture.
   python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
   want=

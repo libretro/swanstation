@@ -466,6 +466,7 @@ static void switch_to_hardware_renderer(void)
    g_host_display = display;
    system_recreate_gpu(renderer, true);
    host_display_destroy(previous);
+   update_crosshair();
    s_hw.in_use = true;
 }
 
@@ -476,6 +477,7 @@ static void switch_to_software_renderer(void)
    g_host_display = host_display_create_software(window_size(false));
    system_recreate_gpu(GPU_RENDERER_SOFTWARE, false);
    host_display_suspend(previous);
+   update_crosshair();
    s_hw.idle_display = previous;
    s_hw.in_use       = false;
 }

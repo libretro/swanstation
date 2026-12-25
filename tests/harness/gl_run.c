@@ -24,6 +24,8 @@
  * of all of them. GLR_INPUT=1 presses a button every few frames.
  * GLR_BOX=1 prints where in the picture the part that is not black is,
  * each time it is somewhere else. GLR_RAMDUMP=count prints the first count words of the console's RAM.
+ * GLR_GUN=position has a light gun with a crosshair point there both ways, from
+ * -32767 to 32767.
  * GLR_STATES=1 saves a state before each frame and runs the frame, loads it
  * and runs the frame again; with 2 the core is told that the state stays in
  * memory, as for runahead. The pictures are to be the same as without.
@@ -199,6 +201,9 @@ static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
    /* A button that is held and let go */
    static unsigned presses;
    (void)i;
+   if (getenv("GLR_GUN") && p == 0 && (id == RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X || id == RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y)
+         && (d & RETRO_DEVICE_MASK) == RETRO_DEVICE_LIGHTGUN)
+      return (int16_t)atoi(getenv("GLR_GUN"));
    if (!getenv("GLR_INPUT") || !atoi(getenv("GLR_INPUT")) || p != 0 || d != RETRO_DEVICE_JOYPAD || id != RETRO_DEVICE_ID_JOYPAD_B)
       return 0;
    return (int16_t)((++presses / 5u) & 1u);
@@ -414,6 +419,7 @@ typedef void (*void_fn_t)(void);
 typedef void *(*memory_data_t)(unsigned id);
 typedef bool (*load_game_t)(const struct retro_game_info*);
 typedef size_t (*state_size_t)(void);
+typedef void (*set_device_t)(unsigned port, unsigned device);
 typedef bool (*save_state_t)(void *data, size_t size);
 typedef bool (*load_state_t)(const void *data, size_t size);
 
@@ -523,6 +529,11 @@ int main(int argc, char **argv)
          return 2;
       }
 
+      if (getenv("GLR_GUN"))
+      {
+         CORE_FN(set_device_t, retro_set_controller_port_device);
+         retro_set_controller_port_device(0, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0));
+      }
       hw.context_reset();
       if (getenv("GLR_STATES"))
       {
