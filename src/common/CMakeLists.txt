@@ -4,26 +4,15 @@ add_library(common
   bitutils.h
   byte_stream.cpp
   byte_stream.h
-  cd_image.cpp
+  cd_image.c
   cd_image.h
-  cd_image_bin.cpp
-  cd_image_cue.cpp
-  cd_image_chd.cpp
-  cd_image_ecm.cpp
-  cd_image_m3u.cpp
-  cd_image_memory.cpp
-  cd_image_mds.cpp
-  cd_image_pbp.cpp
-  cd_image_ppf.cpp
-  cd_subchannel_replacement.cpp
-  cd_subchannel_replacement.h
+  cd_image_chd.c
+  cd_image_ecm.c
+  cd_image_pbp.c
+  cd_image_ppf.c
   cd_xa.c
   cd_xa.h
-  cue_parser.cpp
-  cue_parser.h
   dimensional_array.h
-  error.cpp
-  error.h
   fifo_queue.h
   file_system.cpp
   file_system.h
@@ -41,7 +30,7 @@ add_library(common
   gl/texture.h
   hash_combine.h
   heap_array.h
-  iso_reader.cpp
+  iso_reader.c
   iso_reader.h
   jit_code_buffer.c
   jit_code_buffer.h
@@ -54,9 +43,6 @@ add_library(common
   page_fault_handler.c
   page_fault_handler.h
   platform.h
-  pbp_types.h
-  progress_callback.cpp
-  progress_callback.h
   rectangle.h
   state_wrapper.cpp
   state_wrapper.h

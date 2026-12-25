@@ -4,7 +4,6 @@
 #include "cdrom.h"
 #include "cheats.h"
 #include "libretro/libretro_audio_stream.h"
-#include "common/error.h"
 #include "common/file_system.h"
 #include "common/iso_reader.h"
 #include "common/log.h"
@@ -19,7 +18,6 @@
 #include "gte.h"
 #include "host_display.h"
 #include "host_interface.h"
-#include "host_interface_progress_callback.h"
 #include "interrupt_controller.h"
 #include "libcrypt_game_codes.h"
 #include "mdec.h"
@@ -69,13 +67,13 @@ static bool LoadMemoryState(const MemorySaveState& mss);
 static bool LoadEXE(const char* filename);
 
 /// Opens CD image, preloading if needed.
-static std::unique_ptr<CDImage> OpenCDImage(const char* path, Common::Error* error, bool force_preload,
+static CDImagePtr OpenCDImage(const char* path, char* error, bool force_preload,
                                             bool check_for_patches);
-static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data);
-static bool ReadExecutableFromImage(CDImage* cdi, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data);
+static bool ReadExecutableFromImage(iso_reader_t* iso, std::string* out_executable_name, uint8_t** out_executable_data,
+                                    uint32_t* out_executable_size);
 static bool ShouldCheckForImagePatches();
-static std::string GetGameHashCodeForImage(CDImage* cdi);
-static std::string GetExecutableNameForImage(CDImage* cdi);
+static std::string GetGameHashCodeForImage(cd_image_t* cdi);
+static std::string GetExecutableNameForImage(cd_image_t* cdi);
 static void UpdatePerGameMemoryCards();
 
 static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display, bool is_memory_state,
@@ -89,8 +87,8 @@ static void DoRunahead();
 
 static bool Initialize(bool force_software_renderer);
 
-static void UpdateRunningGame(const char* path, CDImage* image);
-static bool CheckForSBIFile(CDImage* image);
+static void UpdateRunningGame(const char* path, cd_image_t* image);
+static bool CheckForSBIFile(cd_image_t* image);
 
 static State s_state = State::Shutdown;
 
@@ -208,7 +206,7 @@ ConsoleRegion GetConsoleRegionForDiscRegion(DiscRegion region)
   return ConsoleRegion::NTSC_U;
 }
 
-std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash)
+std::string GetGameCodeForImage(cd_image_t* cdi, bool fallback_to_hash)
 {
   std::string code(GetExecutableNameForImage(cdi));
   if (!code.empty())
@@ -239,41 +237,45 @@ std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash)
   return GetGameHashCodeForImage(cdi);
 }
 
-static std::string GetGameHashCodeForImage(CDImage* cdi)
+static std::string GetGameHashCodeForImage(cd_image_t* cdi)
 {
-  ISOReader iso;
-  if (!iso.Open(cdi, 1))
+  /* The executable is hashed in the buffer the reader hands over. */
+  iso_reader_t iso;
+  if (!iso_reader_open(&iso, cdi, 1))
     return {};
 
   std::string exe_name;
-  std::vector<uint8_t> exe_buffer;
-  if (!ReadExecutableFromImage(cdi, &exe_name, &exe_buffer))
+  uint8_t* exe_buffer = nullptr;
+  uint32_t exe_size = 0;
+  if (!ReadExecutableFromImage(&iso, &exe_name, &exe_buffer, &exe_size))
     return {};
 
-  const uint32_t track_1_length = cdi->GetTrackLength(1);
+  const uint32_t track_1_length = CD_IMAGE_TRACK(cdi, 1)->length;
 
   xxh64_state_t state;
   xxh64_reset(&state, 0x4242D00C);
   xxh64_update(&state, exe_name.c_str(), exe_name.size());
-  xxh64_update(&state, exe_buffer.data(), exe_buffer.size());
-  xxh64_update(&state, &iso.GetPVD(), sizeof(ISOReader::ISOPrimaryVolumeDescriptor));
+  xxh64_update(&state, exe_buffer, exe_size);
+  xxh64_update(&state, iso.pvd, sizeof(iso.pvd));
   xxh64_update(&state, &track_1_length, sizeof(track_1_length));
   const uint64_t hash = xxh64_digest(&state);
+  std::free(exe_buffer);
   return StringUtil::StdStringFromFormat("HASH-%" PRIX64, hash);
 }
 
-static std::string GetExecutableNameForImage(ISOReader& iso, bool strip_subdirectories)
+static std::string GetExecutableNameForImage(iso_reader_t* iso, bool strip_subdirectories)
 {
   // Read SYSTEM.CNF
-  std::vector<uint8_t> system_cnf_data;
-  if (!iso.ReadFile("SYSTEM.CNF", &system_cnf_data))
+  uint8_t* system_cnf_data = nullptr;
+  uint32_t system_cnf_size = 0;
+  if (!iso_reader_read_file(iso, "SYSTEM.CNF", &system_cnf_data, &system_cnf_size))
     return {};
 
   // Parse lines
   std::vector<std::pair<std::string, std::string>> lines;
   std::pair<std::string, std::string> current_line;
   bool reading_value = false;
-  for (size_t pos = 0; pos < system_cnf_data.size(); pos++)
+  for (size_t pos = 0; pos < system_cnf_size; pos++)
   {
     const char ch = static_cast<char>(system_cnf_data[pos]);
     if (ch == '\r' || ch == '\n')
@@ -306,6 +308,8 @@ static std::string GetExecutableNameForImage(ISOReader& iso, bool strip_subdirec
     lines.push_back(std::move(current_line));
 
   // Find the BOOT line
+  std::free(system_cnf_data);
+
   auto iter = std::find_if(lines.begin(), lines.end(),
                            [](const auto& it) { return StringUtil::Strcasecmp(it.first.c_str(), "boot") == 0; });
   if (iter == lines.end())
@@ -349,23 +353,24 @@ static std::string GetExecutableNameForImage(ISOReader& iso, bool strip_subdirec
   return code;
 }
 
-static std::string GetExecutableNameForImage(CDImage* cdi)
+static std::string GetExecutableNameForImage(cd_image_t* cdi)
 {
-  ISOReader iso;
-  if (!iso.Open(cdi, 1))
+  iso_reader_t iso;
+  if (!iso_reader_open(&iso, cdi, 1))
     return {};
 
-  return GetExecutableNameForImage(iso, true);
+  return GetExecutableNameForImage(&iso, true);
 }
 
-static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data)
+static bool ReadExecutableFromImage(iso_reader_t* iso, std::string* out_executable_name, uint8_t** out_executable_data,
+                                    uint32_t* out_executable_size)
 {
   bool result = false;
 
   std::string executable_path(GetExecutableNameForImage(iso, false));
   if (!executable_path.empty())
   {
-    result = iso.ReadFile(executable_path.c_str(), out_executable_data);
+    result = iso_reader_read_file(iso, executable_path.c_str(), out_executable_data, out_executable_size);
     if (!result)
       Log_ErrorPrintf("Failed to read executable '%s' from disc", executable_path.c_str());
   }
@@ -374,7 +379,7 @@ static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_
   {
     // fallback to PSX.EXE
     executable_path = "PSX.EXE";
-    result = iso.ReadFile(executable_path.c_str(), out_executable_data);
+    result = iso_reader_read_file(iso, executable_path.c_str(), out_executable_data, out_executable_size);
     if (!result)
       Log_ErrorPrint("Failed to read fallback PSX.EXE from disc");
   }
@@ -386,15 +391,6 @@ static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_
     *out_executable_name = std::move(executable_path);
 
   return true;
-}
-
-static bool ReadExecutableFromImage(CDImage* cdi, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data)
-{
-  ISOReader iso;
-  if (!iso.Open(cdi, 1))
-    return false;
-
-  return ReadExecutableFromImage(iso, out_executable_name, out_executable_data);
 }
 
 DiscRegion GetRegionForCode(std::string_view code)
@@ -419,11 +415,11 @@ DiscRegion GetRegionForCode(std::string_view code)
     return DiscRegion::Other;
 }
 
-DiscRegion GetRegionFromSystemArea(CDImage* cdi)
+DiscRegion GetRegionFromSystemArea(cd_image_t* cdi)
 {
   // The license code is on sector 4 of the disc.
-  uint8_t sector[CDImage::DATA_SECTOR_SIZE];
-  if (!cdi->Seek(1, 4) || cdi->Read(CDImage::ReadMode::DataOnly, 1, sector) != 1)
+  uint8_t sector[CD_DATA_SECTOR_SIZE];
+  if (!cd_image_seek_track(cdi, 1, 4) || cd_image_read(cdi, CD_READ_DATA_ONLY, 1, sector) != 1)
     return DiscRegion::Other;
 
   static constexpr char ntsc_u_string[] = "          Licensed  by          Sony Computer Entertainment Amer  ica ";
@@ -441,7 +437,7 @@ DiscRegion GetRegionFromSystemArea(CDImage* cdi)
     return DiscRegion::Other;
 }
 
-DiscRegion GetRegionForImage(CDImage* cdi)
+DiscRegion GetRegionForImage(cd_image_t* cdi)
 {
   DiscRegion system_area_region = GetRegionFromSystemArea(cdi);
   if (system_area_region != DiscRegion::Other)
@@ -515,27 +511,47 @@ bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
   return true;
 }
 
-std::unique_ptr<CDImage> OpenCDImage(const char* path, Common::Error* error, bool force_preload, bool check_for_patches)
+/* Preload progress for the frontend: shown when the status changes, then once per percent. */
+struct PreloadProgress
 {
-  CDImage::OpenFlags open_flags = CDImage::OpenFlags::None;
-  if (g_settings.cdrom_precache_chd && !g_settings.cdrom_load_image_to_ram)
-    open_flags |= CDImage::OpenFlags::PreCache;
+  const char* status;
+  int last_percent;
+};
 
-  std::unique_ptr<CDImage> media = CDImage::Open(path, open_flags, error);
+static void ReportPreloadProgress(void* userdata, const char* status, uint32_t value, uint32_t range)
+{
+  PreloadProgress* const progress = static_cast<PreloadProgress*>(userdata);
+  const int percent = range ? static_cast<int>((static_cast<uint64_t>(value) * 100u) / range) : 0;
+  if (status)
+    progress->status = status;
+  else if (percent == progress->last_percent)
+    return;
+
+  progress->last_percent = percent;
+  g_host_interface->DisplayLoadingScreen(progress->status, 0, static_cast<int>(range), static_cast<int>(value));
+}
+
+CDImagePtr OpenCDImage(const char* path, char* error, bool force_preload, bool check_for_patches)
+{
+  uint8_t open_flags = 0;
+  if (g_settings.cdrom_precache_chd && !g_settings.cdrom_load_image_to_ram)
+    open_flags |= CD_IMAGE_OPEN_PRECACHE;
+
+  CDImagePtr media(cd_image_open(path, open_flags, error));
   if (!media)
     return {};
 
   if (force_preload || g_settings.cdrom_load_image_to_ram)
   {
-    if (media->HasSubImages() && media->GetSubImageCount() > 1)
+    if (media->has_sub_images && cd_image_get_sub_image_count(media.get()) > 1)
     {
       Log_WarningPrintf("CD image preloading not available for multi-disc image '%s'",
-                        FileSystem::GetDisplayNameFromPath(media->GetFileName()).c_str());
+                        FileSystem::GetDisplayNameFromPath(media->filename).c_str());
     }
     else
     {
-      HostInterfaceProgressCallback callback;
-      std::unique_ptr<CDImage> memory_image = CDImage::CreateMemoryImage(media.get(), &callback);
+      PreloadProgress progress = {"", -1};
+      CDImagePtr memory_image(cd_image_create_memory_image(media.get(), ReportPreloadProgress, &progress));
       if (memory_image)
         media = std::move(memory_image);
       else
@@ -549,7 +565,8 @@ std::unique_ptr<CDImage> OpenCDImage(const char* path, Common::Error* error, boo
       path, FileSystem::ReplaceExtension(FileSystem::GetDisplayNameFromPath(path), "ppf")));
     if (!ppf_filename.empty() && path_is_valid(ppf_filename.c_str()))
     {
-      media = CDImage::OverlayPPFPatch(ppf_filename.c_str(), CDImage::OpenFlags::None, std::move(media));
+      /* The patched image owns the one it wraps. */
+      media.reset(cd_image_overlay_ppf_patch(ppf_filename.c_str(), media.release()));
       if (!media)
       {
         Log_WarningPrintf("Failed to apply ppf patch from '%s', using unpatched image.",
@@ -584,8 +601,9 @@ bool Boot(const SystemBootParameters& params)
   }
 
   // Load CD image up and detect region.
-  Common::Error error;
-  std::unique_ptr<CDImage> media;
+  char error[CD_IMAGE_ERROR_SIZE];
+  error[0] = '\0';
+  CDImagePtr media;
   bool exe_boot = false;
   bool psf_boot = false;
   if (!params.filename.empty())
@@ -605,7 +623,7 @@ bool Boot(const SystemBootParameters& params)
     else
     {
       Log_InfoPrintf("Loading CD image '%s'...", params.filename.c_str());
-      media = OpenCDImage(params.filename.c_str(), &error, params.load_image_to_ram, ShouldCheckForImagePatches());
+      media = OpenCDImage(params.filename.c_str(), error, params.load_image_to_ram, ShouldCheckForImagePatches());
       if (!media)
       {
         // Couldn't open the image (corrupt, unsupported container, non-PSX
@@ -613,7 +631,7 @@ bool Boot(const SystemBootParameters& params)
         // BIOS with no media inserted - the same as starting with no content.
         // The failure is still surfaced as a warning so it isn't silent.
         Log_WarningPrintf("Failed to load CD image '%s': %s. Booting BIOS with no disc.",
-                          params.filename.c_str(), error.GetCodeAndMessage().GetCharArray());
+                          params.filename.c_str(), error);
         if (s_region == ConsoleRegion::Auto)
           s_region = ConsoleRegion::NTSC_U;
       }
@@ -649,7 +667,7 @@ bool Boot(const SystemBootParameters& params)
   std::optional<BIOS::Image> bios_image = g_host_interface->GetBIOSImage(s_region);
 
   // Notify change of disc.
-  UpdateRunningGame(media ? media->GetFileName().c_str() : params.filename.c_str(), media.get());
+  UpdateRunningGame(media ? media->filename : params.filename.c_str(), media.get());
 
   // Check for SBI.
   if (!CheckForSBIFile(media.get()))
@@ -659,10 +677,10 @@ bool Boot(const SystemBootParameters& params)
   }
 
   // Switch subimage.
-  if (media && params.media_playlist_index != 0 && !media->SwitchSubImage(params.media_playlist_index, &error))
+  if (media && params.media_playlist_index != 0 && !cd_image_switch_sub_image(media.get(), params.media_playlist_index, error))
   {
     g_host_interface->ReportFormattedError("Failed to switch to subimage %u in '%s': %s", params.media_playlist_index,
-                                           params.filename.c_str(), error.GetCodeAndMessage().GetCharArray());
+                                           params.filename.c_str(), error);
     Shutdown();
     return false;
   }
@@ -1018,12 +1036,13 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     return false;
   }
 
-  Common::Error error;
+  char error[CD_IMAGE_ERROR_SIZE];
+  error[0] = '\0';
   // The disc's path: the caller's, or read from the state into storage of
   // its own when the caller names none.
   std::string media_filename_storage;
   const char* media_filename = "";
-  std::unique_ptr<CDImage> media;
+  CDImagePtr media;
   if (media_path)
   {
     media_filename = media_path;
@@ -1046,7 +1065,7 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     }
 
     const std::string_view media_filename_view(media_filename, header.media_filename_length);
-    if (g_cdrom.HasMedia() && g_cdrom.GetMediaFileName() == media_filename_view)
+    if (g_cdrom.HasMedia() && std::string_view(g_cdrom.GetMediaFileName()) == media_filename_view)
     {
       media = g_cdrom.RemoveMedia(false);
     }
@@ -1055,14 +1074,14 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
       /* The path comes from the state file; only open content the frontend gave us. */
       if (std::strlen(media_filename) == header.media_filename_length &&
           g_host_interface->IsKnownMediaPath(media_filename_view))
-        media = OpenCDImage(media_filename, &error, false, ShouldCheckForImagePatches());
+        media = OpenCDImage(media_filename, error, false, ShouldCheckForImagePatches());
       else
-        error.SetMessage("not part of the loaded content");
+        std::strcpy(error, "not part of the loaded content");
       if (!media)
       {
         g_host_interface->ReportFormattedError(
           g_host_interface->TranslateString("System", "Failed to open CD image '%s' used by save state: %s."),
-          media_filename, error.GetCodeAndMessage().GetCharArray());
+          media_filename, error);
         return false;
       }
     }
@@ -1072,15 +1091,15 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
 
   if (media && header.version >= 51)
   {
-    const uint32_t num_subimages = media->HasSubImages() ? media->GetSubImageCount() : 1;
+    const uint32_t num_subimages = media->has_sub_images ? cd_image_get_sub_image_count(media.get()) : 1;
     if (header.media_subimage_index >= num_subimages ||
-        (media->HasSubImages() && media->GetCurrentSubImage() != header.media_subimage_index &&
-         !media->SwitchSubImage(header.media_subimage_index, &error)))
+        (media->has_sub_images && cd_image_get_current_sub_image(media.get()) != header.media_subimage_index &&
+         !cd_image_switch_sub_image(media.get(), header.media_subimage_index, error)))
     {
       g_host_interface->ReportFormattedError(
         g_host_interface->TranslateString("System",
                                           "Failed to switch to subimage %u in CD image '%s' used by save state: %s."),
-        header.media_subimage_index + 1u, media_filename, error.GetCodeAndMessage().GetCharArray());
+        header.media_subimage_index + 1u, media_filename, error);
       return false;
     }
     else
@@ -1155,11 +1174,11 @@ bool SaveState(ByteStream* state)
 
   if (g_cdrom.HasMedia())
   {
-    const std::string& media_filename = g_cdrom.GetMediaFileName();
+    const char* const media_filename = g_cdrom.GetMediaFileName();
     header.offset_to_media_filename = static_cast<uint32_t>(state->GetPosition());
-    header.media_filename_length = static_cast<uint32_t>(media_filename.length());
-    header.media_subimage_index = g_cdrom.GetMedia()->HasSubImages() ? g_cdrom.GetMedia()->GetCurrentSubImage() : 0;
-    if (!media_filename.empty() && !state->Write2(media_filename.data(), header.media_filename_length))
+    header.media_filename_length = static_cast<uint32_t>(std::strlen(media_filename));
+    header.media_subimage_index = g_cdrom.GetMedia()->has_sub_images ? cd_image_get_current_sub_image(g_cdrom.GetMedia()) : 0;
+    if (header.media_filename_length != 0 && !state->Write2(media_filename, header.media_filename_length, nullptr))
       return false;
   }
 
@@ -1606,13 +1625,14 @@ std::string GetMediaFileName()
 
 bool InsertMedia(const char* path)
 {
-  Common::Error error;
-  std::unique_ptr<CDImage> image = OpenCDImage(path, &error, false, ShouldCheckForImagePatches());
+  char error[CD_IMAGE_ERROR_SIZE];
+  error[0] = '\0';
+  CDImagePtr image = OpenCDImage(path, error, false, ShouldCheckForImagePatches());
   if (!image)
   {
     g_host_interface->AddFormattedOSDMessage(
       10.0f, g_host_interface->TranslateString("OSDMessage", "Failed to open disc image '%s': %s."), path,
-      error.GetCodeAndMessage().GetCharArray());
+      error);
     return false;
   }
 
@@ -1652,7 +1672,7 @@ bool IsMediaTrayOpen()
   return g_cdrom.IsShellOpen();
 }
 
-void UpdateRunningGame(const char* path, CDImage* image)
+void UpdateRunningGame(const char* path, cd_image_t* image)
 {
   if (s_running_game_path == path)
     return;
@@ -1666,9 +1686,9 @@ void UpdateRunningGame(const char* path, CDImage* image)
     s_running_game_path = path;
     g_host_interface->GetGameInfo(path, image, &s_running_game_code, &s_running_game_title);
 
-    if (image && image->HasSubImages() && g_settings.memory_card_use_playlist_title)
+    if (image && image->has_sub_images && g_settings.memory_card_use_playlist_title)
     {
-      std::string image_title(image->GetMetadata("title"));
+      std::string image_title(CDImageMetadata(image, "title"));
       if (!image_title.empty())
         s_running_game_title = std::move(image_title);
     }
@@ -1679,10 +1699,10 @@ void UpdateRunningGame(const char* path, CDImage* image)
   g_host_interface->OnRunningGameChanged(s_running_game_path, image, s_running_game_code, s_running_game_title);
 }
 
-bool CheckForSBIFile(CDImage* image)
+bool CheckForSBIFile(cd_image_t* image)
 {
   if (s_running_game_code.empty() || !LibcryptGameList::IsLibcryptGameCode(s_running_game_code) || !image ||
-      image->HasNonStandardSubchannel())
+      cd_image_has_non_standard_subchannel(image))
   {
     return true;
   }
@@ -1720,38 +1740,38 @@ bool CheckForSBIFile(CDImage* image)
 
 bool HasMediaSubImages()
 {
-  const CDImage* cdi = g_cdrom.GetMedia();
-  return cdi ? cdi->HasSubImages() : false;
+  const cd_image_t* cdi = g_cdrom.GetMedia();
+  return cdi ? cdi->has_sub_images : false;
 }
 
 uint32_t GetMediaSubImageCount()
 {
-  const CDImage* cdi = g_cdrom.GetMedia();
-  return cdi ? cdi->GetSubImageCount() : 0;
+  const cd_image_t* cdi = g_cdrom.GetMedia();
+  return cdi ? cd_image_get_sub_image_count(cdi) : 0;
 }
 
 uint32_t GetMediaSubImageIndex()
 {
-  const CDImage* cdi = g_cdrom.GetMedia();
-  return cdi ? cdi->GetCurrentSubImage() : 0;
+  const cd_image_t* cdi = g_cdrom.GetMedia();
+  return cdi ? cd_image_get_current_sub_image(cdi) : 0;
 }
 
 std::string GetMediaSubImageTitle(uint32_t index)
 {
-  const CDImage* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = g_cdrom.GetMedia();
   if (!cdi)
     return {};
 
-  return cdi->GetSubImageMetadata(index, "title");
+  return CDImageSubImageMetadata(cdi, index, "title");
 }
 
 std::string GetMediaSubImagePath(uint32_t index)
 {
-  const CDImage* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = g_cdrom.GetMedia();
   if (!cdi)
     return {};
 
-  return cdi->GetSubImageMetadata(index, "file_path");
+  return CDImageSubImageMetadata(cdi, index, "file_path");
 }
 
 bool SwitchMediaSubImage(uint32_t index)
@@ -1759,21 +1779,23 @@ bool SwitchMediaSubImage(uint32_t index)
   if (!g_cdrom.HasMedia())
     return false;
 
-  std::unique_ptr<CDImage> image = g_cdrom.RemoveMedia(true);
+  CDImagePtr image = g_cdrom.RemoveMedia(true);
 
-  Common::Error error;
-  if (!image->SwitchSubImage(index, &error))
+  char error[CD_IMAGE_ERROR_SIZE];
+  error[0] = '\0';
+  if (!cd_image_switch_sub_image(image.get(), index, error))
   {
     g_host_interface->AddFormattedOSDMessage(
       10.0f, g_host_interface->TranslateString("OSDMessage", "Failed to switch to subimage %u in '%s': %s."),
-      index + 1u, image->GetFileName().c_str(), error.GetCodeAndMessage().GetCharArray());
+      index + 1u, image->filename, error);
     g_cdrom.InsertMedia(std::move(image));
     return false;
   }
 
   g_host_interface->AddFormattedOSDMessage(
     20.0f, g_host_interface->TranslateString("OSDMessage", "Switched to sub-image %s (%u) in '%s'."),
-    image->GetSubImageMetadata(index, "title").c_str(), index + 1u, image->GetMetadata("title").c_str());
+    CDImageSubImageMetadata(image.get(), index, "title").c_str(), index + 1u,
+    CDImageMetadata(image.get(), "title").c_str());
   g_cdrom.InsertMedia(std::move(image));
 
   ClearMemorySaveStates();

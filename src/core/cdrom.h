@@ -27,11 +27,11 @@ public:
   bool DoState(StateWrapper& sw);
 
   bool HasMedia() const { return m_reader.HasMedia(); }
-  const std::string& GetMediaFileName() const { return m_reader.GetMediaFileName(); }
-  const CDImage* GetMedia() const { return m_reader.GetMedia(); }
+  const char* GetMediaFileName() const { return m_reader.GetMediaFileName(); }
+  const cd_image_t* GetMedia() const { return m_reader.GetMedia(); }
 
-  void InsertMedia(std::unique_ptr<CDImage> media);
-  std::unique_ptr<CDImage> RemoveMedia(bool for_disc_swap);
+  void InsertMedia(CDImagePtr media);
+  CDImagePtr RemoveMedia(bool for_disc_swap);
   void SetShellOpen(bool opened) { m_shell_open = opened; }
   bool IsShellOpen() const { return m_shell_open; }
 
@@ -61,9 +61,9 @@ private:
   bool IsMediaPS1Disc() const;
   bool DoesMediaRegionMatchConsole() const;
 
-  static constexpr uint32_t RAW_SECTOR_OUTPUT_SIZE = CDImage::RAW_SECTOR_SIZE - CDImage::SECTOR_SYNC_SIZE,
-                       DATA_SECTOR_OUTPUT_SIZE = CDImage::DATA_SECTOR_SIZE,
-                       SECTOR_SYNC_SIZE = CDImage::SECTOR_SYNC_SIZE, SECTOR_HEADER_SIZE = CDImage::SECTOR_HEADER_SIZE,
+  static constexpr uint32_t RAW_SECTOR_OUTPUT_SIZE = CD_RAW_SECTOR_SIZE - CD_SECTOR_SYNC_SIZE,
+                       DATA_SECTOR_OUTPUT_SIZE = CD_DATA_SECTOR_SIZE,
+                       SECTOR_SYNC_SIZE = CD_SECTOR_SYNC_SIZE, SECTOR_HEADER_SIZE = CD_SECTOR_HEADER_SIZE,
                        XA_RESAMPLE_RING_BUFFER_SIZE = 32, XA_RESAMPLE_ZIGZAG_TABLE_SIZE = 29,
                        XA_RESAMPLE_NUM_ZIGZAG_TABLES = 7,
 
@@ -257,11 +257,11 @@ private:
   TickCount GetTicksForSpinUp();
   TickCount GetTicksForIDRead();
   TickCount GetTicksForRead();
-  TickCount GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change = false);
+  TickCount GetTicksForSeek(cd_lba_t new_lba, bool ignore_speed_change = false);
   TickCount GetTicksForStop(bool motor_was_on);
   TickCount GetTicksForSpeedChange();
   TickCount GetTicksForTOCRead();
-  CDImage::LBA GetNextSectorToBeRead();
+  cd_lba_t GetNextSectorToBeRead();
   bool CompleteSeek();
 
   void BeginCommand(Command command); // also update status register
@@ -286,16 +286,16 @@ private:
   void DoIDRead();
   void DoSectorRead();
   void ProcessDataSectorHeader(const uint8_t* raw_sector);
-  void ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq);
-  void ProcessXAADPCMSector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq);
-  void ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq);
+  void ProcessDataSector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq);
+  void ProcessXAADPCMSector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq);
+  void ProcessCDDASector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq);
   void StopReadingWithDataEnd();
   void StartMotor();
   void StopMotor();
   void BeginSeeking(bool logical, bool read_after_seek, bool play_after_seek);
   void UpdatePositionWhileSeeking();
   void UpdatePhysicalPosition(bool update_logical);
-  void SetHoldPosition(CDImage::LBA lba, bool update_subq);
+  void SetHoldPosition(cd_lba_t lba, bool update_subq);
   void ResetCurrentXAFile();
   void ResetAudioDecoder();
   void LoadDataFIFO();
@@ -321,12 +321,12 @@ private:
   uint8_t m_interrupt_flag_register = 0;
   uint8_t m_pending_async_interrupt = 0;
 
-  CDImage::Position m_setloc_position = {};
-  CDImage::LBA m_requested_lba{};
-  CDImage::LBA m_current_lba{}; // this is the hold position
-  CDImage::LBA m_seek_start_lba{};
-  CDImage::LBA m_seek_end_lba{};
-  CDImage::LBA m_physical_lba{}; // current position of the disc with respect to time
+  cd_position_t m_setloc_position = {};
+  cd_lba_t m_requested_lba{};
+  cd_lba_t m_current_lba{}; // this is the hold position
+  cd_lba_t m_seek_start_lba{};
+  cd_lba_t m_seek_end_lba{};
+  cd_lba_t m_physical_lba{}; // current position of the disc with respect to time
   uint32_t m_physical_lba_update_tick = 0;
   uint32_t m_physical_lba_update_carry = 0;
   bool m_setloc_pending = false;
@@ -342,10 +342,10 @@ private:
   uint8_t m_xa_current_channel_number = 0;
   uint8_t m_xa_current_set = false;
 
-  CDImage::SectorHeader m_last_sector_header{};
+  cd_sector_header_t m_last_sector_header{};
   xa_subheader_t m_last_sector_subheader{};
   bool m_last_sector_header_valid = false;
-  CDImage::SubChannelQ m_last_subq{};
+  cd_subchannel_q_t m_last_subq{};
   uint8_t m_last_cdda_report_frame_nibble = 0xFF;
   uint8_t m_play_track_number_bcd = 0xFF;
   uint8_t m_async_command_parameter = 0x00;

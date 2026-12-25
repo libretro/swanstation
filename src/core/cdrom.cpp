@@ -319,7 +319,7 @@ bool CDROM::IsMediaPS1Disc() const
     return false;
 
   // Check for a data track as the first track.
-  if (m_reader.GetMedia()->GetTrackMode(1) == CDImage::TrackMode::Audio)
+  if (CD_IMAGE_TRACK(m_reader.GetMedia(), 1)->mode == CD_TRACK_AUDIO)
     return false;
 
   return true;
@@ -333,7 +333,7 @@ bool CDROM::DoesMediaRegionMatchConsole() const
   return System::GetRegion() == System::GetConsoleRegionForDiscRegion(m_disc_region);
 }
 
-void CDROM::InsertMedia(std::unique_ptr<CDImage> media)
+void CDROM::InsertMedia(CDImagePtr media)
 {
   if (CanReadMedia())
     RemoveMedia(true);
@@ -350,7 +350,7 @@ void CDROM::InsertMedia(std::unique_ptr<CDImage> media)
   SetHoldPosition(0, true);
 }
 
-std::unique_ptr<CDImage> CDROM::RemoveMedia(bool for_disc_swap)
+CDImagePtr CDROM::RemoveMedia(bool for_disc_swap)
 {
   if (!HasMedia() && m_shell_open)
     return nullptr;
@@ -361,7 +361,7 @@ std::unique_ptr<CDImage> CDROM::RemoveMedia(bool for_disc_swap)
   if (for_disc_swap)
     stop_ticks += System::ScaleTicksToOverclock(System::MASTER_CLOCK * 2);
 
-  std::unique_ptr<CDImage> image = m_reader.RemoveMedia();
+  CDImagePtr image = m_reader.RemoveMedia();
 
   m_last_sector_header_valid = false;
 
@@ -706,7 +706,7 @@ TickCount CDROM::GetTicksForRead()
   return m_mode.double_speed ? (tps / 150) : (tps / 75);
 }
 
-TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
+TickCount CDROM::GetTicksForSeek(cd_lba_t new_lba, bool ignore_speed_change)
 {
   static constexpr TickCount MIN_TICKS = 20000;
 
@@ -722,7 +722,7 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   const uint32_t ticks_per_sector =
     m_mode.double_speed ? static_cast<uint32_t>(System::MASTER_CLOCK / 150) : static_cast<uint32_t>(System::MASTER_CLOCK / 75);
   const uint32_t ticks_per_second = static_cast<uint32_t>(System::MASTER_CLOCK);
-  const CDImage::LBA current_lba = m_secondary_status.motor_on ? (IsSeeking() ? m_seek_end_lba : m_physical_lba) : 0;
+  const cd_lba_t current_lba = m_secondary_status.motor_on ? (IsSeeking() ? m_seek_end_lba : m_physical_lba) : 0;
   const uint32_t lba_diff = static_cast<uint32_t>((new_lba > current_lba) ? (new_lba - current_lba) : (current_lba - new_lba));
 
   // Motor spin-up time.
@@ -745,22 +745,22 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
     const float disc_distance = 0.2323384936f * std::log(static_cast<float>((new_lba / 4500) + 1u));
 
     float seconds;
-    if (lba_diff <= CDImage::FRAMES_PER_SECOND)
+    if (lba_diff <= CD_FRAMES_PER_SECOND)
     {
       // 30ms + (diff * 30ms) + (disc distance * 30ms)
-      seconds = 0.03f + ((static_cast<float>(lba_diff) / static_cast<float>(CDImage::FRAMES_PER_SECOND)) * 0.03f) +
+      seconds = 0.03f + ((static_cast<float>(lba_diff) / static_cast<float>(CD_FRAMES_PER_SECOND)) * 0.03f) +
                 (disc_distance * 0.03f);
     }
-    else if (lba_diff <= CDImage::FRAMES_PER_MINUTE)
+    else if (lba_diff <= CD_FRAMES_PER_MINUTE)
     {
       // 150ms + (diff * 30ms) + (disc distance * 50ms)
-      seconds = 0.15f + ((static_cast<float>(lba_diff) / static_cast<float>(CDImage::FRAMES_PER_MINUTE)) * 0.03f) +
+      seconds = 0.15f + ((static_cast<float>(lba_diff) / static_cast<float>(CD_FRAMES_PER_MINUTE)) * 0.03f) +
                 (disc_distance * 0.05f);
     }
     else
     {
       // 200ms + (diff * 500ms)
-      seconds = 0.2f + ((static_cast<float>(lba_diff) / static_cast<float>(72 * CDImage::FRAMES_PER_MINUTE)) * 0.4f);
+      seconds = 0.2f + ((static_cast<float>(lba_diff) / static_cast<float>(72 * CD_FRAMES_PER_MINUTE)) * 0.4f);
     }
 
     ticks += static_cast<uint32_t>(seconds * static_cast<float>(ticks_per_second));
@@ -799,7 +799,7 @@ TickCount CDROM::GetTicksForTOCRead()
   return System::g_ticks_per_second / 2u;
 }
 
-CDImage::LBA CDROM::GetNextSectorToBeRead()
+cd_lba_t CDROM::GetNextSectorToBeRead()
 {
   if (!IsReadingOrPlaying())
     return m_current_lba;
@@ -1065,7 +1065,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       {
         SendACKAndStat();
 
-        if ((!m_setloc_pending || m_setloc_position.ToLBA() == GetNextSectorToBeRead()) &&
+        if ((!m_setloc_pending || CD_POSITION_TO_LBA(m_setloc_position) == GetNextSectorToBeRead()) &&
             (m_drive_state == DriveState::Reading || (IsSeeking() && m_read_after_seek)))
           m_setloc_pending = false;
         else
@@ -1093,7 +1093,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       {
         SendACKAndStat();
 
-        if (track == 0 && (!m_setloc_pending || m_setloc_position.ToLBA() == GetNextSectorToBeRead()) &&
+        if (track == 0 && (!m_setloc_pending || CD_POSITION_TO_LBA(m_setloc_position) == GetNextSectorToBeRead()) &&
             (m_drive_state == DriveState::Playing || (IsSeeking() && m_play_after_seek)))
           m_fast_forward_rate = 0;
         else
@@ -1309,8 +1309,8 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       if (CanReadMedia())
       {
         m_response_fifo.Push(m_secondary_status.bits);
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(m_reader.GetMedia()->GetFirstTrackNumber())));
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(m_reader.GetMedia()->GetLastTrackNumber())));
+        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_FIRST_TRACK_NUMBER(m_reader.GetMedia()))));
+        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_LAST_TRACK_NUMBER(m_reader.GetMedia()))));
         SetInterrupt(Interrupt::ACK);
       }
       else
@@ -1330,17 +1330,17 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       {
         SendErrorResponse(STAT_ERROR, ERROR_REASON_NOT_READY);
       }
-      else if (track > m_reader.GetMedia()->GetTrackCount())
+      else if (track > m_reader.GetMedia()->num_tracks)
       {
         SendErrorResponse(STAT_ERROR, ERROR_REASON_INVALID_ARGUMENT);
       }
       else
       {
-        CDImage::Position pos;
+        cd_position_t pos;
         if (track == 0)
-          pos = CDImage::Position::FromLBA(m_reader.GetMedia()->GetLBACount());
+          pos = cd_position_from_lba(m_reader.GetMedia()->lba_count);
         else
-          pos = m_reader.GetMedia()->GetTrackStartMSFPosition(track);
+          pos = cd_position_from_lba(CD_IMAGE_TRACK(m_reader.GetMedia(), track)->start_lba);
 
         m_response_fifo.Push(m_secondary_status.bits);
         m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(pos.minute)));
@@ -1651,13 +1651,13 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
   if (track != 0)
   {
     // play specific track?
-    if (track > m_reader.GetMedia()->GetTrackCount())
+    if (track > m_reader.GetMedia()->num_tracks)
     {
       // restart current track
-      track = static_cast<uint8_t>(m_reader.GetMedia()->GetTrackNumber());
+      track = static_cast<uint8_t>(m_reader.GetMedia()->current_index->track_number);
     }
 
-    m_setloc_position = m_reader.GetMedia()->GetTrackStartMSFPosition(track);
+    m_setloc_position = cd_position_from_lba(CD_IMAGE_TRACK(m_reader.GetMedia(), track)->start_lba);
     m_setloc_pending = true;
   }
 
@@ -1691,7 +1691,7 @@ void CDROM::BeginSeeking(bool logical, bool read_after_seek, bool play_after_see
   // TODO: Pending should stay set on seek command.
   m_setloc_pending = false;
 
-  const CDImage::LBA seek_lba = m_setloc_position.ToLBA();
+  const cd_lba_t seek_lba = CD_POSITION_TO_LBA(m_setloc_position);
   const TickCount seek_time = GetTicksForSeek(seek_lba, play_after_seek);
 
   m_secondary_status.SetSeeking();
@@ -1712,20 +1712,20 @@ void CDROM::UpdatePositionWhileSeeking()
   const float completed_frac = 1.0f - (static_cast<float>(m_drive_event->GetTicksUntilNextExecution()) /
                                        static_cast<float>(m_drive_event->GetInterval()));
 
-  CDImage::LBA current_lba;
+  cd_lba_t current_lba;
   if (m_seek_end_lba > m_seek_start_lba)
   {
     current_lba =
       m_seek_start_lba +
-      std::max<CDImage::LBA>(
-        static_cast<CDImage::LBA>(static_cast<float>(m_seek_end_lba - m_seek_start_lba) * completed_frac), 1);
+      std::max<cd_lba_t>(
+        static_cast<cd_lba_t>(static_cast<float>(m_seek_end_lba - m_seek_start_lba) * completed_frac), 1);
   }
   else if (m_seek_end_lba < m_seek_start_lba)
   {
     current_lba =
       m_seek_start_lba -
-      std::max<CDImage::LBA>(
-        static_cast<CDImage::LBA>(static_cast<float>(m_seek_start_lba - m_seek_end_lba) * completed_frac), 1);
+      std::max<cd_lba_t>(
+        static_cast<cd_lba_t>(static_cast<float>(m_seek_start_lba - m_seek_end_lba) * completed_frac), 1);
   }
   else
   {
@@ -1734,9 +1734,9 @@ void CDROM::UpdatePositionWhileSeeking()
   }
 
   // access the image directly since we want to preserve the cached data for the seek complete
-  CDImage::SubChannelQ subq;
+  cd_subchannel_q_t subq;
   if (   m_reader.ReadSectorUncached(current_lba, &subq, nullptr)
-      && subq.IsCRCValid())
+      && CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq))
     m_last_subq = subq;
 
   m_current_lba = current_lba;
@@ -1767,8 +1767,8 @@ void CDROM::UpdatePhysicalPosition(bool update_logical)
   const uint32_t carry = diff % ticks_per_read;
   if (sector_diff > 0)
   {
-    CDImage::LBA hold_offset;
-    CDImage::LBA sectors_per_track;
+    cd_lba_t hold_offset;
+    cd_lba_t sectors_per_track;
 
     // hardware tests show that it holds much closer to the target sector in logical mode
     if (m_last_sector_header_valid)
@@ -1780,27 +1780,27 @@ void CDROM::UpdatePhysicalPosition(bool update_logical)
     {
       hold_offset = 0;
       sectors_per_track =
-        static_cast<CDImage::LBA>(7.0f + 2.811844405f * std::log(static_cast<float>(m_current_lba / 4500u) + 1u));
+        static_cast<cd_lba_t>(7.0f + 2.811844405f * std::log(static_cast<float>(m_current_lba / 4500u) + 1u));
     }
 
-    const CDImage::LBA hold_position = m_current_lba + hold_offset;
-    const CDImage::LBA base =
+    const cd_lba_t hold_position = m_current_lba + hold_offset;
+    const cd_lba_t base =
       (hold_position >= (sectors_per_track - 1)) ? (hold_position - (sectors_per_track - 1)) : hold_position;
     if (m_physical_lba < base)
       m_physical_lba = base;
 
-    const CDImage::LBA old_offset = m_physical_lba - base;
-    const CDImage::LBA new_offset = (old_offset + sector_diff) % sectors_per_track;
-    const CDImage::LBA new_physical_lba = base + new_offset;
+    const cd_lba_t old_offset = m_physical_lba - base;
+    const cd_lba_t new_offset = (old_offset + sector_diff) % sectors_per_track;
+    const cd_lba_t new_physical_lba = base + new_offset;
     if (m_physical_lba != new_physical_lba)
     {
       m_physical_lba = new_physical_lba;
 
-      CDImage::SubChannelQ subq;
+      cd_subchannel_q_t subq;
       CDROMAsyncReader::SectorBuffer raw_sector;
       if (m_reader.ReadSectorUncached(new_physical_lba, &subq, update_logical ? &raw_sector : nullptr))
       {
-        if (subq.IsCRCValid())
+        if (CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq))
           m_last_subq = subq;
 
         if (update_logical)
@@ -1813,13 +1813,13 @@ void CDROM::UpdatePhysicalPosition(bool update_logical)
   }
 }
 
-void CDROM::SetHoldPosition(CDImage::LBA lba, bool update_subq)
+void CDROM::SetHoldPosition(cd_lba_t lba, bool update_subq)
 {
   if (update_subq && m_physical_lba != lba && CanReadMedia())
   {
-    CDImage::SubChannelQ subq;
+    cd_subchannel_q_t subq;
     if (   m_reader.ReadSectorUncached(lba, &subq, nullptr)
-        && subq.IsCRCValid())
+        && CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq))
       m_last_subq = subq;
   }
 
@@ -1846,17 +1846,21 @@ bool CDROM::CompleteSeek()
   bool seek_okay = m_reader.WaitForReadToComplete();
   if (seek_okay)
   {
-    const CDImage::SubChannelQ& subq = m_reader.GetSectorSubQ();
-    if (subq.IsCRCValid())
+    const cd_subchannel_q_t& subq = m_reader.GetSectorSubQ();
+    if (CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq))
     {
       // seek and update sub-q for ReadP command
       m_last_subq = subq;
-      const auto [seek_mm, seek_ss, seek_ff] = CDImage::Position::FromLBA(m_reader.GetLastReadSector()).ToBCD();
-      seek_okay = (subq.IsCRCValid() && subq.absolute_minute_bcd == seek_mm && subq.absolute_second_bcd == seek_ss &&
+      /* The CRC was checked on the way in: the sector found has to be the one sought. */
+      const cd_position_t seek_pos = cd_position_from_lba(m_reader.GetLastReadSector());
+      const uint8_t seek_mm = CD_BINARY_TO_BCD(seek_pos.minute);
+      const uint8_t seek_ss = CD_BINARY_TO_BCD(seek_pos.second);
+      const uint8_t seek_ff = CD_BINARY_TO_BCD(seek_pos.frame);
+      seek_okay = (subq.absolute_minute_bcd == seek_mm && subq.absolute_second_bcd == seek_ss &&
                    subq.absolute_frame_bcd == seek_ff);
       if (seek_okay)
       {
-        if (subq.IsData())
+        if (((subq.control_bits & CD_Q_CONTROL_DATA) != 0))
         {
           if (logical)
           {
@@ -1878,7 +1882,7 @@ bool CDROM::CompleteSeek()
           }
         }
 
-        if (subq.track_number_bcd == CDImage::LEAD_OUT_TRACK_NUMBER)
+        if (subq.track_number_bcd == CD_LEAD_OUT_TRACK_NUMBER)
           seek_okay = false;
       }
     }
@@ -2059,19 +2063,19 @@ void CDROM::DoSectorRead()
 
   m_secondary_status.SetReadingBits(m_drive_state == DriveState::Playing);
 
-  const CDImage::SubChannelQ& subq = m_reader.GetSectorSubQ();
-  const bool subq_valid = subq.IsCRCValid();
+  const cd_subchannel_q_t& subq = m_reader.GetSectorSubQ();
+  const bool subq_valid = CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq);
   if (subq_valid)
     m_last_subq = subq;
 
-  if (subq.track_number_bcd == CDImage::LEAD_OUT_TRACK_NUMBER)
+  if (subq.track_number_bcd == CD_LEAD_OUT_TRACK_NUMBER)
   {
     StopReadingWithDataEnd();
     StopMotor();
     return;
   }
 
-  const bool is_data_sector = subq.IsData();
+  const bool is_data_sector = ((subq.control_bits & CD_Q_CONTROL_DATA) != 0);
   if (!is_data_sector)
   {
     // track number was not specified, but we've found the track now
@@ -2115,7 +2119,7 @@ void CDROM::ProcessDataSectorHeader(const uint8_t* raw_sector)
   m_last_sector_header_valid = true;
 }
 
-void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)
+void CDROM::ProcessDataSector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq)
 {
   const uint32_t sb_num = (m_current_write_sector_buffer + 1) % NUM_SECTOR_BUFFERS;
 
@@ -2145,7 +2149,7 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChann
     if (m_last_sector_header.sector_mode != 2)
       return;
 
-    std::memcpy(sb->data.data(), raw_sector + CDImage::SECTOR_SYNC_SIZE + 12, DATA_SECTOR_OUTPUT_SIZE);
+    std::memcpy(sb->data.data(), raw_sector + CD_SECTOR_SYNC_SIZE + 12, DATA_SECTOR_OUTPUT_SIZE);
     sb->size = DATA_SECTOR_OUTPUT_SIZE;
   }
 
@@ -2259,7 +2263,7 @@ void CDROM::ResetAudioDecoder()
   m_audio_fifo.Clear();
 }
 
-void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)
+void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq)
 {
   // Check for automatic ADPCM filter.
   if (m_mode.xa_filter && (m_last_sector_subheader.file_number != m_xa_filter_file_number ||
@@ -2317,7 +2321,7 @@ void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const CDImage::SubCh
 
 static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
 {
-  static constexpr uint32_t NUM_SAMPLES = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t);
+  static constexpr uint32_t NUM_SAMPLES = CD_RAW_SECTOR_SIZE / sizeof(int16_t);
 
 #if defined(CPU_X64)
   const uint8_t* current_ptr = raw_sector;
@@ -2350,7 +2354,7 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
 #endif
 }
 
-void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)
+void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const cd_subchannel_q_t& subq)
 {
   // For CDDA sectors, the whole sector contains the audio data.
 
@@ -2397,7 +2401,7 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChann
   g_spu.GeneratePendingSamples();
 
   constexpr bool is_stereo = true;
-  constexpr uint32_t num_samples = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t) / (is_stereo ? 2 : 1);
+  constexpr uint32_t num_samples = CD_RAW_SECTOR_SIZE / sizeof(int16_t) / (is_stereo ? 2 : 1);
   const uint32_t remaining_space = m_audio_fifo.GetSpace();
   if (remaining_space < num_samples)
     m_audio_fifo.Remove(num_samples - remaining_space);

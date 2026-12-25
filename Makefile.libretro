@@ -289,23 +289,8 @@ endif
 COMMON_DIR := $(SRC_DIR)/common
 SOURCES_CXX += \
    $(COMMON_DIR)/byte_stream.cpp \
-   $(COMMON_DIR)/cd_image.cpp \
-   $(COMMON_DIR)/cd_image_bin.cpp \
-   $(COMMON_DIR)/cd_image_cue.cpp \
-   $(COMMON_DIR)/cd_image_chd.cpp \
-   $(COMMON_DIR)/cd_image_ecm.cpp \
-   $(COMMON_DIR)/cd_image_m3u.cpp \
-   $(COMMON_DIR)/cd_image_memory.cpp \
-   $(COMMON_DIR)/cd_image_mds.cpp \
-   $(COMMON_DIR)/cd_image_pbp.cpp \
-   $(COMMON_DIR)/cd_image_ppf.cpp \
-   $(COMMON_DIR)/cd_subchannel_replacement.cpp \
-   $(COMMON_DIR)/cue_parser.cpp \
-   $(COMMON_DIR)/error.cpp \
    $(COMMON_DIR)/file_system.cpp \
    $(COMMON_DIR)/image.cpp \
-   $(COMMON_DIR)/iso_reader.cpp \
-   $(COMMON_DIR)/progress_callback.cpp \
    $(COMMON_DIR)/state_wrapper.cpp \
    $(COMMON_DIR)/string.cpp \
    $(COMMON_DIR)/string_util.cpp \
@@ -353,7 +338,13 @@ endif
 SOURCES_C += $(COMMON_DIR)/gl/loader.c
 
 SOURCES_C += \
+   $(COMMON_DIR)/cd_image.c \
+   $(COMMON_DIR)/cd_image_chd.c \
+   $(COMMON_DIR)/cd_image_ecm.c \
+   $(COMMON_DIR)/cd_image_pbp.c \
+   $(COMMON_DIR)/cd_image_ppf.c \
    $(COMMON_DIR)/cd_xa.c \
+   $(COMMON_DIR)/iso_reader.c \
    $(COMMON_DIR)/jit_code_buffer.c \
    $(COMMON_DIR)/log.c \
    $(COMMON_DIR)/memory_arena.c \
@@ -389,7 +380,6 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/gte.cpp \
    $(CORE_SRC_DIR)/host_display.cpp \
    $(CORE_SRC_DIR)/host_interface.cpp \
-   $(CORE_SRC_DIR)/host_interface_progress_callback.cpp \
    $(CORE_SRC_DIR)/interrupt_controller.cpp \
    $(CORE_SRC_DIR)/libcrypt_game_codes.cpp \
    $(CORE_SRC_DIR)/mdec.cpp \

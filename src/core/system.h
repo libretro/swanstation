@@ -1,4 +1,5 @@
 #pragma once
+#include "common/cd_image.h"
 #include "host_interface.h"
 #include "settings.h"
 #include "timing_event.h"
@@ -8,7 +9,6 @@
 #include <string>
 
 class ByteStream;
-class CDImage;
 class StateWrapper;
 
 class Controller;
@@ -50,10 +50,10 @@ extern TickCount g_ticks_per_second;
 /// Returns the preferred console type for a disc.
 ConsoleRegion GetConsoleRegionForDiscRegion(DiscRegion region);
 
-std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash);
+std::string GetGameCodeForImage(cd_image_t* cdi, bool fallback_to_hash);
 DiscRegion GetRegionForCode(std::string_view code);
-DiscRegion GetRegionFromSystemArea(CDImage* cdi);
-DiscRegion GetRegionForImage(CDImage* cdi);
+DiscRegion GetRegionFromSystemArea(cd_image_t* cdi);
+DiscRegion GetRegionForImage(cd_image_t* cdi);
 DiscRegion GetRegionForExe(const char* path);
 DiscRegion GetRegionForPsf(const char* path);
 

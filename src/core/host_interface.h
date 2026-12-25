@@ -2,6 +2,7 @@
 #include "common/string.h"
 #include "settings.h"
 #include "system.h"
+#include "common/cd_image.h"
 #include "types.h"
 #include <libretro.h>
 #include <array>
@@ -13,7 +14,6 @@
 
 class LibretroAudioStream;
 class ByteStream;
-class CDImage;
 class HostDisplay;
 class GameList;
 
@@ -101,7 +101,7 @@ public:
   void DisplayLoadingScreen(const char* message, int progress_min = -1, int progress_max = -1, int progress_value = -1);
 
   /// Retrieves information about specified game from game list.
-  void GetGameInfo(const char* path, CDImage* image, std::string* code, std::string* title);
+  void GetGameInfo(const char* path, cd_image_t* image, std::string* code, std::string* title);
 
   /// Returns the default path to a memory card.
   std::string GetSharedMemoryCardPath(uint32_t slot) const;
@@ -136,7 +136,7 @@ public:
   /// Loads the BIOS image for the specified region.
   std::optional<std::vector<uint8_t>> GetBIOSImage(ConsoleRegion region);
 
-  void OnRunningGameChanged(const std::string& path, CDImage* image, const std::string& game_code,
+  void OnRunningGameChanged(const std::string& path, cd_image_t* image, const std::string& game_code,
                             const std::string& game_title);
 
   bool UpdateSystemAVInfo(bool use_resolution_scale);

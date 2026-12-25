@@ -38,6 +38,10 @@
 #   hash                              XXH3's 128-bit hash and XXH64 against known answers, one-shot
 #                                     and streamed, with and without a seed; texture replacement
 #                                     names, cache keys and game codes are made of them
+#   cdformats                         one disc as cue/bin, mds/mdf, ecm, pbp (one and two discs), m3u,
+#                                     an in-memory copy and under PPF patches of versions 1 to 3: every
+#                                     sector, the table of contents, sub-channel Q with an SBI file and
+#                                     files read through ISO 9660, with and without file mappings
 #   image                             a PNG (RGBA and palette), a BMP, a run-length TGA and a JPEG
 #                                     decoded with the decoders texture replacements are loaded
 #                                     with, against the texels each must give
@@ -363,6 +367,30 @@ case "$SUITE" in
       exit 1
     fi
     cat "$WORK/run.log"
+    ;;
+
+  cdformats)
+    lrc="$TESTS/../dep/libretro-common"
+    common="$TESTS/../src/common"
+    mkdir -p "$WORK/cdformats"
+    python3 "$TESTS/make_cd_formats.py" "$WORK/cdformats"
+    # Built twice: reading through the VFS's file mappings, and with plain reads.
+    for mmap in -DHAVE_MMAP -UHAVE_MMAP; do
+      "$CC" -O1 -g ${FRONTEND_CFLAGS:-} $mmap -D__LIBRETRO__ -I"$lrc/include" "$TESTS/harness/cd_formats.c" \
+        "$common/cd_image.c" "$common/cd_image_ecm.c" "$common/cd_image_pbp.c" "$common/cd_image_ppf.c" \
+        "$common/iso_reader.c" "$common/log.c" "$lrc/streams/file_stream.c" "$lrc/vfs/vfs_implementation.c" \
+        "$lrc/formats/data_transfer.c" "$lrc/encodings/encoding_deflate.c" "$lrc/encodings/encoding_crc32.c" \
+        "$lrc/encodings/encoding_utf.c" "$lrc/features/features_cpu.c" "$lrc/file/file_path.c" \
+        "$lrc/file/file_path_io.c" "$lrc/memmap/memmap.c" "$lrc/compat/compat_strl.c" "$lrc/compat/fopen_utf8.c" \
+        "$lrc/string/stdstring.c" "$lrc/string/rstrtod.c" "$lrc/time/rtime.c" -o "$WORK/cd_formats"
+      if ! timeout "$TIMEOUT" "$WORK/cd_formats" "$WORK/cdformats" > "$WORK/run.log" 2>&1 ||
+        grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "cdformats: failed ($mmap)"
+        exit 1
+      fi
+      cat "$WORK/run.log"
+    done
     ;;
 
   image)

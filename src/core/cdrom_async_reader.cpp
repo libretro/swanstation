@@ -34,10 +34,10 @@ struct CDROMAsyncReader::ThreadState
 
   /* Published by op_seq, answered by op_done. */
   Op op = Op::ReadUncached;
-  CDImage::LBA op_lba = 0;
-  CDImage::SubChannelQ* op_subq = nullptr;
+  cd_lba_t op_lba = 0;
+  cd_subchannel_q_t* op_subq = nullptr;
   SectorBuffer* op_data = nullptr;
-  std::unique_ptr<CDImage>* op_media = nullptr;
+  CDImagePtr* op_media = nullptr;
   bool op_result = false;
 
   bool events_ok = false;
@@ -115,7 +115,7 @@ void CDROMAsyncReader::StopThread()
   m_sector_valid = false;
 }
 
-void CDROMAsyncReader::SetMedia(std::unique_ptr<CDImage> media)
+void CDROMAsyncReader::SetMedia(CDImagePtr media)
 {
   if (IsUsingThread())
     RunOnWorker(Op::SwapMedia, 0, nullptr, nullptr, &media);
@@ -123,9 +123,9 @@ void CDROMAsyncReader::SetMedia(std::unique_ptr<CDImage> media)
     m_media = std::move(media);
 }
 
-std::unique_ptr<CDImage> CDROMAsyncReader::RemoveMedia()
+CDImagePtr CDROMAsyncReader::RemoveMedia()
 {
-  std::unique_ptr<CDImage> media;
+  CDImagePtr media;
   if (IsUsingThread())
     RunOnWorker(Op::SwapMedia, 0, nullptr, nullptr, &media);
   else
@@ -133,7 +133,7 @@ std::unique_ptr<CDImage> CDROMAsyncReader::RemoveMedia()
   return media;
 }
 
-void CDROMAsyncReader::QueueReadSector(CDImage::LBA lba)
+void CDROMAsyncReader::QueueReadSector(cd_lba_t lba)
 {
   if (!IsUsingThread())
   {
@@ -173,7 +173,7 @@ void CDROMAsyncReader::QueueReadSector(CDImage::LBA lba)
   retro_eventcount_notify(&t->worker_ec);
 }
 
-bool CDROMAsyncReader::ReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ* subq, SectorBuffer* data)
+bool CDROMAsyncReader::ReadSectorUncached(cd_lba_t lba, cd_subchannel_q_t* subq, SectorBuffer* data)
 {
   if (!IsUsingThread())
     return InternalReadSectorUncached(lba, subq, data);
@@ -182,15 +182,15 @@ bool CDROMAsyncReader::ReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ
   return m_thread->op_result;
 }
 
-bool CDROMAsyncReader::InternalReadSectorUncached(CDImage::LBA lba, CDImage::SubChannelQ* subq, SectorBuffer* data)
+bool CDROMAsyncReader::InternalReadSectorUncached(cd_lba_t lba, cd_subchannel_q_t* subq, SectorBuffer* data)
 {
-  if (m_media->GetPositionOnDisc() != lba && !m_media->Seek(lba))
+  if (m_media->position_on_disc != lba && !cd_image_seek(m_media.get(), lba))
   {
     Log_WarningPrintf("Seek to LBA %u failed", lba);
     return false;
   }
 
-  if (!m_media->ReadRawSector(data, subq))
+  if (!cd_image_read_raw_sector(m_media.get(), data, subq))
   {
     Log_WarningPrintf("Read of LBA %u failed", lba);
     return false;
@@ -232,27 +232,27 @@ bool CDROMAsyncReader::WaitForReadToComplete()
   return state && m_buffers[m_buffer_front].result;
 }
 
-void CDROMAsyncReader::ReadSectorNonThreaded(CDImage::LBA lba)
+void CDROMAsyncReader::ReadSectorNonThreaded(cd_lba_t lba)
 {
   m_buffers.resize(1);
   m_buffer_front = 0;
   m_sector_valid = false;
 
-  if (m_media->GetPositionOnDisc() != lba && !m_media->Seek(lba))
+  if (m_media->position_on_disc != lba && !cd_image_seek(m_media.get(), lba))
   {
     Log_WarningPrintf("Seek to LBA %u failed", lba);
     return;
   }
 
   BufferSlot& buffer = m_buffers.front();
-  buffer.lba = m_media->GetPositionOnDisc();
+  buffer.lba = m_media->position_on_disc;
 
-  buffer.result = m_media->ReadRawSector(buffer.data.data(), &buffer.subq);
+  buffer.result = cd_image_read_raw_sector(m_media.get(), buffer.data.data(), &buffer.subq);
   m_sector_valid = true;
 }
 
-void CDROMAsyncReader::RunOnWorker(Op op, CDImage::LBA lba, CDImage::SubChannelQ* subq, SectorBuffer* data,
-                                   std::unique_ptr<CDImage>* media)
+void CDROMAsyncReader::RunOnWorker(Op op, cd_lba_t lba, cd_subchannel_q_t* subq, SectorBuffer* data,
+                                   CDImagePtr* media)
 {
   ThreadState* t = m_thread.get();
   t->op = op;
@@ -301,9 +301,9 @@ void CDROMAsyncReader::WorkerThread(ThreadState* t)
     {
       if (t->op == Op::ReadUncached)
       {
-        const CDImage::LBA prev_lba = m_media->GetPositionOnDisc();
+        const cd_lba_t prev_lba = m_media->position_on_disc;
         t->op_result = InternalReadSectorUncached(t->op_lba, t->op_subq, t->op_data);
-        if (!m_media->Seek(prev_lba))
+        if (!cd_image_seek(m_media.get(), prev_lba))
         {
           Log_ErrorPrintf("Failed to re-seek to cached position %u", prev_lba);
           can_readahead = false;
@@ -327,13 +327,13 @@ void CDROMAsyncReader::WorkerThread(ThreadState* t)
     if (request != requests_done)
     {
       // discard buffers, we're seeking to a new location
-      const CDImage::LBA seek_location = static_cast<CDImage::LBA>(retro_atomic_load_relaxed_int(&t->request_lba));
+      const cd_lba_t seek_location = static_cast<cd_lba_t>(retro_atomic_load_relaxed_int(&t->request_lba));
       requests_done = request;
       head = retro_atomic_load_acquire_size(&t->tail);
       retro_atomic_store_release_size(&t->head, head);
 
       can_readahead =
-        m_media && (m_media->GetPositionOnDisc() == seek_location || m_media->Seek(seek_location));
+        m_media && (m_media->position_on_disc == seek_location || cd_image_seek(m_media.get(), seek_location));
       if (!can_readahead)
       {
         Log_WarningPrintf("Seek to LBA %u failed", seek_location);
@@ -349,8 +349,8 @@ void CDROMAsyncReader::WorkerThread(ThreadState* t)
     if (can_readahead && (head - retro_atomic_load_acquire_size(&t->tail)) < num_buffers)
     {
       BufferSlot& buffer = m_buffers[head % num_buffers];
-      buffer.lba = m_media->GetPositionOnDisc();
-      buffer.result = m_media->ReadRawSector(buffer.data.data(), &buffer.subq);
+      buffer.lba = m_media->position_on_disc;
+      buffer.result = cd_image_read_raw_sector(m_media.get(), buffer.data.data(), &buffer.subq);
       retro_atomic_store_release_size(&t->head, ++head);
       retro_eventcount_notify(&t->reader_ec);
       continue;

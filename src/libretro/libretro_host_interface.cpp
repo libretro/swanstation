@@ -9,6 +9,7 @@
 #include "core/analog_controller.h"
 #include "core/analog_joystick.h"
 #include "core/bus.h"
+#include "core/cdrom.h"
 #include "core/cheats.h"
 #include "core/digital_controller.h"
 #include "core/gpu.h"
@@ -446,7 +447,7 @@ bool HostInterface::ConfirmMessage(const char* message)
   return false;
 }
 
-void HostInterface::GetGameInfo(const char* path, CDImage* image, std::string* code, std::string* title)
+void HostInterface::GetGameInfo(const char* path, cd_image_t* image, std::string* code, std::string* title)
 {
   // Just use the filename for now... we don't have the game list. Unless we can pull this from the frontend somehow?
   *title = FileSystem::GetFileTitleFromPath(path);
@@ -533,12 +534,11 @@ void HostInterface::DisplayLoadingScreen(const char* message, int progress_min /
   // The DuckStation HostInterface contract is documented at the
   // top of host_interface.h: this is called repeatedly during
   // bounded long operations with (current, total) progress counters,
-  // and is throttled by the caller to ~10 Hz. Callers in
-  // swanstation are:
+  // once per percent by the caller. Callers in swanstation are:
   //
   //   - texture_replacements.cpp preload loop (every replacement
   //     texture)
-  //   - HostInterfaceProgressCallback (legacy generic progress)
+  //   - system.cpp, preloading a disc image to RAM
   //
   // For the libretro target, the cleanest mapping is
   // RETRO_ENVIRONMENT_SET_MESSAGE_EXT with type =
@@ -1072,11 +1072,10 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
       }
       else
       {
-        std::unique_ptr<CDImage> playlist =
-          CDImage::Open(info.sub_images_parent_path.c_str(), CDImage::OpenFlags::None, nullptr);
-        if (!playlist || !playlist->HasSubImages() || state_header.media_subimage_index >= playlist->GetSubImageCount())
+        CDImagePtr playlist(cd_image_open(info.sub_images_parent_path.c_str(), 0, nullptr));
+        if (!playlist || !playlist->has_sub_images || state_header.media_subimage_index >= cd_image_get_sub_image_count(playlist.get()))
           return false;
-        path = playlist->GetSubImageMetadata(state_header.media_subimage_index, "file_path");
+        path = CDImageSubImageMetadata(playlist.get(), state_header.media_subimage_index, "file_path");
       }
     }
     else if (state_header.media_subimage_index != 0 || info.has_sub_images)
@@ -1595,7 +1594,7 @@ void HostInterface::UpdateSettings()
   CheckForSettingsChanges(old_settings);
 }
 
-void HostInterface::OnRunningGameChanged(const std::string& path, CDImage* image, const std::string& game_code,
+void HostInterface::OnRunningGameChanged(const std::string& path, cd_image_t* image, const std::string& game_code,
                                                  const std::string& game_title)
 {
   if (UpdateGameSettings())
