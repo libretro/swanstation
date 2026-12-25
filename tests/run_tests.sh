@@ -833,6 +833,32 @@ EOF
         fi
       done
 
+      # An option that changes on the way comes to the same picture as one that is there from the start.
+      for case in "ResolutionScale 2 4 Disabled" "ResolutionScale 2 4 Box" "ResolutionScale 4 1 Box" \
+        "DownsampleMode Disabled Box Disabled" "MSAA 1 4 Disabled" "TextureFilter Nearest Bilinear Disabled"; do
+        set -- $case
+        python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+        want=
+        for change in "" "60:swanstation_GPU_$1=$3"; do
+          first=$3
+          [ -n "$change" ] && first=$2
+          if ! GLR_CHANGE=$change GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
+            "$WORK/disc.cue" 91 "swanstation_GPU_$1=$first" swanstation_GPU_Renderer=OpenGL \
+            swanstation_GPU_DownsampleMode="$4" swanstation_CPU_ExecutionMode="$FE_CPU" \
+            swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+            cat "$WORK/run.log"
+            echo "opengl: $api, $1 $2 to $3 failed"
+            exit 1
+          fi
+          picture=$(grep "^picture:" "$WORK/run.log")
+          [ -z "$change" ] && want=$picture
+          if [ "$picture" != "$want" ]; then
+            echo "opengl: $api, $1 $2 to $3 with downsampling $4: $picture, and $want from the start"
+            exit 1
+          fi
+        done
+      done
+
       # What the software renderer kept alongside reads back has to be what is on screen, also after a
       # runahead went back to an earlier frame.
       build_rom gpu_readback

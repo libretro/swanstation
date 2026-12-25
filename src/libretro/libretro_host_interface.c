@@ -103,6 +103,7 @@ typedef struct hardware_context
    host_display_t *idle_display; /* while the software renderer is used in its place */
    bool            valid;        /* the frontend has one, or is making one */
    bool            in_use;
+   uint32_t        num_resets;
 } hardware_context_t;
 
 /* What the visibility of the options depends on. */
@@ -482,6 +483,7 @@ static void RETRO_CALLCONV context_reset(void)
    Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "Hardware context reset, type = %u",
          (unsigned)s_hw.callback.context_type);
    s_hw.valid = true;
+   s_hw.num_resets++;
    /* A game that is loaded later starts with it. */
    if (g_system.status == SYSTEM_STATUS_RUNNING)
       switch_to_hardware_renderer();
@@ -745,14 +747,16 @@ static void update_settings(void)
    {
       if (g_settings.gpu_resolution_scale != old.gpu_resolution_scale)
       {
+         const uint32_t num_resets = s_hw.num_resets;
          report_message("Resolution changed, updating system AV info...");
          host_update_system_av_info(true);
          if (!s_hw.valid)
             request_hardware_context();
          else if (!s_hw.in_use)
             switch_to_hardware_renderer();
-         /* The frontend made the context anew, and the GPU with it, at the new resolution. */
-         old.gpu_resolution_scale = g_settings.gpu_resolution_scale;
+         /* A frontend that made the context anew has the GPU at the new resolution already. */
+         if (s_hw.num_resets != num_resets)
+            old.gpu_resolution_scale = g_settings.gpu_resolution_scale;
       }
       else if (g_settings.gpu_downsample_mode != old.gpu_downsample_mode)
          update_geometry();

@@ -712,7 +712,8 @@ void GPU_HW_D3D11::UpdateSettings()
   // routes Box/Disabled transitions through the same ReadVRAM ->
   // CreateFramebuffer -> UpdateVRAM round-trip that keys the downsample
   // texture on the new mode); here we just rebuild the shaders.
-  if (downsample_changed)
+  // It has the resolution scale in it, so another one takes another shader, too.
+  if (downsample_changed || framebuffer_changed)
     CompileDownsampleShaders();
 
   if (framebuffer_changed)

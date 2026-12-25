@@ -893,8 +893,12 @@ void GPU_HW_OpenGL::UpdateSettings()
   // Box toggle and the downsample pass draws with no program. The texture
   // side was handled by the downsample_changed -> framebuffer_changed
   // promotion above.
-  if (downsample_changed)
+  // It has the resolution scale in it, so another one takes another shader, too.
+  if (downsample_changed || framebuffer_changed)
+  {
+    CompileVRAMFillPrograms();
     CompileDownsampleProgram();
+  }
 
   if (framebuffer_changed)
   {
@@ -1228,26 +1232,8 @@ bool GPU_HW_OpenGL::CompilePrograms()
 
   if (!RebuildDisplayPrograms())
     return false;
-  for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
-  {
-    for (uint8_t interlaced = 0; interlaced < 2; interlaced++)
-    {
-      std::optional<GL::Program> prog = shader_cache.GetProgram(
-        shadergen.GenerateScreenQuadVertexShader(), {},
-        shadergen.GenerateVRAMFillFragmentShader(static_cast<bool>(wrapped), static_cast<bool>(interlaced)),
-        [this, use_binding_layout](GL::Program& p) {
-          if (!IsGLES() && !use_binding_layout)
-            p.BindFragData(0, "o_col0");
-        });
-      if (!prog)
-        return false;
-
-      if (!use_binding_layout)
-        prog->BindUniformBlock("UBOBlock", 1);
-
-      m_vram_fill_programs[wrapped][interlaced] = std::move(*prog);
-    }
-  }
+  if (!CompileVRAMFillPrograms())
+    return false;
 
   std::optional<GL::Program> prog =
     shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {}, shadergen.GenerateVRAMReadFragmentShader(),
@@ -1321,6 +1307,39 @@ bool GPU_HW_OpenGL::CompilePrograms()
   return true;
 }
 
+bool GPU_HW_OpenGL::CompileVRAMFillPrograms()
+{
+  GPU_HW_ShaderGen shadergen(
+    m_host_display->GetRenderAPI(), m_resolution_scale, m_multisamples, m_per_sample_shading, m_true_color,
+    m_scaled_dithering, m_texture_filtering, m_using_uv_limits, m_pgxp_depth_buffer, m_disable_color_perspective,
+    m_supports_dual_source_blend);
+  GL::ShaderCache& shader_cache = m_shader_cache;
+  const bool use_binding_layout = m_use_binding_layout;
+
+  for (uint8_t wrapped = 0; wrapped < 2; wrapped++)
+  {
+    for (uint8_t interlaced = 0; interlaced < 2; interlaced++)
+    {
+      std::optional<GL::Program> prog = shader_cache.GetProgram(
+        shadergen.GenerateScreenQuadVertexShader(), {},
+        shadergen.GenerateVRAMFillFragmentShader(static_cast<bool>(wrapped), static_cast<bool>(interlaced)),
+        [this, use_binding_layout](GL::Program& p) {
+          if (!IsGLES() && !use_binding_layout)
+            p.BindFragData(0, "o_col0");
+        });
+      if (!prog)
+        return false;
+
+      if (!use_binding_layout)
+        prog->BindUniformBlock("UBOBlock", 1);
+
+      m_vram_fill_programs[wrapped][interlaced] = std::move(*prog);
+    }
+  }
+
+  return true;
+}
+
 bool GPU_HW_OpenGL::CompileDownsampleProgram()
 {
   // (Re)build the Box downsample program for the current
@@ -1332,13 +1351,15 @@ bool GPU_HW_OpenGL::CompileDownsampleProgram()
   // and the downsample pass draws with no program. GL only supports Box
   // downsampling (m_supports_adaptive_downsampling = false), so Disabled
   // is a no-op. m_shader_cache / m_shadergen / m_use_binding_layout were
-  // set up by the initial CompilePrograms and stay valid here (a
-  // downsample-only change does not move any shadergen input).
+  // set up by the initial CompilePrograms.
   if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_BOX)
     return true;
 
   GL::ShaderCache& shader_cache = m_shader_cache;
-  GPU_HW_ShaderGen& shadergen = *m_shadergen;
+  GPU_HW_ShaderGen shadergen(
+    m_host_display->GetRenderAPI(), m_resolution_scale, m_multisamples, m_per_sample_shading, m_true_color,
+    m_scaled_dithering, m_texture_filtering, m_using_uv_limits, m_pgxp_depth_buffer, m_disable_color_perspective,
+    m_supports_dual_source_blend);
   const bool use_binding_layout = m_use_binding_layout;
 
   auto prog = shader_cache.GetProgram(shadergen.GenerateScreenQuadVertexShader(), {},

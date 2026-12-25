@@ -21,6 +21,7 @@
  * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
  * of all of them. GLR_INPUT=1 presses a button every few frames.
  * GLR_RAMDUMP=count prints the first count words of the console's RAM.
+ * GLR_CHANGE=frame:key=value gives an option another value before that frame.
  * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
 #include <stdarg.h>
 #include <stdint.h>
@@ -57,6 +58,7 @@ typedef void         (*glr_read_t)(int x, int y, int w, int h, unsigned format, 
 
 static char *opt_keys[64], *opt_vals[64];
 static int nopts;
+static bool options_changed;
 static struct retro_hw_render_callback hw;
 static int have_hw;
 static int want_gles;
@@ -112,7 +114,8 @@ static bool environ_cb(unsigned cmd, void *data)
          *(bool*)data = true;
          return true;
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-         *(bool*)data = false;
+         *(bool*)data = options_changed;
+         options_changed = false;
          return true;
       case RETRO_ENVIRONMENT_GET_VARIABLE:
       {
@@ -316,6 +319,30 @@ typedef void (*void_fn_t)(void);
 typedef void *(*memory_data_t)(unsigned id);
 typedef bool (*load_game_t)(const struct retro_game_info*);
 
+static void change_option(int frame)
+{
+   static char change[256];
+   const char *value = getenv("GLR_CHANGE");
+   char       *key, *eq;
+   int         i;
+   if (!value || atoi(value) != frame || !strchr(value, ':'))
+      return;
+   strncpy(change, strchr(value, ':') + 1, sizeof(change) - 1);
+   key = change;
+   if (!(eq = strchr(change, '=')))
+      return;
+   *eq = '\0';
+   for (i = 0; i < nopts && strcmp(opt_keys[i], key); i++)
+      ;
+   if (i == 64)
+      return;
+   opt_keys[i] = key;
+   opt_vals[i] = eq + 1;
+   if (i == nopts)
+      nopts++;
+   options_changed = true;
+}
+
 int main(int argc, char **argv)
 {
    void                  *core;
@@ -391,6 +418,7 @@ int main(int argc, char **argv)
       hw.context_reset();
       for (i = 0; i < frames; i++)
       {
+         change_option(i);
          /* The window is remade: the core draws in software and then in the new context. */
          if (i == frames / 3 && hw.context_destroy)
          {

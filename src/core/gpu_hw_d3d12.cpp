@@ -592,7 +592,8 @@ void GPU_HW_D3D12::UpdateSettings()
   // not run; without this m_downsample_pipeline would be stale (or null)
   // after a Disabled <-> Box toggle. The texture side is handled by the
   // downsample_changed -> framebuffer_changed promotion above.
-  if (downsample_changed)
+  // It has the resolution scale in it, so another one takes another shader, too.
+  if (downsample_changed || framebuffer_changed)
     CompileDownsamplePipeline();
 
   // this has to be done here, because otherwise we're using destroyed pipelines in the same cmdbuffer

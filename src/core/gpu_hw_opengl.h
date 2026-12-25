@@ -132,6 +132,7 @@ private:
   bool CreateTextureBuffer();
 
   bool CompilePrograms();
+  bool CompileVRAMFillPrograms();
   bool CompileDownsampleProgram();
   bool RebuildDisplayPrograms();
 
