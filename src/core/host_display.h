@@ -41,7 +41,10 @@ public:
     D3D12,
     Vulkan,
     OpenGL,
-    OpenGLES
+    OpenGLES,
+#ifdef __SWITCH__
+    Deko3D,
+#endif
   };
 
   virtual ~HostDisplay();

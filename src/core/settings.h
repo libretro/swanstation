@@ -188,6 +188,8 @@ struct Settings
   // Default to D3D11 on Windows as it's more performant and at this point, less buggy.
 #ifdef _WIN32
   static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareD3D11;
+#elif defined(__SWITCH__)
+  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareDeko3D;
 #else
   static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareOpenGL;
 #endif

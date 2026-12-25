@@ -60,6 +60,9 @@ enum class GPURenderer : uint8_t
 #endif
   HardwareVulkan,
   HardwareOpenGL,
+#ifdef __SWITCH__
+  HardwareDeko3D,
+#endif
   Software,
   Count
 };

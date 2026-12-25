@@ -136,6 +136,11 @@ public:
   // gpu_hw_vulkan.cpp
   static std::unique_ptr<GPU> CreateHardwareVulkanRenderer();
 
+#ifdef __SWITCH__
+  // gpu_hw_deko3d.cpp
+  static std::unique_ptr<GPU> CreateHardwareDeko3DRenderer();
+#endif
+
   // gpu_sw.cpp
   static std::unique_ptr<GPU> CreateSoftwareRenderer();
 

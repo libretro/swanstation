@@ -62,6 +62,11 @@ else ifneq (,$(findstring armv,$(platform)))
    override platform += unix
 endif
 
+# The Switch is cross-compiled: the target CPU is not the host's.
+ifeq ($(platform), libnx)
+   CPU_ARCH := aarch64
+endif
+
 ifneq ($(platform), osx)
    ifeq ($(findstring Haiku,$(shell uname -s)),)
       PTHREAD_FLAGS = -lpthread
@@ -179,10 +184,25 @@ else ifneq (,$(findstring win,$(platform)))
    LDFLAGS += -static-libgcc -static-libstdc++
    LDFLAGS += -lwinmm -ld3d11 -ldxgi -lopengl32 -lgdi32 -luser32 -lkernel32
 
+# Nintendo Switch (libnx, devkitA64): a static library the frontend links
+# in. This is the only target that builds the deko3d renderer.
+else ifeq ($(platform), libnx)
+   include $(DEVKITPRO)/libnx/switch_rules
+   TARGET         := $(TARGET_NAME)_libretro_libnx.a
+   STATIC_LINKING := 1
+   FLAGS += -D__SWITCH__ -DHAVE_LIBNX -DSWITCH=1
+   FLAGS += -march=armv8-a -mtune=cortex-a57 -mtp=soft -fPIE -mcpu=cortex-a57+crc+fp+simd
+   FLAGS += -ffunction-sections -fdata-sections -ftls-model=local-exec
+   FLAGS += -I$(LIBNX)/include -I$(PORTLIBS)/include
+   # The recompiler's code buffer and fastmem are built on mmap() and
+   # fault handlers, which this target does not have.
+   WITH_RECOMPILER   := 0
+   WITH_MMAP_FASTMEM := 0
+
 # Unrecognised platform - emit a clear error rather than silently building
 # something broken.
 else
-   $(error Unsupported platform '$(platform)'. Supported: unix, osx, win)
+   $(error Unsupported platform '$(platform)'. Supported: unix, osx, win, libnx)
 endif
 
 # Detect Windows-ness of the *target* (used to gate D3D sources etc.)
@@ -401,6 +421,15 @@ SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_d3d11.cpp
 SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_d3d12.cpp
 endif
 
+# deko3d hardware GPU backend - Switch only: the renderer in C, its
+# baked shaders, and the glue to the GPU and display classes.
+ifeq ($(platform), libnx)
+SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_deko3d.cpp
+SOURCES_C   += \
+   $(CORE_SRC_DIR)/gpu_deko3d.c \
+   $(COMMON_DIR)/deko3d/embedded_shaders.c
+endif
+
 # Recompiler back-ends: shared TUs + per-arch TU.
 ifeq ($(WITH_RECOMPILER),1)
 SOURCES_CXX += \
@@ -560,7 +589,9 @@ FLAGS += \
 # on Windows (automatic under _WIN32, no define needed).  Mirrors the
 # `if(NOT WIN32)` block in dep/libretro-common/CMakeLists.txt.
 ifneq ($(IS_WINDOWS),1)
+ifneq ($(platform), libnx)
    FLAGS += -DHAVE_MMAP
+endif
 endif
 
 # Recompiler / fastmem flags - only when the host CPU has a JIT backend.
@@ -691,8 +722,13 @@ $(SRC_LIBRETRO_DIR)/version.h:
 $(OBJECTS): | $(SRC_DIR)/config.h $(SRC_LIBRETRO_DIR)/version.h
 
 $(TARGET): $(OBJECTS)
+ifeq ($(STATIC_LINKING),1)
+	@echo "AR $@"
+	$(AR) rcs $@ $(OBJECTS)
+else
 	@echo "LD $@"
 	$(LD) -o $@ $(OBJECTS) $(LDFLAGS)
+endif
 
 %.o: %.cpp
 	@if [ "$(SILENT)" != "1" ]; then echo "CXX $<"; fi

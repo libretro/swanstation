@@ -295,6 +295,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
      {"OpenGL", "Hardware (OpenGL)"},
      {"Vulkan", "Hardware (Vulkan)"},
+#ifdef __SWITCH__
+     {"Deko3D", "Hardware (deko3d)"},
+#endif
      {"Software", "Software"},
      {NULL, NULL},
    },

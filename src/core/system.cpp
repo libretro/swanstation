@@ -809,6 +809,12 @@ bool CreateGPU(GPURenderer renderer)
       g_gpu = GPU::CreateHardwareVulkanRenderer();
       break;
 
+#ifdef __SWITCH__
+    case GPURenderer::HardwareDeko3D:
+      g_gpu = GPU::CreateHardwareDeko3DRenderer();
+      break;
+#endif
+
 #ifdef _WIN32
     case GPURenderer::HardwareD3D11:
       g_gpu = GPU::CreateHardwareD3D11Renderer();

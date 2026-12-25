@@ -88,6 +88,10 @@ std::optional<uint32_t> FindDiskImage(const HostInterface::DiskControlInfo& info
 #endif
 #endif
 
+#ifdef __SWITCH__
+#include "core/gpu_hw_deko3d.h"
+#endif
+
 RETRO_API unsigned retro_api_version(void)
 {
   return RETRO_API_VERSION;
@@ -2143,6 +2147,11 @@ static std::optional<GPURenderer> RetroHwContextToRenderer(retro_hw_context_type
     case RETRO_HW_CONTEXT_VULKAN:
       return GPURenderer::HardwareVulkan;
 
+#ifdef __SWITCH__
+    case RETRO_HW_CONTEXT_DEKO3D:
+      return GPURenderer::HardwareDeko3D;
+#endif
+
 #ifdef WIN32
     case RETRO_HW_CONTEXT_D3D11:
       return GPURenderer::HardwareD3D11;
@@ -2167,6 +2176,11 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
 
     case HostDisplay::RenderAPI::Vulkan:
       return GPURenderer::HardwareVulkan;
+
+#ifdef __SWITCH__
+    case HostDisplay::RenderAPI::Deko3D:
+      return GPURenderer::HardwareDeko3D;
+#endif
 
 #ifdef WIN32
     case HostDisplay::RenderAPI::D3D11:
@@ -2229,6 +2243,12 @@ bool HostInterface::RequestHardwareRendererContext()
     case GPURenderer::HardwareVulkan:
       m_hw_render_callback_valid = LibretroVulkanHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
+
+#ifdef __SWITCH__
+    case GPURenderer::HardwareDeko3D:
+      m_hw_render_callback_valid = LibretroDeko3DHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
+      break;
+#endif
 
     case GPURenderer::HardwareOpenGL:
     {
@@ -2300,6 +2320,12 @@ void HostInterface::SwitchToHardwareRenderer()
       case GPURenderer::HardwareVulkan:
         display = std::make_unique<LibretroVulkanHostDisplay>();
         break;
+
+#ifdef __SWITCH__
+      case GPURenderer::HardwareDeko3D:
+        display = std::make_unique<LibretroDeko3DHostDisplay>();
+        break;
+#endif
 
 #ifdef WIN32
       case GPURenderer::HardwareD3D11:
