@@ -115,7 +115,7 @@ set(RECOMPILER_SRCS
 target_include_directories(core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(core PUBLIC Threads::Threads common miniz libretro-common)
-target_link_libraries(core PRIVATE glad openbios stb)
+target_link_libraries(core PRIVATE glad openbios)
 
 if(WIN32)
   target_sources(core PRIVATE

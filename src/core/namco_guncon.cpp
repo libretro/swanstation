@@ -208,8 +208,8 @@ void NamcoGunCon::LoadSettings(const char* section)
 {
   Controller::LoadSettings(section);
 
-  m_crosshair_image.SetPixels(Resources::CROSSHAIR_IMAGE_WIDTH, Resources::CROSSHAIR_IMAGE_HEIGHT,
-                              Resources::CROSSHAIR_IMAGE_DATA.data());
+  m_crosshair_image.Borrow(Resources::CROSSHAIR_IMAGE_WIDTH, Resources::CROSSHAIR_IMAGE_HEIGHT,
+                           Resources::CROSSHAIR_IMAGE_DATA.data());
 
   m_crosshair_image_scale = 1.0f;
 

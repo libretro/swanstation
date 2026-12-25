@@ -1,84 +1,80 @@
 #pragma once
 #include "types.h"
-#include <algorithm>
-#include <cstring>
-#include <optional>
-#include <vector>
+#include <cstdlib>
 
 namespace Common {
-template<typename PixelType>
-class Image
+
+/* A width x height image of 32-bit texels in memory order R,G,B,A. The
+ * texels are either borrowed from storage that outlives the image, or
+ * a malloc'd block the image has adopted and frees. They are never
+ * copied. */
+class RGBA8Image
 {
 public:
-  Image() = default;
-  Image(uint32_t width, uint32_t height, const PixelType* pixels) { SetPixels(width, height, pixels); }
-  Image(const Image& copy)
+  RGBA8Image() = default;
+  RGBA8Image(const RGBA8Image&) = delete;
+  RGBA8Image& operator=(const RGBA8Image&) = delete;
+
+  RGBA8Image(RGBA8Image&& move)
+    : m_pixels(move.m_pixels), m_owned(move.m_owned), m_width(move.m_width), m_height(move.m_height)
   {
-    m_width = copy.m_width;
-    m_height = copy.m_height;
-    m_pixels = copy.m_pixels;
-  }
-  Image(Image&& move)
-  {
-    m_width = move.m_width;
-    m_height = move.m_height;
-    m_pixels = std::move(move.m_pixels);
+    move.m_pixels = nullptr;
+    move.m_owned = nullptr;
     move.m_width = 0;
     move.m_height = 0;
   }
 
-  Image& operator=(const Image& copy)
+  RGBA8Image& operator=(RGBA8Image&& move)
   {
-    m_width = copy.m_width;
-    m_height = copy.m_height;
-    m_pixels = copy.m_pixels;
+    if (this != &move)
+    {
+      std::free(m_owned);
+      m_pixels = move.m_pixels;
+      m_owned = move.m_owned;
+      m_width = move.m_width;
+      m_height = move.m_height;
+      move.m_pixels = nullptr;
+      move.m_owned = nullptr;
+      move.m_width = 0;
+      move.m_height = 0;
+    }
     return *this;
   }
-  Image& operator=(Image&& move)
-  {
-    m_width = move.m_width;
-    m_height = move.m_height;
-    m_pixels = std::move(move.m_pixels);
-    move.m_width = 0;
-    move.m_height = 0;
-    return *this;
-  }
+
+  ~RGBA8Image() { std::free(m_owned); }
 
   ALWAYS_INLINE bool IsValid() const { return (m_width > 0 && m_height > 0); }
   ALWAYS_INLINE uint32_t GetWidth() const { return m_width; }
   ALWAYS_INLINE uint32_t GetHeight() const { return m_height; }
-  ALWAYS_INLINE uint32_t GetByteStride() const { return (sizeof(PixelType) * m_width); }
-  ALWAYS_INLINE const PixelType* GetPixels() const { return m_pixels.data(); }
-  ALWAYS_INLINE PixelType* GetPixels() { return m_pixels.data(); }
+  ALWAYS_INLINE uint32_t GetByteStride() const { return (sizeof(uint32_t) * m_width); }
+  ALWAYS_INLINE const uint32_t* GetPixels() const { return m_pixels; }
 
-  void Clear(PixelType fill_value = static_cast<PixelType>(0))
+  /* Texels that stay valid for as long as the image is used. */
+  void Borrow(uint32_t width, uint32_t height, const uint32_t* pixels)
   {
-    std::fill(m_pixels.begin(), m_pixels.end(), fill_value);
-  }
-
-  void SetSize(uint32_t new_width, uint32_t new_height, PixelType fill_value = static_cast<PixelType>(0))
-  {
-    m_width = new_width;
-    m_height = new_height;
-    m_pixels.resize(new_width * new_height);
-    Clear(fill_value);
-  }
-
-  void SetPixels(uint32_t width, uint32_t height, const PixelType* pixels)
-  {
+    std::free(m_owned);
+    m_owned = nullptr;
+    m_pixels = pixels;
     m_width = width;
     m_height = height;
-    m_pixels.resize(width * height);
-    std::memcpy(m_pixels.data(), pixels, width * height * sizeof(PixelType));
+  }
+
+  /* A malloc'd block of texels, the image's to free from here on. */
+  void Adopt(uint32_t width, uint32_t height, uint32_t* pixels)
+  {
+    std::free(m_owned);
+    m_owned = pixels;
+    m_pixels = pixels;
+    m_width = width;
+    m_height = height;
   }
 
 private:
+  const uint32_t* m_pixels = nullptr;
+  uint32_t* m_owned = nullptr;
   uint32_t m_width = 0;
   uint32_t m_height = 0;
-  std::vector<PixelType> m_pixels;
 };
-
-using RGBA8Image = Image<uint32_t>;
 
 bool LoadImageFromFile(Common::RGBA8Image* image, const char* filename);
 

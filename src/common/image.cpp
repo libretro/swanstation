@@ -1,24 +1,41 @@
 #include "image.h"
-#include "byte_stream.h"
-#include "file_system.h"
-#include "stb_image.h"
-#include "string_util.h"
+#include <formats/image.h>
+#include <streams/file_stream.h>
 
 namespace Common {
 bool LoadImageFromFile(Common::RGBA8Image* image, const char* filename)
 {
-  std::optional<std::vector<uint8_t>> file_data = FileSystem::ReadBinaryFile(filename);
-  if (!file_data.has_value() || file_data->empty())
+  /* The file is decoded from its mapping where the VFS has one, and the
+   * decoder's texels are handed to the image as they are. */
+  void* file_data = nullptr;
+  int64_t file_len = 0;
+  RFILE* mapped = nullptr;
+  struct texture_image decoded = {};
+  bool loaded;
+
+  if (!filestream_read_file_or_map(filename, &file_data, &file_len, RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS,
+                                   &mapped))
     return false;
 
-  int width, height, file_channels;
-  uint8_t* pixel_data = stbi_load_from_memory(file_data->data(), static_cast<int>(file_data->size()),
-                                              &width, &height, &file_channels, 4);
-  if (!pixel_data)
+  decoded.supports_rgba = true;
+  loaded = (file_len > 0) && image_texture_load_buffer(&decoded, image_texture_get_type(filename), file_data,
+                                                       static_cast<size_t>(file_len));
+
+  if (mapped)
+    filestream_close(mapped);
+  else
+    std::free(file_data);
+
+  if (!loaded)
     return false;
 
-  image->SetPixels(static_cast<uint32_t>(width), static_cast<uint32_t>(height), reinterpret_cast<const uint32_t*>(pixel_data));
-  stbi_image_free(pixel_data);
+  if (!decoded.pixels || decoded.width == 0 || decoded.height == 0)
+  {
+    image_texture_free(&decoded);
+    return false;
+  }
+
+  image->Adopt(decoded.width, decoded.height, decoded.pixels);
   return true;
 }
 

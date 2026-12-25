@@ -3,8 +3,6 @@
 #include "common/string_util.h"
 #include "common/timer.h"
 #include "host_interface.h"
-#include "stb_image.h"
-#include "stb_image_resize.h"
 #include <cerrno>
 #include <cmath>
 #include <cstring>

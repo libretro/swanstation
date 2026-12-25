@@ -2,24 +2,37 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/compat/compat_posix_string.c
 	${CMAKE_CURRENT_SOURCE_DIR}/compat/compat_strl.c
 	${CMAKE_CURRENT_SOURCE_DIR}/compat/fopen_utf8.c
-	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path.c
-	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path_io.c
-	${CMAKE_CURRENT_SOURCE_DIR}/file/retro_dirent.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_crc32.c
+	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_deflate.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_utf.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh3.c
 	${CMAKE_CURRENT_SOURCE_DIR}/encodings/encoding_xxh64.c
 	${CMAKE_CURRENT_SOURCE_DIR}/features/features_cpu.c
+	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path.c
+	${CMAKE_CURRENT_SOURCE_DIR}/file/file_path_io.c
+	${CMAKE_CURRENT_SOURCE_DIR}/file/retro_dirent.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/bmp/rbmp.c
 	${CMAKE_CURRENT_SOURCE_DIR}/formats/data_transfer.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/image/image_cms.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/image_texture.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/image_transfer.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/jpeg/rjpeg.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/png/rpng.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/png/rpng_apng.c
+	${CMAKE_CURRENT_SOURCE_DIR}/formats/tga/rtga.c
 	${CMAKE_CURRENT_SOURCE_DIR}/memmap/memmap.c
 	${CMAKE_CURRENT_SOURCE_DIR}/queues/retro_spsc.c
 	${CMAKE_CURRENT_SOURCE_DIR}/rthreads/retro_eventcount.c
 	${CMAKE_CURRENT_SOURCE_DIR}/rthreads/rthreads.c
 	${CMAKE_CURRENT_SOURCE_DIR}/streams/file_stream.c
+	${CMAKE_CURRENT_SOURCE_DIR}/streams/trans_stream.c
+	${CMAKE_CURRENT_SOURCE_DIR}/streams/trans_stream_deflate.c
+	${CMAKE_CURRENT_SOURCE_DIR}/streams/trans_stream_pipe.c
 	${CMAKE_CURRENT_SOURCE_DIR}/string/rstrtod.c
 	${CMAKE_CURRENT_SOURCE_DIR}/string/stdstring.c
 	${CMAKE_CURRENT_SOURCE_DIR}/time/rtime.c
-	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_implementation.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_hybrid.c
+	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_implementation.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vulkan/vulkan_symbol_wrapper.c
 )
 
@@ -34,6 +47,9 @@ option(LIBRETRO_COMMON_NO_MMAP "Disable file mapping (fallback-path testing)" OF
 if(NOT WIN32 AND NOT LIBRETRO_COMMON_NO_MMAP)
   target_compile_definitions(libretro-common PRIVATE HAVE_MMAP)
 endif()
+
+# The image decoders texture replacements are loaded with.
+target_compile_definitions(libretro-common PRIVATE HAVE_RPNG HAVE_RJPEG HAVE_RBMP HAVE_RTGA)
 
 target_link_libraries(libretro-common PUBLIC Threads::Threads)
 

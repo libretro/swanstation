@@ -32,6 +32,9 @@
 #   hash                              XXH3's 128-bit hash and XXH64 against known answers, one-shot
 #                                     and streamed, with and without a seed; texture replacement
 #                                     names, cache keys and game codes are made of them
+#   image                             a PNG (RGBA and palette), a BMP, a run-length TGA and a JPEG
+#                                     decoded with the decoders texture replacements are loaded
+#                                     with, against the texels each must give
 #   vulkan                            the Vulkan renderer's device negotiated as RetroArch does (v2,
 #                                     made through the frontend's wrapper) and as a frontend without
 #                                     v2 does (v1), under the validation layer; needs a Vulkan
@@ -331,6 +334,25 @@ case "$SUITE" in
       grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
       cat "$WORK/run.log"
       echo "hash: failed"
+      exit 1
+    fi
+    cat "$WORK/run.log"
+    ;;
+
+  image)
+    lrc="$TESTS/../dep/libretro-common"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -DHAVE_RPNG -DHAVE_RJPEG -DHAVE_RBMP -DHAVE_RTGA -I"$lrc/include" \
+      "$TESTS/harness/image.c" "$lrc/formats/image_texture.c" "$lrc/formats/image_transfer.c" \
+      "$lrc/formats/png/rpng.c" "$lrc/formats/png/rpng_apng.c" "$lrc/formats/jpeg/rjpeg.c" \
+      "$lrc/formats/tga/rtga.c" "$lrc/formats/bmp/rbmp.c" "$lrc/formats/image/image_cms.c" \
+      "$lrc/formats/data_transfer.c" "$lrc/streams/trans_stream.c" "$lrc/streams/trans_stream_deflate.c" \
+      "$lrc/streams/trans_stream_pipe.c" "$lrc/encodings/encoding_deflate.c" "$lrc/encodings/encoding_crc32.c" \
+      "$lrc/encodings/encoding_xxh64.c" "$lrc/features/features_cpu.c" "$lrc/memmap/memmap.c" \
+      "$lrc/time/rtime.c" -o "$WORK/image" -lm
+    if ! timeout "$TIMEOUT" "$WORK/image" > "$WORK/run.log" 2>&1 ||
+      grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+      cat "$WORK/run.log"
+      echo "image: failed"
       exit 1
     fi
     cat "$WORK/run.log"
