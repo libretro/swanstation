@@ -300,6 +300,8 @@ bool CDROM::DoState(state_wrapper_t* sw)
 
     if (m_reader.HasMedia())
       m_reader.QueueReadSector(m_requested_lba);
+    else if (IsSeeking() || IsReadingOrPlaying())
+      return false; /* There is nothing to read. */
     UpdateCommandEvent();
     timing_event_set_state(&m_drive_event, !IsDriveIdle());
 
@@ -620,21 +622,21 @@ void CDROM::DeliverAsyncInterrupt()
 
 void CDROM::SendACKAndStat()
 {
-  m_response_fifo.Push(m_secondary_status.bits);
+  PushResponse(&m_response_fifo, m_secondary_status.bits);
   SetInterrupt(Interrupt::ACK);
 }
 
 void CDROM::SendErrorResponse(uint8_t stat_bits /* = STAT_ERROR */, uint8_t reason /* = 0x80 */)
 {
-  m_response_fifo.Push(m_secondary_status.bits | stat_bits);
-  m_response_fifo.Push(reason);
+  PushResponse(&m_response_fifo, m_secondary_status.bits | stat_bits);
+  PushResponse(&m_response_fifo, reason);
   SetInterrupt(Interrupt::Error);
 }
 
 void CDROM::SendAsyncErrorResponse(uint8_t stat_bits /* = STAT_ERROR */, uint8_t reason /* = 0x80 */)
 {
-  m_async_response_fifo.Push(m_secondary_status.bits | stat_bits);
-  m_async_response_fifo.Push(reason);
+  PushResponse(&m_async_response_fifo, m_secondary_status.bits | stat_bits);
+  PushResponse(&m_async_response_fifo, reason);
   SetAsyncInterrupt(Interrupt::Error);
 }
 
@@ -1286,14 +1288,14 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
         else
           UpdatePhysicalPosition(false);
 
-        m_response_fifo.Push(m_last_subq.track_number_bcd);
-        m_response_fifo.Push(m_last_subq.index_number_bcd);
-        m_response_fifo.Push(m_last_subq.relative_minute_bcd);
-        m_response_fifo.Push(m_last_subq.relative_second_bcd);
-        m_response_fifo.Push(m_last_subq.relative_frame_bcd);
-        m_response_fifo.Push(m_last_subq.absolute_minute_bcd);
-        m_response_fifo.Push(m_last_subq.absolute_second_bcd);
-        m_response_fifo.Push(m_last_subq.absolute_frame_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.track_number_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.index_number_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.relative_minute_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.relative_second_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.relative_frame_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.absolute_minute_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.absolute_second_bcd);
+        PushResponse(&m_response_fifo, m_last_subq.absolute_frame_bcd);
         SetInterrupt(Interrupt::ACK);
       }
 
@@ -1305,9 +1307,9 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
     {
       if (CanReadMedia())
       {
-        m_response_fifo.Push(m_secondary_status.bits);
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_FIRST_TRACK_NUMBER(m_reader.GetMedia()))));
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_LAST_TRACK_NUMBER(m_reader.GetMedia()))));
+        PushResponse(&m_response_fifo, m_secondary_status.bits);
+        PushResponse(&m_response_fifo, BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_FIRST_TRACK_NUMBER(m_reader.GetMedia()))));
+        PushResponse(&m_response_fifo, BinaryToBCD(static_cast<uint8_t>(CD_IMAGE_LAST_TRACK_NUMBER(m_reader.GetMedia()))));
         SetInterrupt(Interrupt::ACK);
       }
       else
@@ -1339,9 +1341,9 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
         else
           pos = cd_position_from_lba(CD_IMAGE_TRACK(m_reader.GetMedia(), track)->start_lba);
 
-        m_response_fifo.Push(m_secondary_status.bits);
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(pos.minute)));
-        m_response_fifo.Push(BinaryToBCD(static_cast<uint8_t>(pos.second)));
+        PushResponse(&m_response_fifo, m_secondary_status.bits);
+        PushResponse(&m_response_fifo, BinaryToBCD(static_cast<uint8_t>(pos.minute)));
+        PushResponse(&m_response_fifo, BinaryToBCD(static_cast<uint8_t>(pos.second)));
 
         SetInterrupt(Interrupt::ACK);
       }
@@ -1352,11 +1354,11 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
 
     case Command::Getparam:
     {
-      m_response_fifo.Push(m_secondary_status.bits);
-      m_response_fifo.Push(m_mode.bits);
-      m_response_fifo.Push(0);
-      m_response_fifo.Push(m_xa_filter_file_number);
-      m_response_fifo.Push(m_xa_filter_channel_number);
+      PushResponse(&m_response_fifo, m_secondary_status.bits);
+      PushResponse(&m_response_fifo, m_mode.bits);
+      PushResponse(&m_response_fifo, 0);
+      PushResponse(&m_response_fifo, m_xa_filter_file_number);
+      PushResponse(&m_response_fifo, m_xa_filter_channel_number);
       SetInterrupt(Interrupt::ACK);
       EndCommand();
     }
@@ -1397,7 +1399,7 @@ void CDROM::ExecuteTestCommand(uint8_t subcommand)
     case 0x04: // Reset SCEx counters
     {
       m_secondary_status.motor_on = true;
-      m_response_fifo.Push(m_secondary_status.bits);
+      PushResponse(&m_response_fifo, m_secondary_status.bits);
       SetInterrupt(Interrupt::ACK);
       EndCommand();
       return;
@@ -1405,9 +1407,9 @@ void CDROM::ExecuteTestCommand(uint8_t subcommand)
 
     case 0x05: // Read SCEx counters
     {
-      m_response_fifo.Push(m_secondary_status.bits);
-      m_response_fifo.Push(0); // # of TOC reads?
-      m_response_fifo.Push(0); // # of SCEx strings received
+      PushResponse(&m_response_fifo, m_secondary_status.bits);
+      PushResponse(&m_response_fifo, 0); // # of TOC reads?
+      PushResponse(&m_response_fifo, 0); // # of SCEx strings received
       SetInterrupt(Interrupt::ACK);
       EndCommand();
       return;
@@ -1650,8 +1652,12 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
     // play specific track?
     if (track > m_reader.GetMedia()->num_tracks)
     {
-      // restart current track
-      track = static_cast<uint8_t>(m_reader.GetMedia()->current_index->track_number);
+      /* Restart the track the drive is at. The image's own position is ahead of
+       * it, maybe in the lead-out, and belongs to the thread that reads. */
+      const cd_image_t* media = m_reader.GetMedia();
+      track = static_cast<uint8_t>(media->num_tracks);
+      while (track > 1 && CD_IMAGE_TRACK(media, track)->start_lba > m_current_lba)
+        track--;
     }
 
     m_setloc_position = cd_position_from_lba(CD_IMAGE_TRACK(m_reader.GetMedia(), track)->start_lba);
@@ -1706,8 +1712,10 @@ void CDROM::BeginSeeking(bool logical, bool read_after_seek, bool play_after_see
 
 void CDROM::UpdatePositionWhileSeeking()
 {
-  const float completed_frac = 1.0f - (static_cast<float>(timing_event_ticks_until_next_execution(&m_drive_event)) /
-                                       static_cast<float>(m_drive_event.interval));
+  /* A speed change during the seek leaves more ticks than its interval has. */
+  const TickCount interval = std::max(m_drive_event.interval, 1);
+  const TickCount remaining = std::clamp(timing_event_ticks_until_next_execution(&m_drive_event), 0, interval);
+  const float completed_frac = 1.0f - (static_cast<float>(remaining) / static_cast<float>(interval));
 
   cd_lba_t current_lba;
   if (m_seek_end_lba > m_seek_start_lba)
@@ -1914,7 +1922,7 @@ void CDROM::DoSeekComplete(TickCount ticks_late)
     else
     {
       m_secondary_status.ClearActiveBits();
-      m_async_response_fifo.Push(m_secondary_status.bits);
+      PushResponse(&m_async_response_fifo, m_secondary_status.bits);
       SetAsyncInterrupt(Interrupt::Complete);
     }
   }
@@ -1941,7 +1949,7 @@ void CDROM::DoStatSecondResponse()
   }
 
   m_async_response_fifo.Clear();
-  m_async_response_fifo.Push(m_secondary_status.bits);
+  PushResponse(&m_async_response_fifo, m_secondary_status.bits);
   SetAsyncInterrupt(Interrupt::Complete);
 }
 
@@ -1954,7 +1962,7 @@ void CDROM::DoChangeSessionComplete()
   m_async_response_fifo.Clear();
   if (m_async_command_parameter == 0x01)
   {
-    m_async_response_fifo.Push(m_secondary_status.bits);
+    PushResponse(&m_async_response_fifo, m_secondary_status.bits);
     SetAsyncInterrupt(Interrupt::Complete);
   }
   else
@@ -2006,10 +2014,10 @@ void CDROM::DoIDRead()
   }
 
   m_async_response_fifo.Clear();
-  m_async_response_fifo.Push(stat_byte);
-  m_async_response_fifo.Push(flags_byte);
-  m_async_response_fifo.Push(0x20); // TODO: Disc type from TOC
-  m_async_response_fifo.Push(0x00); // TODO: Session info?
+  PushResponse(&m_async_response_fifo, stat_byte);
+  PushResponse(&m_async_response_fifo, flags_byte);
+  PushResponse(&m_async_response_fifo, 0x20); // TODO: Disc type from TOC
+  PushResponse(&m_async_response_fifo, 0x00); // TODO: Session info?
 
   static constexpr uint32_t REGION_STRING_LENGTH = 4;
   static constexpr std::array<std::array<uint8_t, REGION_STRING_LENGTH>, static_cast<size_t>(DiscRegion::Count)>
@@ -2022,7 +2030,7 @@ void CDROM::DoIDRead()
 void CDROM::StopReadingWithDataEnd()
 {
   ClearAsyncInterrupt();
-  m_async_response_fifo.Push(m_secondary_status.bits);
+  PushResponse(&m_async_response_fifo, m_secondary_status.bits);
   SetAsyncInterrupt(Interrupt::DataEnd);
 
   m_secondary_status.ClearActiveBits();
@@ -2156,7 +2164,7 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const cd_subchannel_q_t
   if (HasPendingAsyncInterrupt())
     ClearAsyncInterrupt();
 
-  m_async_response_fifo.Push(m_secondary_status.bits);
+  PushResponse(&m_async_response_fifo, m_secondary_status.bits);
   SetAsyncInterrupt(Interrupt::DataReady);
 }
 
@@ -2365,28 +2373,28 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const cd_subchannel_q_t
       m_last_cdda_report_frame_nibble = frame_nibble;
 
       ClearAsyncInterrupt();
-      m_async_response_fifo.Push(m_secondary_status.bits);
-      m_async_response_fifo.Push(subq.track_number_bcd);
-      m_async_response_fifo.Push(subq.index_number_bcd);
+      PushResponse(&m_async_response_fifo, m_secondary_status.bits);
+      PushResponse(&m_async_response_fifo, subq.track_number_bcd);
+      PushResponse(&m_async_response_fifo, subq.index_number_bcd);
       if (subq.absolute_frame_bcd & 0x10)
       {
-        m_async_response_fifo.Push(subq.relative_minute_bcd);
-        m_async_response_fifo.Push(0x80 | subq.relative_second_bcd);
-        m_async_response_fifo.Push(subq.relative_frame_bcd);
+        PushResponse(&m_async_response_fifo, subq.relative_minute_bcd);
+        PushResponse(&m_async_response_fifo, 0x80 | subq.relative_second_bcd);
+        PushResponse(&m_async_response_fifo, subq.relative_frame_bcd);
       }
       else
       {
-        m_async_response_fifo.Push(subq.absolute_minute_bcd);
-        m_async_response_fifo.Push(subq.absolute_second_bcd);
-        m_async_response_fifo.Push(subq.absolute_frame_bcd);
+        PushResponse(&m_async_response_fifo, subq.absolute_minute_bcd);
+        PushResponse(&m_async_response_fifo, subq.absolute_second_bcd);
+        PushResponse(&m_async_response_fifo, subq.absolute_frame_bcd);
       }
 
       const uint8_t channel = subq.absolute_second_bcd & 1u;
       const int16_t peak_volume = std::min<int16_t>(GetPeakVolume(raw_sector, channel), 32767);
       const uint16_t peak_value = (static_cast<uint16_t>(channel) << 15) | peak_volume;
 
-      m_async_response_fifo.Push(static_cast<uint8_t>(peak_value));      // peak low
-      m_async_response_fifo.Push(static_cast<uint8_t>(peak_value >> 8)); // peak high
+      PushResponse(&m_async_response_fifo, static_cast<uint8_t>(peak_value));      // peak low
+      PushResponse(&m_async_response_fifo, static_cast<uint8_t>(peak_value >> 8)); // peak high
       SetAsyncInterrupt(Interrupt::DataReady);
     }
   }
@@ -2432,7 +2440,7 @@ void CDROM::LoadDataFIFO()
   SectorBuffer& next_sb = m_sector_buffers[m_current_write_sector_buffer];
   if (next_sb.size > 0)
   {
-    m_async_response_fifo.Push(m_secondary_status.bits);
+    PushResponse(&m_async_response_fifo, m_secondary_status.bits);
     SetAsyncInterrupt(Interrupt::DataReady);
   }
 }

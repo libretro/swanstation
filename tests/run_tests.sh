@@ -36,6 +36,11 @@
 #   chd                               sectors read through the CD-ROM controller from a cue sheet's
 #                                     image and from a CHD of the same disc, compared with
 #                                     tests/cd_read.expected
+#   cdcommands                        the CD-ROM's commands, their answers and interrupts, seeks, data
+#                                     by register and by DMA, CD audio with reports and XA audio,
+#                                     compared with tests/cd_commands.expected, read ahead by a
+#                                     thread and without one; states of a drive that is busy with
+#                                     no disc in it must be rejected
 #   hash                              XXH3's 128-bit hash and XXH64 against known answers, one-shot
 #                                     and streamed, with and without a seed; texture replacement
 #                                     names, cache keys and game codes are made of them
@@ -139,7 +144,7 @@ run_rom()
 run_golden()
 {
   build_rom "$1"
-  if ! RAMDUMP=0:$3 run_rom "$1" 1 0 "$2"; then
+  if ! RAMDUMP=0:$3 run_rom "$1" 1 0 "$2" ${CONTENT:-}; then
     echo "$1: run failed"
     exit 1
   fi
@@ -398,6 +403,24 @@ case "$SUITE" in
         exit 1
       fi
       python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/cd_read.expected" 16
+    done
+    ;;
+
+  cdcommands)
+    python3 "$TESTS/make_disc.py" "$WORK" xadisc xa
+    CONTENT="$WORK/xadisc.cue"
+    run_golden cd_commands 6000 160 8
+    if [ "${UPDATE_EXPECTED:-0}" != 1 ]; then
+      FE_OPTIONS="CDROM_ReadaheadSectors=0" run_golden cd_commands 6000 160 8
+    fi
+    # A drive that reads, plays or seeks with no disc in it (the state is the fifth byte).
+    for state in 3 4 7 8 d; do
+      if ! STATEFUZZ=1 STATEFUZZ_PATCH="CDROM+4:$state" run_rom cd_commands 1 0 10 ||
+        ! grep -q "patched state rejected" "$WORK/run.log" || ! grep -q "patched state saved" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "cdcommands: drive state $state with no disc: expected rejected and saved"
+        exit 1
+      fi
     done
     ;;
 

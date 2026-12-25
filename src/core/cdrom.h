@@ -242,6 +242,14 @@ private:
     return static_cast<int16_t>((volume < -0x8000) ? -0x8000 : ((volume > 0x7FFF) ? 0x7FFF : volume));
   }
 
+  /* Responses nobody reads push the oldest bytes out. */
+  static void PushResponse(InlineFIFOQueue<uint8_t, RESPONSE_FIFO_SIZE>* fifo, uint8_t value)
+  {
+    if (fifo->IsFull())
+      fifo->RemoveOne();
+    fifo->Push(value);
+  }
+
   void SetInterrupt(Interrupt interrupt);
   void SetAsyncInterrupt(Interrupt interrupt);
   void ClearAsyncInterrupt();

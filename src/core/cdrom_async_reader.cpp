@@ -175,6 +175,9 @@ void CDROMAsyncReader::QueueReadSector(cd_lba_t lba)
 
 bool CDROMAsyncReader::ReadSectorUncached(cd_lba_t lba, cd_subchannel_q_t* subq, SectorBuffer* data)
 {
+  if (!m_media)
+    return false;
+
   if (!IsUsingThread())
     return InternalReadSectorUncached(lba, subq, data);
 

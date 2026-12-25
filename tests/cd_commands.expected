@@ -1,0 +1,9 @@
+# case, checksum, flags (see tests/guest/cd_commands.c)
+0 25f85256 18
+1 449d166a 10
+2 be8d63bf 0
+3 2e622010 0
+4 7f0c73e8 4
+5 6d93ba2c 78
+6 477176f5 0
+7 ba02f542 10
