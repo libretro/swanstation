@@ -6,9 +6,9 @@ add_library(core
     c_bridge.cpp
     c_bridge.h
     c_types.h
-    cdrom.cpp
+    cdrom.c
     cdrom.h
-    cdrom_async_reader.cpp
+    cdrom_async_reader.c
     cdrom_async_reader.h
     cheats.cpp
     cheats.h

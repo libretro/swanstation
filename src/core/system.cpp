@@ -144,7 +144,7 @@ void UpdateOverclock(void)
   g_ticks_per_second = ScaleTicksToOverclock(MASTER_CLOCK);
   s_max_slice_ticks = ScaleTicksToOverclock(MASTER_CLOCK / 10);
   spu_cpu_clock_changed();
-  g_cdrom.CPUClockChanged();
+  cdrom_cpu_clock_changed();
   g_gpu->CPUClockChanged();
   timers_cpu_clocks_changed();
 }
@@ -722,8 +722,8 @@ bool Boot(const SystemBootParameters& params)
 
   // Insert CD, and apply fastboot patch if enabled.
   if (media)
-    g_cdrom.InsertMedia(std::move(media));
-  if (g_cdrom.HasMedia() &&
+    cdrom_insert_media(media.release());
+  if (cdrom_media() &&
       (params.override_fast_boot.has_value() ? params.override_fast_boot.value() : g_settings.bios_patch_fast_boot))
   {
     BIOS::PatchBIOSFastBoot(Bus::g_bios, Bus::BIOS_SIZE, bios_hash);
@@ -768,7 +768,7 @@ bool Initialize(bool force_software_renderer)
   dma_initialize();
   interrupt_controller_initialize();
 
-  g_cdrom.Initialize();
+  cdrom_initialize();
   pad_initialize();
   timers_initialize();
   spu_initialize();
@@ -792,7 +792,7 @@ void Shutdown()
   spu_shutdown();
   timers_shutdown();
   pad_shutdown();
-  g_cdrom.Shutdown();
+  cdrom_shutdown();
   g_gpu.reset();
   dma_shutdown();
   PGXP::Shutdown();
@@ -907,7 +907,7 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!gpu_result)
     return false;
 
-  if (!state_do_marker(sw, "CDROM") || !g_cdrom.DoState(sw))
+  if (!state_do_marker(sw, "CDROM") || !cdrom_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "Pad") || !pad_do_state(sw))
@@ -964,7 +964,7 @@ void Reset()
   dma_reset();
   interrupt_controller_reset();
   g_gpu->Reset(true);
-  g_cdrom.Reset();
+  cdrom_reset();
   pad_reset();
   timers_reset();
   spu_reset();
@@ -1063,9 +1063,9 @@ bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool updat
     }
 
     const std::string_view media_filename_view(media_filename, header.media_filename_length);
-    if (g_cdrom.HasMedia() && std::string_view(g_cdrom.GetMediaFileName()) == media_filename_view)
+    if (cdrom_media() && std::string_view(cdrom_media()->filename) == media_filename_view)
     {
-      media = g_cdrom.RemoveMedia(false);
+      media.reset(cdrom_remove_media(false));
     }
     else
     {
@@ -1114,7 +1114,7 @@ bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool updat
       return false;
 
     if (media)
-      g_cdrom.InsertMedia(std::move(media));
+      cdrom_insert_media(media.release());
 
     UpdateControllers();
     UpdateMemoryCardTypes();
@@ -1123,11 +1123,11 @@ bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool updat
   }
   else
   {
-    g_cdrom.Reset();
+    cdrom_reset();
     if (media)
-      g_cdrom.InsertMedia(std::move(media));
+      cdrom_insert_media(media.release());
     else
-      g_cdrom.RemoveMedia(false);
+      cd_image_destroy(cdrom_remove_media(false));
 
     // ensure the correct card is loaded
     if (g_settings.HasAnyPerGameMemoryCards())
@@ -1172,12 +1172,12 @@ bool SaveState(state_stream_t* state)
   strlcpy(header.title, s_running_game_title.c_str(), sizeof(header.title));
   strlcpy(header.game_code, s_running_game_code.c_str(), sizeof(header.game_code));
 
-  if (g_cdrom.HasMedia())
+  if (cdrom_media())
   {
-    const char* const media_filename = g_cdrom.GetMediaFileName();
+    const char* const media_filename = cdrom_media()->filename;
     header.offset_to_media_filename = static_cast<uint32_t>(state->position);
     header.media_filename_length = static_cast<uint32_t>(std::strlen(media_filename));
-    header.media_subimage_index = g_cdrom.GetMedia()->has_sub_images ? cd_image_get_current_sub_image(g_cdrom.GetMedia()) : 0;
+    header.media_subimage_index = cdrom_media()->has_sub_images ? cd_image_get_current_sub_image(cdrom_media()) : 0;
     if (header.media_filename_length != 0 && !state_stream_write(state, media_filename, header.media_filename_length))
       return false;
   }
@@ -1601,15 +1601,15 @@ void UpdateMultitaps(void)
 
 bool HasMedia()
 {
-  return g_cdrom.HasMedia();
+  return cdrom_media() != nullptr;
 }
 
 std::string GetMediaFileName()
 {
-  if (!g_cdrom.HasMedia())
+  if (!cdrom_media())
     return {};
 
-  return g_cdrom.GetMediaFileName();
+  return cdrom_media()->filename;
 }
 
 bool InsertMedia(const char* path)
@@ -1626,7 +1626,7 @@ bool InsertMedia(const char* path)
   }
 
   UpdateRunningGame(path, image.get());
-  g_cdrom.InsertMedia(std::move(image));
+  cdrom_insert_media(image.release());
   Log_InfoPrintf("Inserted media from %s (%s, %s)", s_running_game_path.c_str(), s_running_game_code.c_str(),
                  s_running_game_title.c_str());
   g_host_interface->AddFormattedOSDMessage(10.0f,
@@ -1644,21 +1644,21 @@ bool InsertMedia(const char* path)
 
 void RemoveMedia()
 {
-  g_cdrom.RemoveMedia(false);
+  cd_image_destroy(cdrom_remove_media(false));
   ClearMemorySaveStates();
 }
 
 void SetMediaTrayOpen(bool opened)
 {
-  if (g_cdrom.IsShellOpen() == opened)
+  if (cdrom_is_shell_open() == opened)
     return;
-  g_cdrom.SetShellOpen(opened);
+  cdrom_set_shell_open(opened);
   ClearMemorySaveStates();
 }
 
 bool IsMediaTrayOpen()
 {
-  return g_cdrom.IsShellOpen();
+  return cdrom_is_shell_open();
 }
 
 void UpdateRunningGame(const char* path, cd_image_t* image)
@@ -1729,25 +1729,25 @@ bool CheckForSBIFile(cd_image_t* image)
 
 bool HasMediaSubImages()
 {
-  const cd_image_t* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = cdrom_media();
   return cdi ? cdi->has_sub_images : false;
 }
 
 uint32_t GetMediaSubImageCount()
 {
-  const cd_image_t* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = cdrom_media();
   return cdi ? cd_image_get_sub_image_count(cdi) : 0;
 }
 
 uint32_t GetMediaSubImageIndex()
 {
-  const cd_image_t* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = cdrom_media();
   return cdi ? cd_image_get_current_sub_image(cdi) : 0;
 }
 
 std::string GetMediaSubImageTitle(uint32_t index)
 {
-  const cd_image_t* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = cdrom_media();
   if (!cdi)
     return {};
 
@@ -1756,7 +1756,7 @@ std::string GetMediaSubImageTitle(uint32_t index)
 
 std::string GetMediaSubImagePath(uint32_t index)
 {
-  const cd_image_t* cdi = g_cdrom.GetMedia();
+  const cd_image_t* cdi = cdrom_media();
   if (!cdi)
     return {};
 
@@ -1765,10 +1765,10 @@ std::string GetMediaSubImagePath(uint32_t index)
 
 bool SwitchMediaSubImage(uint32_t index)
 {
-  if (!g_cdrom.HasMedia())
+  if (!cdrom_media())
     return false;
 
-  CDImagePtr image = g_cdrom.RemoveMedia(true);
+  CDImagePtr image(cdrom_remove_media(true));
 
   char error[CD_IMAGE_ERROR_SIZE];
   error[0] = '\0';
@@ -1777,7 +1777,7 @@ bool SwitchMediaSubImage(uint32_t index)
     g_host_interface->AddFormattedOSDMessage(
       10.0f, g_host_interface->TranslateString("OSDMessage", "Failed to switch to subimage %u in '%s': %s."),
       index + 1u, image->filename, error);
-    g_cdrom.InsertMedia(std::move(image));
+    cdrom_insert_media(image.release());
     return false;
   }
 
@@ -1785,7 +1785,7 @@ bool SwitchMediaSubImage(uint32_t index)
     20.0f, g_host_interface->TranslateString("OSDMessage", "Switched to sub-image %s (%u) in '%s'."),
     CDImageSubImageMetadata(image.get(), index, "title").c_str(), index + 1u,
     CDImageMetadata(image.get(), "title").c_str());
-  g_cdrom.InsertMedia(std::move(image));
+  cdrom_insert_media(image.release());
 
   ClearMemorySaveStates();
   return true;

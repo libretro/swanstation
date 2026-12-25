@@ -9,12 +9,32 @@
 #include <string>
 
 #include "common/state_wrapper.h"
-#include "common/state_wrapper.h"
 
 class Controller;
 
 struct CheatCode;
 class CheatList;
+
+/* An image and its release, for the owners still held in C++. */
+struct CDImageDeleter
+{
+  void operator()(cd_image_t* image) const { cd_image_destroy(image); }
+};
+typedef std::unique_ptr<cd_image_t, CDImageDeleter> CDImagePtr;
+
+static inline std::string CDImageMetadata(const cd_image_t* image, const char* type)
+{
+  std::string value(2047, '\0');
+  value.resize(cd_image_get_metadata(image, type, &value[0], value.size() + 1));
+  return value;
+}
+
+static inline std::string CDImageSubImageMetadata(const cd_image_t* image, uint32_t index, const char* type)
+{
+  std::string value(4095, '\0');
+  value.resize(cd_image_get_sub_image_metadata(image, index, type, &value[0], value.size() + 1));
+  return value;
+}
 
 /* A growable state stream and its release, for the owners still held in C++. */
 struct StateStreamDeleter

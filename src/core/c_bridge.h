@@ -10,6 +10,7 @@
 #include <retro_common_api.h>
 
 #include "c_types.h"
+#include "common/cd_image.h"
 
 RETRO_BEGIN_DECLS
 
@@ -31,6 +32,18 @@ TickCount settings_dma_max_slice_ticks(void);
 TickCount settings_dma_halt_ticks(void);
 bool settings_use_old_mdec_routines(void);
 bool settings_audio_fast_hook(void);
+uint32_t settings_cdrom_readahead_sectors(void);
+/* 1 is the console's speed, for seeks 0 is none at all. */
+uint32_t settings_cdrom_read_speedup(void);
+uint32_t settings_cdrom_seek_speedup(void);
+bool settings_cdrom_region_check(void);
+bool settings_cdrom_mute_cd_audio(void);
+/* The console's own region, CONSOLE_REGION_*, and the one discs of a region
+ * (DISC_REGION_*) are for. */
+int system_region(void);
+int system_console_region_for_disc_region(int disc_region);
+/* DISC_REGION_*, read from the disc's system area. */
+int system_disc_region_for_image(cd_image_t *image);
 /* The CPU runs at numerator / denominator of its speed; 1 / 1 if not active. */
 void settings_get_cpu_overclock(bool *active, uint32_t *numerator, uint32_t *denominator);
 
@@ -64,11 +77,6 @@ void host_display_set_mouse_position(int32_t x, int32_t y);
 void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen);
 /* The input changed: frames run ahead are not valid any more. */
 void system_set_runahead_replay_flag(void);
-
-/* CD-ROM */
-void cdrom_dma_read(uint32_t *words, uint32_t word_count);
-/* The next stereo frame of CD audio, silence if there is none. */
-void cdrom_get_audio_frame(int16_t *frame);
 
 RETRO_END_DECLS
 

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "c_bridge.h"
+#include "cdrom.h"
 #include "cpu_core.h"
 #include "interrupt_controller.h"
 #include "mdec.h"

@@ -17,20 +17,20 @@ enum class MemoryAccessSize : uint32_t
 
 enum class ConsoleRegion
 {
-  Auto,
-  NTSC_J,
-  NTSC_U,
-  PAL,
-  Count
+  Auto = CONSOLE_REGION_AUTO,
+  NTSC_J = CONSOLE_REGION_NTSC_J,
+  NTSC_U = CONSOLE_REGION_NTSC_U,
+  PAL = CONSOLE_REGION_PAL,
+  Count = CONSOLE_REGION_COUNT
 };
 
 enum class DiscRegion : uint8_t
 {
-  NTSC_J, // SCEI
-  NTSC_U, // SCEA
-  PAL,    // SCEE
-  Other,
-  Count
+  NTSC_J = DISC_REGION_NTSC_J,
+  NTSC_U = DISC_REGION_NTSC_U,
+  PAL = DISC_REGION_PAL,
+  Other = DISC_REGION_OTHER,
+  Count = DISC_REGION_COUNT
 };
 
 enum class CPUExecutionMode : uint8_t

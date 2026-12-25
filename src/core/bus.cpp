@@ -861,25 +861,25 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
     {
       case MemoryAccessSize::Word:
       {
-        const uint32_t b0 = static_cast<uint32_t>(g_cdrom.ReadRegister(offset));
-        const uint32_t b1 = static_cast<uint32_t>(g_cdrom.ReadRegister(offset + 1u));
-        const uint32_t b2 = static_cast<uint32_t>(g_cdrom.ReadRegister(offset + 2u));
-        const uint32_t b3 = static_cast<uint32_t>(g_cdrom.ReadRegister(offset + 3u));
+        const uint32_t b0 = static_cast<uint32_t>(cdrom_read_register(offset));
+        const uint32_t b1 = static_cast<uint32_t>(cdrom_read_register(offset + 1u));
+        const uint32_t b2 = static_cast<uint32_t>(cdrom_read_register(offset + 2u));
+        const uint32_t b3 = static_cast<uint32_t>(cdrom_read_register(offset + 3u));
         value = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
         break;
       }
 
       case MemoryAccessSize::HalfWord:
       {
-        const uint32_t lsb = static_cast<uint32_t>(g_cdrom.ReadRegister(offset));
-        const uint32_t msb = static_cast<uint32_t>(g_cdrom.ReadRegister(offset + 1u));
+        const uint32_t lsb = static_cast<uint32_t>(cdrom_read_register(offset));
+        const uint32_t msb = static_cast<uint32_t>(cdrom_read_register(offset + 1u));
         value = lsb | (msb << 8);
         break;
       }
 
       case MemoryAccessSize::Byte:
       default:
-        value = static_cast<uint32_t>(g_cdrom.ReadRegister(offset));
+        value = static_cast<uint32_t>(cdrom_read_register(offset));
     }
 
     return m_cdrom_access_time[static_cast<uint32_t>(size)];
@@ -889,20 +889,20 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
     switch (size)
     {
       case MemoryAccessSize::Word:
-        g_cdrom.WriteRegister(offset, static_cast<uint8_t>(value));
-        g_cdrom.WriteRegister(offset + 1u, static_cast<uint8_t>((value >> 8)));
-        g_cdrom.WriteRegister(offset + 2u, static_cast<uint8_t>((value >> 16)));
-        g_cdrom.WriteRegister(offset + 3u, static_cast<uint8_t>((value >> 24)));
+        cdrom_write_register(offset, static_cast<uint8_t>(value));
+        cdrom_write_register(offset + 1u, static_cast<uint8_t>((value >> 8)));
+        cdrom_write_register(offset + 2u, static_cast<uint8_t>((value >> 16)));
+        cdrom_write_register(offset + 3u, static_cast<uint8_t>((value >> 24)));
       break;
 
       case MemoryAccessSize::HalfWord:
-        g_cdrom.WriteRegister(offset, static_cast<uint8_t>(value));
-        g_cdrom.WriteRegister(offset + 1u, static_cast<uint8_t>((value >> 8)));
+        cdrom_write_register(offset, static_cast<uint8_t>(value));
+        cdrom_write_register(offset + 1u, static_cast<uint8_t>((value >> 8)));
       break;
 
       case MemoryAccessSize::Byte:
       default:
-      g_cdrom.WriteRegister(offset, static_cast<uint8_t>(value));
+      cdrom_write_register(offset, static_cast<uint8_t>(value));
     }
   }
   return 0;

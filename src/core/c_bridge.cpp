@@ -1,7 +1,6 @@
 #include "c_bridge.h"
 
 #include "bus.h"
-#include "cdrom.h"
 #include "cpu_code_cache.h"
 #include "gpu.h"
 #include "host_display.h"
@@ -10,7 +9,6 @@
 #include "system.h"
 
 #include <cstring>
-#include <tuple>
 
 #include <compat/strl.h>
 
@@ -60,6 +58,46 @@ bool settings_audio_fast_hook(void)
   return g_settings.audio_fast_hook;
 }
 
+uint32_t settings_cdrom_readahead_sectors(void)
+{
+  return g_settings.cdrom_readahead_sectors;
+}
+
+uint32_t settings_cdrom_read_speedup(void)
+{
+  return g_settings.cdrom_read_speedup;
+}
+
+uint32_t settings_cdrom_seek_speedup(void)
+{
+  return g_settings.cdrom_seek_speedup;
+}
+
+bool settings_cdrom_region_check(void)
+{
+  return g_settings.cdrom_region_check;
+}
+
+bool settings_cdrom_mute_cd_audio(void)
+{
+  return g_settings.cdrom_mute_cd_audio;
+}
+
+int system_region(void)
+{
+  return static_cast<int>(System::GetRegion());
+}
+
+int system_console_region_for_disc_region(int disc_region)
+{
+  return static_cast<int>(System::GetConsoleRegionForDiscRegion(static_cast<DiscRegion>(disc_region)));
+}
+
+int system_disc_region_for_image(cd_image_t* image)
+{
+  return static_cast<int>(System::GetRegionForImage(image));
+}
+
 void settings_get_cpu_overclock(bool* active, uint32_t* numerator, uint32_t* denominator)
 {
   *active = g_settings.cpu_overclock_active;
@@ -101,16 +139,6 @@ void gpu_dma_write_ram(uint32_t address, uint32_t increment, uint32_t mask, uint
     address = (address + increment) & mask;
   }
   g_gpu->EndDMAWrite();
-}
-
-void cdrom_dma_read(uint32_t* words, uint32_t word_count)
-{
-  g_cdrom.DMARead(words, word_count);
-}
-
-void cdrom_get_audio_frame(int16_t* frame)
-{
-  std::tie(frame[0], frame[1]) = g_cdrom.GetAudioFrame();
 }
 
 bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,

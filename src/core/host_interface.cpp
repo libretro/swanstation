@@ -315,7 +315,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
     }
 
     if (g_settings.cdrom_readahead_sectors != old_settings.cdrom_readahead_sectors)
-      g_cdrom.SetReadaheadSectors(g_settings.cdrom_readahead_sectors);
+      cdrom_set_readahead_sectors(g_settings.cdrom_readahead_sectors);
 
     if (g_settings.memory_card_types != old_settings.memory_card_types ||
         g_settings.memory_card_paths != old_settings.memory_card_paths ||

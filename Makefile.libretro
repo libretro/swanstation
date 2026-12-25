@@ -373,8 +373,6 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/bios.cpp \
    $(CORE_SRC_DIR)/bus.cpp \
    $(CORE_SRC_DIR)/c_bridge.cpp \
-   $(CORE_SRC_DIR)/cdrom.cpp \
-   $(CORE_SRC_DIR)/cdrom_async_reader.cpp \
    $(CORE_SRC_DIR)/cheats.cpp \
    $(CORE_SRC_DIR)/cpu_code_cache.cpp \
    $(CORE_SRC_DIR)/cpu_core.cpp \
@@ -400,6 +398,8 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
 
 SOURCES_C += \
+   $(CORE_SRC_DIR)/cdrom.c \
+   $(CORE_SRC_DIR)/cdrom_async_reader.c \
    $(CORE_SRC_DIR)/controller.c \
    $(CORE_SRC_DIR)/dma.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \

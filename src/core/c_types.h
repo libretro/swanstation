@@ -30,6 +30,25 @@ enum
    CONTROLLER_TYPE_COUNT
 };
 
+/* What the console and the disc were made for. */
+enum
+{
+   CONSOLE_REGION_AUTO = 0, /* only as a setting */
+   CONSOLE_REGION_NTSC_J,
+   CONSOLE_REGION_NTSC_U,
+   CONSOLE_REGION_PAL,
+   CONSOLE_REGION_COUNT
+};
+
+enum
+{
+   DISC_REGION_NTSC_J = 0, /* SCEI */
+   DISC_REGION_NTSC_U,     /* SCEA */
+   DISC_REGION_PAL,        /* SCEE */
+   DISC_REGION_OTHER,
+   DISC_REGION_COUNT
+};
+
 /* 33.8688 MHz, which is also what the CPU runs at. */
 #define PSX_MASTER_CLOCK (44100 * 0x300)
 
