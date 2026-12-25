@@ -20,6 +20,7 @@
  * after any frame. GLR_DIR is the system/save directory (default ".").
  * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
  * of all of them. GLR_INPUT=1 presses a button every few frames.
+ * GLR_RAMDUMP=count prints the first count words of the console's RAM.
  * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
 #include <stdarg.h>
 #include <stdint.h>
@@ -312,6 +313,7 @@ typedef void (*set_audio_batch_t)(retro_audio_sample_batch_t);
 typedef void (*set_poll_t)(retro_input_poll_t);
 typedef void (*set_state_t)(retro_input_state_t);
 typedef void (*void_fn_t)(void);
+typedef void *(*memory_data_t)(unsigned id);
 typedef bool (*load_game_t)(const struct retro_game_info*);
 
 int main(int argc, char **argv)
@@ -404,6 +406,13 @@ int main(int argc, char **argv)
             fprintf(stderr, "gl_run: GL error 0x%04X after frame %d\n", err, i);
             return 1;
          }
+      }
+      if (getenv("GLR_RAMDUMP"))
+      {
+         CORE_FN(memory_data_t, retro_get_memory_data);
+         const unsigned char *ram = (const unsigned char*)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+         for (i = 0; ram && i < atoi(getenv("GLR_RAMDUMP")); i++, ram += 4)
+            printf("%08x %08x\n", (unsigned)i * 4, ram[0] | ((unsigned)ram[1] << 8) | ((unsigned)ram[2] << 16) | ((unsigned)ram[3] << 24));
       }
       /* Some frontends destroy the context once the game is unloaded. */
       if (hw.context_destroy && !getenv("GLR_DESTROY_LAST"))

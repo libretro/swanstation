@@ -1656,7 +1656,7 @@ void GPU_HW_D3D11::UploadUniformBuffer(const void* data, uint32_t data_size)
   m_context->PSSetConstantBuffers(0, 1, m_uniform_stream_buffer.GetD3DBufferArray());
 }
 
-void GPU_HW_D3D11::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+void GPU_HW_D3D11::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float max_depth)
 {
   D3D11_VIEWPORT vp;
   vp.TopLeftX = static_cast<float>(x);
@@ -1664,7 +1664,7 @@ void GPU_HW_D3D11::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t 
   vp.Width = static_cast<float>(width);
   vp.Height = static_cast<float>(height);
   vp.MinDepth = 0;
-  vp.MaxDepth = 1;
+  vp.MaxDepth = max_depth;
   m_context->RSSetViewports(1, &vp);
 }
 
@@ -1895,8 +1895,8 @@ void GPU_HW_D3D11::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
-  const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadBounds(x, y, width, height);
+  const uint32_t encoded_width = copy_rect.GetWidth() / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
   // Encode the 24-bit texture as 16-bit.
@@ -2003,11 +2003,21 @@ void GPU_HW_D3D11::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
       UpdateVRAMReadTexture();
     IncludeVRAMDirtyRectangle(dst_bounds);
 
+    if (IsCheckingMask())
+      NextVertexDepth();
+
     const VRAMCopyUBOData uniforms = GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height);
 
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
     SetViewportAndScissor(dst_bounds_scaled.left, dst_bounds_scaled.top, dst_bounds_scaled.GetWidth(),
                           dst_bounds_scaled.GetHeight());
+
+    // The shader writes a depth of 1 where it sets the mask bit, which no masked pixel would hold off. The viewport
+    // brings that down to this copy's own depth.
+    if (uniforms.u_set_mask_bit && !m_pgxp_depth_buffer)
+      SetViewport(dst_bounds_scaled.left, dst_bounds_scaled.top, dst_bounds_scaled.GetWidth(),
+                  dst_bounds_scaled.GetHeight(), uniforms.u_depth_value);
+
     m_context->OMSetDepthStencilState((IsCheckingMask() && !m_pgxp_depth_buffer) ?
                                         m_depth_test_greater_state.Get() :
                                         m_depth_test_always_state.Get(),
@@ -2015,9 +2025,6 @@ void GPU_HW_D3D11::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
     m_context->PSSetShaderResources(0, 1, m_vram_read_texture.GetD3DSRVArray());
     DrawUtilityShader(m_vram_copy_pixel_shader.Get(), &uniforms, sizeof(uniforms));
     RestoreGraphicsAPIState();
-
-    if (IsCheckingMask() && !m_pgxp_depth_buffer)
-      m_current_depth++;
 
     return;
   }

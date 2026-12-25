@@ -355,6 +355,9 @@ protected:
   void EnsureVertexBufferSpaceForCurrentCommand();
   void ResetBatchVertexDepth();
 
+  /// Gives what is written next a depth of its own, so that it stays off the masked pixels written before it.
+  void NextVertexDepth();
+
   /// Returns the value to be written to the depth buffer for the current operation for mask bit emulation.
   ALWAYS_INLINE float GetCurrentNormalizedVertexDepth() const
   {
@@ -452,6 +455,9 @@ protected:
 
   /// Computes the area affected by a VRAM transfer, including wrap-around of X.
   Common::Rectangle<uint32_t> GetVRAMTransferBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const;
+
+  /// The same for reading VRAM back, which goes by two pixels at a time: the area starts and ends on such a pair.
+  Common::Rectangle<uint32_t> GetVRAMReadBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const;
 
   /// Returns true if the VRAM copy shader should be used (oversized copies, masking).
   bool UseVRAMCopyShader(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) const;

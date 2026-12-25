@@ -451,7 +451,7 @@ void GPU_HW_Deko3D::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadBounds(x, y, width, height);
   dk3d_gpu_read_vram(m_gpu, DK3D_PAIR(copy_rect.left, copy_rect.top),
                      DK3D_PAIR(copy_rect.GetWidth(), copy_rect.GetHeight()),
                      &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left], VRAM_WIDTH);
@@ -514,6 +514,9 @@ void GPU_HW_Deko3D::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
       UpdateVRAMReadTexture();
     IncludeVRAMDirtyRectangle(dst_bounds);
 
+    if (IsCheckingMask())
+      NextVertexDepth();
+
     static_assert(sizeof(VRAMCopyUBOData) == 48, "the renderer takes it as its uniform block");
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
@@ -525,9 +528,6 @@ void GPU_HW_Deko3D::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
 
     dk3d_gpu_copy_vram_masked(m_gpu, &uniforms, flags, DK3D_PAIR(dst_bounds_scaled.left, dst_bounds_scaled.top),
                               DK3D_PAIR(dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight()));
-
-    if (IsCheckingMask())
-      m_current_depth++;
 
     return;
   }

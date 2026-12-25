@@ -810,6 +810,29 @@ EOF
         fi
       done
 
+      # What is in VRAM after fills, copies and writes is what the software renderer has there.
+      build_rom vram_ops
+      for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2"; do
+        set -- $case
+        want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
+        python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
+        # There is no mask bit to check in PGXP's depth mode, so it runs what has none.
+        pgxp=false
+        [ "$2" = 2 ] && pgxp=true
+        GLR_RAMDUMP=26 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 260 \
+          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+          swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_TrueColor=false \
+          swanstation_GPU_ResolutionScale="$3" swanstation_GPU_PGXPEnable=$pgxp \
+          swanstation_GPU_PGXPDepthBuffer=$pgxp > "$WORK/run.log" 2>&1 || true
+        have=$(grep "^0000" "$WORK/run.log") || true
+        if ! echo "$want" | grep -q "^00000000 00c0ffee" || [ "$have" != "$want" ]; then
+          cat "$WORK/run.log"
+          echo "opengl: $api, seed $1, mode $2, scale $3: VRAM is not what the software renderer has:"
+          echo "$want"
+          exit 1
+        fi
+      done
+
       # What the software renderer kept alongside reads back has to be what is on screen, also after a
       # runahead went back to an earlier frame.
       build_rom gpu_readback

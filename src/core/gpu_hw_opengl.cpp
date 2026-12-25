@@ -563,6 +563,8 @@ GPU_HW_OpenGL::~GPU_HW_OpenGL()
   // Destroy objects which don't have destructors to clean them up
   if (m_vram_fbo_id != 0)
     glDeleteFramebuffers(1, &m_vram_fbo_id);
+  if (m_state_copy_fbo_id != 0)
+    glDeleteFramebuffers(1, &m_state_copy_fbo_id);
   if (m_vao_id != 0)
     glDeleteVertexArrays(1, &m_vao_id);
   if (m_attributeless_vao_id != 0)
@@ -1810,8 +1812,8 @@ void GPU_HW_OpenGL::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
-  const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadBounds(x, y, width, height);
+  const uint32_t encoded_width = copy_rect.GetWidth() / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
   // Encode the 24-bit texture as 16-bit.
@@ -1849,8 +1851,8 @@ void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
 
   const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height));
   glScissor(bounds.left * m_resolution_scale,
-            m_vram_texture.GetHeight() - (bounds.top * m_resolution_scale) - (height * m_resolution_scale),
-            width * m_resolution_scale, height * m_resolution_scale);
+            m_vram_texture.GetHeight() - (bounds.bottom * m_resolution_scale),
+            bounds.GetWidth() * m_resolution_scale, bounds.GetHeight() * m_resolution_scale);
 
   // fast path when not using interlaced rendering
   const bool wrapped = IsVRAMFillOversized(x, y, width, height);
@@ -1860,7 +1862,8 @@ void GPU_HW_OpenGL::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
     const auto [r, g, b, a] =
       RGBA8ToFloat(m_true_color ? color : VRAM_RGBA5551_TO_RGBA8888(VRAM_RGBA8888_TO_RGBA5551(color)));
     glClearColor(r, g, b, a);
-    IsGLES() ? glClearDepthf(a) : glClearDepth(a);
+    const float depth = m_pgxp_depth_buffer ? 1.0f : a;
+    IsGLES() ? glClearDepthf(depth) : glClearDepth(depth);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     SetScissorFromDrawingArea();
   }
@@ -2014,9 +2017,10 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
       UpdateVRAMReadTexture();
     IncludeVRAMDirtyRectangle(dst_bounds);
 
-    VRAMCopyUBOData uniforms = GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height);
-    uniforms.u_src_y = m_vram_texture.GetHeight() - uniforms.u_src_y - uniforms.u_height;
-    uniforms.u_dst_y = m_vram_texture.GetHeight() - uniforms.u_dst_y - uniforms.u_height;
+    if (IsCheckingMask())
+      NextVertexDepth();
+
+    const VRAMCopyUBOData uniforms = GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height);
     UploadUniformBuffer(&uniforms, sizeof(uniforms));
 
     glDisable(GL_SCISSOR_TEST);
@@ -2033,9 +2037,6 @@ void GPU_HW_OpenGL::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     RestoreGraphicsAPIState();
-
-    if (IsCheckingMask())
-      m_current_depth++;
 
     return;
   }
@@ -2137,11 +2138,8 @@ void GPU_HW_OpenGL::UpdateDepthBufferFromMaskBit()
   glBindVertexArray(m_attributeless_vao_id);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
-  glBindVertexArray(m_vao_id);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-  glEnable(GL_SCISSOR_TEST);
-
-  m_vram_read_texture.Bind();
+  RestoreGraphicsAPIState();
 }
 
 void GPU_HW_OpenGL::ClearDepthBuffer()

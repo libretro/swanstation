@@ -204,7 +204,7 @@ private:
   void StartShaderCompileThread();
   void StopShaderCompileThread();
 
-  void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+  void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float max_depth = 1.0f);
   void SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
   void SetViewportAndScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 

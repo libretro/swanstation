@@ -1,0 +1,149 @@
+/* VRAM operation test, run in place of the BIOS.
+ *
+ * Fills, copies and image writes of random sizes at random places, many of
+ * them over the edges of VRAM, with the mask bit set and checked or not. All
+ * of VRAM is read back after each and its checksum goes to RAM[4 + 4 * n],
+ * so every renderer has to end up with the same words. The areas of a copy
+ * do not overlap. RAM[0] is 0xC0FFEE at the end.
+ *
+ * Mode 1 draws more small rectangles with the mask bit checked than a depth
+ * buffer that stands for it has steps, over an image with masked pixels, and
+ * mode 2 over one without. RAM[4] is the checksum after them. */
+typedef unsigned int u32;
+
+__attribute__((section(".params"))) const volatile u32 param_seed = 1;
+__attribute__((section(".params"))) const volatile u32 param_mode = 0;
+
+#define NUM_OPS 24u
+
+#define IO32(a) (*(volatile u32*)(0xBF800000u + (a)))
+#define RAM32(a) (*(volatile u32*)(0xA0000000u + (a)))
+#define GP0(v) (IO32(0x1810) = (v))
+#define GP1(v) (IO32(0x1814) = (v))
+#define XY(x, y) ((((u32)(y) & 0xFFFFu) << 16) | ((u32)(x) & 0xFFFFu))
+
+static u32 rng_state;
+static u32 rng(void)
+{
+  rng_state = rng_state * 1103515245u + 12345u;
+  return rng_state >> 8;
+}
+
+static void wait_status(u32 bit)
+{
+  u32 i;
+  for (i = 0; i < 1000000u && !(IO32(0x1814) & bit); i++)
+  {
+  }
+}
+
+/* Whether two spans that go around at size have a point in common. */
+static int meet(u32 a, u32 b, u32 length, u32 size)
+{
+  return ((a - b) & (size - 1u)) < length || ((b - a) & (size - 1u)) < length;
+}
+
+static u32 checksum(void)
+{
+  volatile u32* const gpuread = &IO32(0x1810);
+  u32 i, sum = 0;
+  wait_status(0x04000000u);
+  GP0(0xC0000000u);
+  GP0(XY(0, 0));
+  GP0(XY(0, 0));
+  wait_status(0x08000000u);
+  for (i = 0; i < 1024u * 512u / 2u; i++)
+    sum = (sum << 5) + sum + *gpuread;
+  return sum;
+}
+
+static void many_rectangles(u32 mask)
+{
+  u32 i;
+
+  GP0(0xE6000000u);
+  GP0(0xA0000000u);
+  GP0(XY(64, 64));
+  GP0(XY(64, 64));
+  for (i = 0; i < 64u * 64u / 2u; i++)
+    GP0(((rng() << 16) ^ rng()) & mask);
+  GP0(0xE6000002u);
+  GP0(0xE1000020u); /* B + F */
+  for (i = 0; i < 70000u; i++)
+  {
+    const u32 r = rng();
+    if (!(i & 15u))
+      wait_status(0x10000000u);
+    /* Once or twice and a sum is at its limit, so that its rounding does not show. */
+    GP0(((r & 0x10000u) ? 0x68000000u : 0x6A000000u) | 0x808080u | ((r & 0x20000u) ? 0x780000u : 0u) |
+        ((r & 0x40000u) ? 0x7800u : 0u) | ((r & 0x80000u) ? 0x78u : 0u));
+    GP0(XY(64u + (r & 63u), 64u + ((r >> 6) & 63u)));
+  }
+  RAM32(4) = checksum();
+}
+
+void test_main(void)
+{
+  u32 op, i;
+
+  rng_state = param_seed * 2654435761u;
+  GP1(0x00000000u);
+  GP0(0xE1000000u);
+  GP0(0xE3000000u);
+  GP0(0xE4000000u | (511u << 10) | 1023u);
+  GP0(0x02000000u);
+  GP0(XY(0, 0));
+  GP0(XY(1023, 511));
+  if (param_mode)
+  {
+    many_rectangles((param_mode == 1) ? 0x80008000u : 0u);
+    RAM32(0) = 0xC0FFEEu;
+    for (;;)
+    {
+    }
+  }
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    const u32 kind = op % 3u;
+    /* Every other one starts close to an edge. */
+    u32 x = (op & 1u) ? (1023u - rng() % 40u) : (rng() & 1023u);
+    u32 y = (op & 2u) ? (511u - rng() % 30u) : (rng() & 511u);
+    const u32 w = 1u + rng() % 120u;
+    const u32 h = 1u + rng() % 80u;
+
+    wait_status(0x04000000u);
+    GP0(0xE6000000u | (rng() & 3u));
+    if (kind == 0)
+    {
+      GP0(0xA0000000u);
+      GP0(XY(x, y));
+      GP0(XY(w, h));
+      for (i = 0; i < (w * h + 1u) / 2u; i++)
+        GP0((rng() << 16) ^ rng());
+    }
+    else if (kind == 1)
+    {
+      GP0(0x02000000u | (rng() & 0x00FFFFFFu));
+      GP0(XY(x, y));
+      GP0(XY(w, h));
+    }
+    else
+    {
+      u32 dx, dy;
+      do
+      {
+        dx = (op & 4u) ? (1023u - rng() % 40u) : (rng() & 1023u);
+        dy = rng() & 511u;
+      } while (meet(x, dx, w, 1024u) && meet(y, dy, h, 512u));
+      GP0(0x80000000u);
+      GP0(XY(x, y));
+      GP0(XY(dx, dy));
+      GP0(XY(w, h));
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+  RAM32(0) = 0xC0FFEEu;
+  for (;;)
+  {
+  }
+}

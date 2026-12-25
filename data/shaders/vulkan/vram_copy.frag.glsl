@@ -75,6 +75,5 @@ void main()
 
   gl_FragDepth = PGXP_DEPTH
                  ? 1.0
-                 : (u_set_mask_bit ? 1.0
-                                   : ((o_col0.a == 1.0) ? u_depth_value : 0.0));
+                 : ((o_col0.a == 1.0) ? u_depth_value : 0.0);
 }

@@ -2483,8 +2483,8 @@ void GPU_HW_D3D12::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
-  const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMReadBounds(x, y, width, height);
+  const uint32_t encoded_width = copy_rect.GetWidth() / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
   ID3D12GraphicsCommandList* cmdlist = g_d3d12_context->GetCommandList();
@@ -2542,7 +2542,7 @@ void GPU_HW_D3D12::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
                            static_cast<LONG>((y + height) * m_resolution_scale)};
     cmdlist->ClearRenderTargetView(m_vram_texture.GetRTVOrDSVDescriptor(), uniforms.u_fill_color, 1, &rc);
     cmdlist->ClearDepthStencilView(m_vram_depth_texture.GetRTVOrDSVDescriptor(), D3D12_CLEAR_FLAG_DEPTH,
-                                   uniforms.u_fill_color[3], 0, 1, &rc);
+                                   m_pgxp_depth_buffer ? 1.0f : uniforms.u_fill_color[3], 0, 1, &rc);
     return;
   }
 
@@ -2631,8 +2631,15 @@ void GPU_HW_D3D12::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
       UpdateVRAMReadTexture();
     IncludeVRAMDirtyRectangle(dst_bounds);
 
+    if (IsCheckingMask())
+      NextVertexDepth();
+
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
+
+    // The shader writes a depth of 1 where it sets the mask bit, which no masked pixel would hold off. The viewport
+    // brings that down to this copy's own depth.
+    const float max_depth = (uniforms.u_set_mask_bit && !m_pgxp_depth_buffer) ? uniforms.u_depth_value : 1.0f;
 
     ID3D12GraphicsCommandList* cmdlist = g_d3d12_context->GetCommandList();
     cmdlist->SetGraphicsRootSignature(m_single_sampler_root_signature.Get());
@@ -2643,13 +2650,10 @@ void GPU_HW_D3D12::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint
       return;
     cmdlist->SetPipelineState(copy_pso.Get());
     D3D12::SetViewportAndScissor(cmdlist, dst_bounds_scaled.left, dst_bounds_scaled.top, dst_bounds_scaled.GetWidth(),
-                                 dst_bounds_scaled.GetHeight());
+                                 dst_bounds_scaled.GetHeight(), 0.0f, max_depth);
     cmdlist->DrawInstanced(3, 1, 0, 0);
 
     RestoreGraphicsAPIState();
-
-    if (IsCheckingMask())
-      m_current_depth++;
 
     return;
   }

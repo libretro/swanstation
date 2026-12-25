@@ -1053,6 +1053,14 @@ Common::Rectangle<uint32_t> GPU_HW::GetVRAMTransferBounds(uint32_t x, uint32_t y
   return out_rc;
 }
 
+Common::Rectangle<uint32_t> GPU_HW::GetVRAMReadBounds(uint32_t x, uint32_t y, uint32_t width, uint32_t height) const
+{
+  Common::Rectangle<uint32_t> out_rc = GetVRAMTransferBounds(x, y, width, height);
+  out_rc.left &= ~1u;
+  out_rc.right = (out_rc.right + 1u) & ~1u;
+  return out_rc;
+}
+
 GPU_HW::VRAMWriteUBOData GPU_HW::GetVRAMWriteUBOData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t buffer_offset,
                                                      bool set_mask, bool check_mask) const
 {
@@ -1166,13 +1174,20 @@ void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
 
 void GPU_HW::ResetBatchVertexDepth()
 {
-  if (m_pgxp_depth_buffer)
-    return;
-
   FlushRender();
-  UpdateDepthBufferFromMaskBit();
+
+  // the depth buffer has no mask bits in it with PGXP depth
+  if (!m_pgxp_depth_buffer)
+    UpdateDepthBufferFromMaskBit();
 
   m_current_depth = 1;
+}
+
+void GPU_HW::NextVertexDepth()
+{
+  if (m_current_depth >= static_cast<int32_t>(MAX_BATCH_VERTEX_COUNTER_IDS))
+    ResetBatchVertexDepth();
+  m_current_depth++;
 }
 
 void GPU_HW::UpdateSoftwareRenderer(bool copy_vram_from_hw)
@@ -1205,8 +1220,7 @@ void GPU_HW::UpdateSoftwareRenderer(bool copy_vram_from_hw)
 
 void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  IncludeVRAMDirtyRectangle(
-    Common::Rectangle<uint32_t>::FromExtents(x, y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
+  IncludeVRAMDirtyRectangle(GetVRAMTransferBounds(x, y, width, height));
 }
 
 void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
@@ -1214,22 +1228,13 @@ void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
   IncludeVRAMDirtyRectangle(Common::Rectangle<uint32_t>::FromExtents(x, y, width, height));
 
   if (check_mask)
-  {
-    // set new vertex counter since we want this to take into consideration previous masked pixels
-    m_current_depth++;
-  }
+    NextVertexDepth();
 }
 
 void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
   IncludeVRAMDirtyRectangle(
     Common::Rectangle<uint32_t>::FromExtents(dst_x, dst_y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
-
-  if (IsCheckingMask())
-  {
-    // set new vertex counter since we want this to take into consideration previous masked pixels
-    m_current_depth++;
-  }
 }
 
 void GPU_HW::DispatchRenderCommand()
