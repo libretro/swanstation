@@ -278,6 +278,26 @@ run_hardware() {
     fi
   done
 
+  # Running each frame twice from a state changes nothing, whether VRAM is in it or stays in a texture.
+  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+  want=
+  for states in "" 1 2; do
+    if ! env ${states:+GLR_STATES=$states} GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" \
+      "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 60 swanstation_GPU_Renderer=$renderer \
+      swanstation_GPU_ResolutionScale=2 swanstation_CPU_ExecutionMode="$FE_CPU" \
+      swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+      cat "$WORK/run.log"
+      echo "$SUITE: $api, states $states failed"
+      exit 1
+    fi
+    picture=$(grep "^picture:" "$WORK/run.log")
+    [ -z "$states" ] && want=$picture
+    if [ "$picture" != "$want" ]; then
+      echo "$SUITE: $api, without states: $want, with $states: $picture"
+      exit 1
+    fi
+  done
+
   # An option that changes on the way comes to the same picture as one that is there from the start.
   for case in "ResolutionScale 2 4 Disabled" "ResolutionScale 2 4 Box" "ResolutionScale 4 1 Box" \
     "ResolutionScale 4 2 Adaptive" \
@@ -915,6 +935,35 @@ EOF
     "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -DGLR_WITH_VULKAN -I"$TESTS/../dep/libretro-common/include" \
       -I"$TESTS/../dep/vulkan-headers/include" "$TESTS/harness/gl_run.c" -o "$WORK/gl_run" -ldl -lEGL
     run_hardware Vulkan vulkan
+
+    # Devices that lack something: what they do instead comes to the same picture.
+    dir="$WORK/bios-gl"
+    python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+    want=
+    for lack in GLR_LACK=nothing GLR_NO_TBO=1 GLR_NO_DUAL=1 GLR_MEMORY=20 GLR_NO_VIEWS=1; do
+      scale=2
+      [ "$lack" = GLR_MEMORY=20 ] && scale=4
+      if ! env $lack GLR_PICTURE=1 GLR_API=vulkan GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
+        "$WORK/disc.cue" 60 swanstation_GPU_Renderer=Vulkan swanstation_GPU_ResolutionScale=$scale \
+        swanstation_CPU_ExecutionMode="$FE_CPU" swanstation_CPU_FastmemMode="$FE_FASTMEM" \
+        > "$WORK/run.log" 2>&1; then
+        cat "$WORK/run.log"
+        echo "vulkan: $lack failed"
+        exit 1
+      fi
+      picture=$(grep "^picture:" "$WORK/run.log")
+      [ -z "$want" ] && want=$picture
+      case $lack in
+        # The memory is enough for 3x only, and the last one is the software renderer, so only the size is theirs.
+        GLR_MEMORY=20 | GLR_NO_VIEWS=1) ;;
+        *)
+          if [ "$picture" != "$want" ]; then
+            echo "vulkan: $lack: $picture, not $want"
+            exit 1
+          fi
+          ;;
+      esac
+    done
     ;;
 
   deko3d)

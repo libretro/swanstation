@@ -315,16 +315,6 @@ endif
 # src/common
 # ---------------------------------------------------------------------
 COMMON_DIR := $(SRC_DIR)/common
-SOURCES_CXX += \
-   $(COMMON_DIR)/vulkan/builders.cpp \
-   $(COMMON_DIR)/vulkan/context.cpp \
-   $(COMMON_DIR)/vulkan/embedded_shaders.cpp \
-   $(COMMON_DIR)/vulkan/shader_cache.cpp \
-   $(COMMON_DIR)/vulkan/staging_buffer.cpp \
-   $(COMMON_DIR)/vulkan/staging_texture.cpp \
-   $(COMMON_DIR)/vulkan/stream_buffer.cpp \
-   $(COMMON_DIR)/vulkan/texture.cpp \
-   $(COMMON_DIR)/vulkan/util.cpp
 
 # Direct3D 11 backend - Windows only.
 ifeq ($(IS_WINDOWS),1)
@@ -358,7 +348,13 @@ SOURCES_C += \
    $(COMMON_DIR)/gl/program.c \
    $(COMMON_DIR)/gl/shader_cache.c \
    $(COMMON_DIR)/gl/stream_buffer.c \
-   $(COMMON_DIR)/gl/texture.c
+   $(COMMON_DIR)/gl/texture.c \
+   $(COMMON_DIR)/thread_priority.c \
+   $(COMMON_DIR)/vulkan/buffer.c \
+   $(COMMON_DIR)/vulkan/context.c \
+   $(COMMON_DIR)/vulkan/embedded_shaders.c \
+   $(COMMON_DIR)/vulkan/pipeline.c \
+   $(COMMON_DIR)/vulkan/texture.c
 
 SOURCES_C += \
    $(COMMON_DIR)/cd_image.c \
@@ -384,7 +380,6 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/cpu_code_cache.cpp \
    $(CORE_SRC_DIR)/cpu_core.cpp \
    $(CORE_SRC_DIR)/cpu_types.cpp \
-   $(CORE_SRC_DIR)/gpu_hw_vulkan.cpp \
    $(CORE_SRC_DIR)/gte.cpp \
    $(CORE_SRC_DIR)/pgxp.cpp \
 
@@ -402,10 +397,12 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/gpu_backend.c \
    $(CORE_SRC_DIR)/gpu_hw.c \
    $(CORE_SRC_DIR)/gpu_hw_opengl.c \
+   $(CORE_SRC_DIR)/gpu_hw_vulkan.c \
    $(CORE_SRC_DIR)/gpu_sw.c \
    $(CORE_SRC_DIR)/gpu_sw_backend.c \
    $(CORE_SRC_DIR)/host_display.c \
    $(CORE_SRC_DIR)/host_display_opengl.c \
+   $(CORE_SRC_DIR)/host_display_vulkan.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \
    $(CORE_SRC_DIR)/libcrypt_game_codes.c \
    $(CORE_SRC_DIR)/mdec.c \

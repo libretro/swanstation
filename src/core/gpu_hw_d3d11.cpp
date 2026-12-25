@@ -1183,7 +1183,7 @@ void GPU_HW_D3D11::ShaderCompileThreadEntryPoint()
   // threads on CPU-contended systems. Best-effort: if the platform
   // refuses we just keep going at default priority. See
   // common/thread_priority.h for the per-platform mechanics.
-  ThreadPriority::LowerCurrentThreadPriority();
+  thread_lower_priority();
 
   // Walk the matrix in (render, texture, dither, interlace) order
   // and call GetBatchPixelShader on each cell. Each call wraps the

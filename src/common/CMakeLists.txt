@@ -42,26 +42,19 @@ add_library(common
   rectangle.h
   state_wrapper.c
   state_wrapper.h
+  thread_priority.c
   thread_priority.h
   types.h
-  vulkan/builders.cpp
-  vulkan/builders.h
-  vulkan/context.cpp
+  vulkan/buffer.c
+  vulkan/buffer.h
+  vulkan/context.c
   vulkan/context.h
-  vulkan/embedded_shaders.cpp
+  vulkan/embedded_shaders.c
   vulkan/embedded_shaders.h
-  vulkan/shader_cache.cpp
-  vulkan/shader_cache.h
-  vulkan/staging_buffer.cpp
-  vulkan/staging_buffer.h
-  vulkan/staging_texture.cpp
-  vulkan/staging_texture.h
-  vulkan/stream_buffer.cpp
-  vulkan/stream_buffer.h
-  vulkan/texture.cpp
+  vulkan/pipeline.c
+  vulkan/pipeline.h
+  vulkan/texture.c
   vulkan/texture.h
-  vulkan/util.cpp
-  vulkan/util.h
 )
 
 target_include_directories(common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")

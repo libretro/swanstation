@@ -7,7 +7,7 @@
 #define NOMINMAX 1
 #endif
 
-// require vista+
+/* require vista+ */
 #ifdef _WIN32_WINNT
 #undef _WIN32_WINNT
 #endif

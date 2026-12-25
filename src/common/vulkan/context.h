@@ -1,218 +1,130 @@
-// Copyright 2016 Dolphin Emulator Project
-// Copyright 2020 DuckStation Emulator Project
-// Licensed under GPLv2+
-// Refer to the LICENSE file included.
+#ifndef SWANSTATION_VULKAN_CONTEXT_H
+#define SWANSTATION_VULKAN_CONTEXT_H
 
-#pragma once
+#include <stdint.h>
 
-#include "../types.h"
+#include <boolean.h>
+#include <libretro.h>
+#include <retro_common_api.h>
 #include <vulkan/vulkan_symbol_wrapper.h>
-#include <array>
-#include <functional>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
 
-namespace Vulkan {
+#ifndef HAVE_VULKAN
+#define HAVE_VULKAN
+#endif
+#include <libretro_vulkan.h>
 
-class Context
+RETRO_BEGIN_DECLS
+
+/* The device, which the frontend has made, and what is recorded for it:
+ * one command buffer is, while the GPU is at the one before. */
+
+#define VULKAN_NUM_FRAMES      2u
+#define VULKAN_MAX_RENDER_PASSES 32u
+
+/* Something to destroy when the GPU is done with it; NULL is fine for each. */
+typedef struct vulkan_garbage
 {
-public:
-  static constexpr uint32_t NUM_COMMAND_BUFFERS = 2;
+   VkImageView    view;
+   VkImage        image;
+   VkFramebuffer  framebuffer;
+   VkBuffer       buffer;
+   VkDeviceMemory memory;
+} vulkan_garbage_t;
 
-  // Creates the device in place of vkCreateDevice, e.g. a libretro
-  // frontend's, which adds what it needs to the create info.
-  using CreateDeviceWrapper = VkDevice (*)(VkPhysicalDevice gpu, void* opaque, const VkDeviceCreateInfo* info);
+typedef struct vulkan_frame
+{
+   VkCommandPool     pool;
+   VkCommandBuffer   commands;
+   VkFence           fence;
+   uint64_t          counter; /* its place among all there were, from 1 on */
+   vulkan_garbage_t *garbage;
+   uint32_t          garbage_count;
+   uint32_t          garbage_capacity;
+} vulkan_frame_t;
 
-  ~Context();
+typedef struct vulkan_render_pass
+{
+   VkRenderPass          pass;
+   VkFormat              color_format; /* VK_FORMAT_UNDEFINED for none, as for the other */
+   VkFormat              depth_format;
+   VkSampleCountFlagBits samples;
+   VkAttachmentLoadOp    load;
+} vulkan_render_pass_t;
 
-  // Returns a list of Vulkan-compatible GPUs.
-  using GPUList = std::vector<VkPhysicalDevice>;
-  static GPUList EnumerateGPUs(VkInstance instance);
+typedef struct vulkan_context
+{
+   VkPhysicalDevice                 gpu;
+   VkDevice                         device; /* NULL without a context */
+   VkQueue                          queue;
+   VkQueue                          present_queue; /* NULL without a surface */
+   uint32_t                         queue_family;
+   uint32_t                         present_queue_family;
+   VkPhysicalDeviceProperties       properties;
+   VkPhysicalDeviceMemoryProperties memory;
+   VkPhysicalDeviceFeatures         features; /* what is enabled */
 
-  // Creates a new context from a pre-existing instance.
-  static bool CreateFromExistingInstance(VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface,
-                                         bool take_ownership, bool enable_validation_layer, bool enable_debug_utils,
-                                         const char** required_device_extensions = nullptr,
-                                         uint32_t num_required_device_extensions = 0,
-                                         const char** required_device_layers = nullptr,
-                                         uint32_t num_required_device_layers = 0,
-                                         const VkPhysicalDeviceFeatures* required_features = nullptr,
-                                         CreateDeviceWrapper create_device_wrapper = nullptr,
-                                         void* create_device_wrapper_opaque = nullptr);
+   /* It is locked for as long as the queue is used, once the display has it. */
+   const struct retro_hw_render_interface_vulkan *frontend;
 
-  // Destroys context.
-  static void Destroy();
+   VkCommandBuffer                  commands; /* what is recorded */
+   vulkan_frame_t                   frames[VULKAN_NUM_FRAMES];
+   uint32_t                         current;   /* frame */
+   uint64_t                         completed; /* the last counter the GPU is known to be done with */
 
-  // The queue is shared with the frontend, which gives these to have it alone for as long as it is used.
-  using QueueLockFunction = void (*)(void* handle);
-  void SetQueueLock(QueueLockFunction lock, QueueLockFunction unlock, void* handle);
+   vulkan_render_pass_t             render_passes[VULKAN_MAX_RENDER_PASSES];
+   uint32_t                         num_render_passes;
+} vulkan_context_t;
 
-  // Enable/disable debug message runtime.
-  bool EnableDebugUtils();
-  void DisableDebugUtils();
+extern vulkan_context_t g_vulkan;
 
-  // Global state accessors
-  ALWAYS_INLINE VkPhysicalDevice GetPhysicalDevice() const { return m_physical_device; }
-  ALWAYS_INLINE VkDevice GetDevice() const { return m_device; }
-  ALWAYS_INLINE VkQueue GetGraphicsQueue() const { return m_graphics_queue; }
-  ALWAYS_INLINE uint32_t GetGraphicsQueueFamilyIndex() const { return m_graphics_queue_family_index; }
-  ALWAYS_INLINE VkQueue GetPresentQueue() const { return m_present_queue; }
-  ALWAYS_INLINE uint32_t GetPresentQueueFamilyIndex() const { return m_present_queue_family_index; }
-  ALWAYS_INLINE const VkPhysicalDeviceMemoryProperties& GetDeviceMemoryProperties() const
-  {
-    return m_device_memory_properties;
-  }
-  ALWAYS_INLINE const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
-  ALWAYS_INLINE const VkPhysicalDeviceFeatures& GetDeviceFeatures() const { return m_device_features; }
-  ALWAYS_INLINE const VkPhysicalDeviceLimits& GetDeviceLimits() const { return m_device_properties.limits; }
+/* What the frontend wants of the device; the wrapper makes it, if there is one. */
+typedef struct vulkan_device_request
+{
+   VkInstance                           instance;
+   VkPhysicalDevice                     gpu; /* NULL for the first there is */
+   VkSurfaceKHR                         surface;
+   PFN_vkGetInstanceProcAddr            get_proc_address;
+   const char                         **extensions;
+   uint32_t                             num_extensions;
+   const char                         **layers;
+   uint32_t                             num_layers;
+   const VkPhysicalDeviceFeatures      *features;
+   retro_vulkan_create_device_wrapper_t wrapper;
+   void                                *wrapper_data;
+} vulkan_device_request_t;
 
-  // Helpers for getting constants
-  ALWAYS_INLINE VkDeviceSize GetUniformBufferAlignment() const
-  {
-    return m_device_properties.limits.minUniformBufferOffsetAlignment;
-  }
-  ALWAYS_INLINE VkDeviceSize GetTexelBufferAlignment() const
-  {
-    return m_device_properties.limits.minTexelBufferOffsetAlignment;
-  }
-  ALWAYS_INLINE VkDeviceSize GetStorageBufferAlignment() const
-  {
-    return m_device_properties.limits.minStorageBufferOffsetAlignment;
-  }
-  ALWAYS_INLINE VkDeviceSize GetBufferImageGranularity() const
-  {
-    return m_device_properties.limits.bufferImageGranularity;
-  }
+/* g_vulkan is empty if it does not work. */
+bool vulkan_context_create(const vulkan_device_request_t *request);
+/* The device stays, it is the frontend's. */
+void vulkan_context_destroy(void);
 
-  // Finds a memory type index for the specified memory properties and the bits returned by
-  // vkGetImageMemoryRequirements
-  bool GetMemoryType(uint32_t bits, VkMemoryPropertyFlags properties, uint32_t* out_type_index);
-  uint32_t GetMemoryType(uint32_t bits, VkMemoryPropertyFlags properties);
+void vulkan_wait_idle(void);
+/* Hands over what is recorded and starts anew, with wait only when the GPU is done with all of it. */
+void vulkan_submit(bool wait);
+/* Until the GPU is done with the command buffer that had this counter, which is not the current one. */
+void vulkan_wait_for(uint64_t counter);
+#define vulkan_counter() (g_vulkan.frames[g_vulkan.current].counter)
 
-  // Finds a memory type for upload or readback buffers.
-  uint32_t GetUploadMemoryType(uint32_t bits, bool* is_coherent = nullptr);
-  uint32_t GetReadbackMemoryType(uint32_t bits, bool* is_coherent = nullptr, bool* is_cached = nullptr);
+/* Once the GPU is done with what is recorded now. */
+void vulkan_destroy_later(const vulkan_garbage_t *garbage);
+void vulkan_destroy_now(const vulkan_garbage_t *garbage);
 
-  // Creates a simple render pass.
-  VkRenderPass GetRenderPass(VkFormat color_format, VkFormat depth_format, VkSampleCountFlagBits samples,
-                             VkAttachmentLoadOp load_op);
+/* The first type of memory in bits with all of wanted; VK_MAX_MEMORY_TYPES if there is none. */
+uint32_t vulkan_find_memory(uint32_t bits, VkMemoryPropertyFlags wanted);
 
-  // These command buffers are allocated per-frame. They are valid until the command buffer
-  // is submitted, after that you should call these functions again.
-  ALWAYS_INLINE VkCommandBuffer GetCurrentCommandBuffer() const { return m_current_command_buffer; }
+/* The same one for the same things. The attachments are in the layout for it before and after. NULL if there cannot
+ * be one. */
+VkRenderPass vulkan_render_pass(VkFormat color_format, VkFormat depth_format, VkSampleCountFlagBits samples,
+      VkAttachmentLoadOp load);
 
-  /// Allocates a descriptor set from the pool reserved for the current frame.
-  VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout set_layout);
+void vulkan_set_scissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+void vulkan_set_viewport(int32_t x, int32_t y, uint32_t width, uint32_t height);
+void vulkan_set_viewport_and_scissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 
-  /// Allocates a descriptor set from the pool reserved for the current frame.
-  VkDescriptorSet AllocateGlobalDescriptorSet(VkDescriptorSetLayout set_layout);
+/* Whether it worked; says so in the log if not. */
+#define vulkan_check(result, what) ((result) == VK_SUCCESS || (vulkan_log_failure(result, what), false))
+void vulkan_log_failure(VkResult result, const char *what);
 
-  /// Frees a descriptor set allocated from the global pool.
-  void FreeGlobalDescriptorSet(VkDescriptorSet set);
+RETRO_END_DECLS
 
-  // Fence "counters" are used to track which commands have been completed by the GPU.
-  // If the last completed fence counter is greater or equal to N, it means that the work
-  // associated counter N has been completed by the GPU. The value of N to associate with
-  // commands can be retreived by calling GetCurrentFenceCounter().
-  uint64_t GetCompletedFenceCounter() const { return m_completed_fence_counter; }
-
-  // Gets the fence that will be signaled when the currently executing command buffer is
-  // queued and executed. Do not wait for this fence before the buffer is executed.
-  uint64_t GetCurrentFenceCounter() const { return m_frame_resources[m_current_frame].fence_counter; }
-
-  void SubmitCommandBuffer(VkSemaphore wait_semaphore = VK_NULL_HANDLE, VkSemaphore signal_semaphore = VK_NULL_HANDLE,
-                           VkSwapchainKHR present_swap_chain = VK_NULL_HANDLE,
-                           uint32_t present_image_index = 0xFFFFFFFF, bool submit_on_thread = false);
-  void MoveToNextCommandBuffer();
-
-  void ExecuteCommandBuffer(bool wait_for_completion);
-
-  // Schedule a vulkan resource for destruction later on. This will occur when the command buffer
-  // is next re-used, and the GPU has finished working with the specified resource.
-  void DeferBufferDestruction(VkBuffer object);
-  void DeferDeviceMemoryDestruction(VkDeviceMemory object);
-  void DeferFramebufferDestruction(VkFramebuffer object);
-  void DeferImageDestruction(VkImage object);
-  void DeferImageViewDestruction(VkImageView object);
-
-  // Wait for a fence to be completed.
-  // Also invokes callbacks for completion.
-  void WaitForFenceCounter(uint64_t fence_counter);
-
-  void WaitForGPUIdle();
-
-private:
-  Context(VkInstance instance, VkPhysicalDevice physical_device, bool owns_device);
-
-  using ExtensionList = std::vector<const char*>;
-  bool SelectDeviceExtensions(ExtensionList* extension_list, bool enable_surface);
-  bool SelectDeviceFeatures(const VkPhysicalDeviceFeatures* required_features);
-  bool CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer, const char** required_device_extensions,
-                    uint32_t num_required_device_extensions, const char** required_device_layers,
-                    uint32_t num_required_device_layers, const VkPhysicalDeviceFeatures* required_features,
-                    CreateDeviceWrapper create_device_wrapper, void* create_device_wrapper_opaque);
-
-  bool CreateCommandBuffers();
-  void DestroyCommandBuffers();
-  bool CreateGlobalDescriptorPool();
-  void DestroyGlobalDescriptorPool();
-  void DestroyRenderPassCache();
-
-  void ActivateCommandBuffer(uint32_t index);
-  void WaitForCommandBufferCompletion(uint32_t index);
-
-  void DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, VkSemaphore signal_semaphore);
-
-  struct FrameResources
-  {
-    // [0] - Init (upload) command buffer, [1] - draw command buffer
-    VkCommandPool command_pool = VK_NULL_HANDLE;
-    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
-    VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    uint64_t fence_counter = 0;
-    bool needs_fence_wait = false;
-
-    std::vector<std::function<void()>> cleanup_resources;
-  };
-
-  VkInstance m_instance = VK_NULL_HANDLE;
-  VkPhysicalDevice m_physical_device = VK_NULL_HANDLE;
-  VkDevice m_device = VK_NULL_HANDLE;
-
-  VkCommandBuffer m_current_command_buffer = VK_NULL_HANDLE;
-
-  VkDescriptorPool m_global_descriptor_pool = VK_NULL_HANDLE;
-
-  VkQueue m_graphics_queue = VK_NULL_HANDLE;
-  uint32_t m_graphics_queue_family_index = 0;
-  VkQueue m_present_queue = VK_NULL_HANDLE;
-  uint32_t m_present_queue_family_index = 0;
-
-  std::array<FrameResources, NUM_COMMAND_BUFFERS> m_frame_resources;
-  uint64_t m_next_fence_counter = 1;
-  uint64_t m_completed_fence_counter = 0;
-  uint32_t m_current_frame;
-
-  QueueLockFunction m_lock_queue = nullptr;
-  QueueLockFunction m_unlock_queue = nullptr;
-  void* m_queue_lock_handle = nullptr;
-
-  bool m_owns_device = false;
-
-  // Render pass cache
-  using RenderPassCacheKey = std::tuple<VkFormat, VkFormat, VkSampleCountFlagBits, VkAttachmentLoadOp>;
-  std::map<RenderPassCacheKey, VkRenderPass> m_render_pass_cache;
-
-  VkDebugUtilsMessengerEXT m_debug_messenger_callback = VK_NULL_HANDLE;
-
-  VkPhysicalDeviceFeatures m_device_features = {};
-  VkPhysicalDeviceProperties m_device_properties = {};
-  VkPhysicalDeviceMemoryProperties m_device_memory_properties = {};
-};
-
-} // namespace Vulkan
-
-extern std::unique_ptr<Vulkan::Context> g_vulkan_context;
+#endif

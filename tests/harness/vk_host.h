@@ -5,7 +5,12 @@
  * through the core's negotiation interface, a device for it, and what it needs
  * to hand over its frames. VK_LAYER_KHRONOS_validation is enabled when it is
  * installed, with its checks of barriers, and what it reports counts as an
- * error. So does using the queue without having locked it. */
+ * error. So does using the queue without having locked it.
+ *
+ * GLR_NO_TBO and GLR_NO_DUAL have the device do without large texel buffers and
+ * without blending with a second source, GLR_MEMORY has it refuse to allocate
+ * more than that many MiB at once, and GLR_NO_VIEWS to make a view of a buffer,
+ * which leaves only the software renderer. */
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include "libretro_vulkan.h"
@@ -16,7 +21,7 @@
    X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) \
    X(vkQueueSubmit) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) \
    X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory) X(vkCmdPipelineBarrier) \
-   X(vkCmdCopyImageToBuffer)
+   X(vkCmdCopyImageToBuffer) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures)
 #define VKH_POINTER(name) static PFN_##name vkh_##name;
 VKH_FUNCTIONS(VKH_POINTER)
 
@@ -91,8 +96,44 @@ static VKAPI_ATTR VkResult VKAPI_CALL vkh_core_wait_idle(VkDevice device)
    vkh_check_lock(1, "vkDeviceWaitIdle");
    return vkh_vkDeviceWaitIdle(device);
 }
+static VKAPI_ATTR void VKAPI_CALL vkh_core_properties(VkPhysicalDevice gpu, VkPhysicalDeviceProperties *properties)
+{
+   vkh_vkGetPhysicalDeviceProperties(gpu, properties);
+   if (getenv("GLR_NO_TBO"))
+      properties->limits.maxTexelBufferElements = 65536;
+}
+static VKAPI_ATTR void VKAPI_CALL vkh_core_features(VkPhysicalDevice gpu, VkPhysicalDeviceFeatures *features)
+{
+   vkh_vkGetPhysicalDeviceFeatures(gpu, features);
+   if (getenv("GLR_NO_DUAL"))
+      features->dualSrcBlend = VK_FALSE;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL vkh_core_allocate(VkDevice device, const VkMemoryAllocateInfo *info,
+      const VkAllocationCallbacks *callbacks, VkDeviceMemory *memory)
+{
+   if (info->allocationSize > (VkDeviceSize)atoi(getenv("GLR_MEMORY")) << 20)
+      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+   return vkh_vkAllocateMemory(device, info, callbacks, memory);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL vkh_core_no_view(VkDevice device, const VkBufferViewCreateInfo *info,
+      const VkAllocationCallbacks *callbacks, VkBufferView *view)
+{
+   (void)device;
+   (void)info;
+   (void)callbacks;
+   (void)view;
+   return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
 static PFN_vkVoidFunction vkh_core_function(const char *name, PFN_vkVoidFunction function)
 {
+   if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
+      return (PFN_vkVoidFunction)vkh_core_properties;
+   if (!strcmp(name, "vkGetPhysicalDeviceFeatures"))
+      return (PFN_vkVoidFunction)vkh_core_features;
+   if (!strcmp(name, "vkAllocateMemory") && getenv("GLR_MEMORY"))
+      return (PFN_vkVoidFunction)vkh_core_allocate;
+   if (!strcmp(name, "vkCreateBufferView") && getenv("GLR_NO_VIEWS"))
+      return (PFN_vkVoidFunction)vkh_core_no_view;
    if (!strcmp(name, "vkQueueSubmit"))
       return (PFN_vkVoidFunction)vkh_core_submit;
    if (!strcmp(name, "vkDeviceWaitIdle"))

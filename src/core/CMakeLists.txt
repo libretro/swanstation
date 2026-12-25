@@ -36,8 +36,7 @@ add_library(core
     gpu_hw_cxx.h
     gpu_hw_opengl.c
     gpu_hw_opengl.h
-    gpu_hw_vulkan.cpp
-    gpu_hw_vulkan.h
+    gpu_hw_vulkan.c
     gpu_sw.c
     gpu_sw_backend.c
     gpu_sw_backend.h
@@ -48,6 +47,7 @@ add_library(core
     host_display.c
     host_display.h
     host_display_opengl.c
+    host_display_vulkan.c
     host_interface.h
     interrupt_controller.c
     interrupt_controller.h

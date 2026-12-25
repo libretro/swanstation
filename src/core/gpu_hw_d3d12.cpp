@@ -1297,7 +1297,7 @@ void GPU_HW_D3D12::ShaderCompileThreadEntryPoint()
   // threads on CPU-contended systems. Best-effort: if the platform
   // refuses we just keep going at default priority. See
   // common/thread_priority.h for the per-platform mechanics.
-  ThreadPriority::LowerCurrentThreadPriority();
+  thread_lower_priority();
 
   // The non-batch pipelines (VRAM ops, display, copy/blit) are
   // pre-filled by the main thread in CompilePipelines before the

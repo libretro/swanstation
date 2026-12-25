@@ -24,6 +24,9 @@
  * of all of them. GLR_INPUT=1 presses a button every few frames.
  * GLR_BOX=1 prints where in the picture the part that is not black is,
  * each time it is somewhere else. GLR_RAMDUMP=count prints the first count words of the console's RAM.
+ * GLR_STATES=1 saves a state before each frame and runs the frame, loads it
+ * and runs the frame again; with 2 the core is told that the state stays in
+ * memory, as for runahead. The pictures are to be the same as without.
  * GLR_CHANGE=frame:key=value gives an option another value before that frame.
  * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
 #include <stdarg.h>
@@ -100,12 +103,18 @@ static retro_proc_address_t get_proc_address(const char *sym)
    return p;
 }
 
+static bool states_in_memory;
+
 static bool environ_cb(unsigned cmd, void *data)
 {
    const char *dir = getenv("GLR_DIR") ? getenv("GLR_DIR") : ".";
    int i;
    switch (cmd)
    {
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         *(int*)data = states_in_memory ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+            : RETRO_SAVESTATE_CONTEXT_NORMAL;
+         return true;
       case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
          ((struct retro_log_callback*)data)->log = log_cb;
          return true;
@@ -404,6 +413,9 @@ typedef void (*set_state_t)(retro_input_state_t);
 typedef void (*void_fn_t)(void);
 typedef void *(*memory_data_t)(unsigned id);
 typedef bool (*load_game_t)(const struct retro_game_info*);
+typedef size_t (*state_size_t)(void);
+typedef bool (*save_state_t)(void *data, size_t size);
+typedef bool (*load_state_t)(const void *data, size_t size);
 
 static void change_option(int frame)
 {
@@ -433,7 +445,8 @@ int main(int argc, char **argv)
 {
    void                  *core;
    struct retro_game_info game;
-   size_t                 size = 0;
+   size_t                 size = 0, state_size = 0;
+   void                  *state = NULL;
    int                    frames, i;
    unsigned               err = 0;
 
@@ -479,6 +492,9 @@ int main(int argc, char **argv)
       CORE_FN(void_fn_t, retro_unload_game);
       CORE_FN(void_fn_t, retro_deinit);
       CORE_FN(load_game_t, retro_load_game);
+      CORE_FN(state_size_t, retro_serialize_size);
+      CORE_FN(save_state_t, retro_serialize);
+      CORE_FN(load_state_t, retro_unserialize);
 
       retro_set_environment(environ_cb);
       retro_init();
@@ -508,6 +524,12 @@ int main(int argc, char **argv)
       }
 
       hw.context_reset();
+      if (getenv("GLR_STATES"))
+      {
+         states_in_memory = atoi(getenv("GLR_STATES")) > 1;
+         state_size       = retro_serialize_size();
+         state            = malloc(state_size);
+      }
       for (i = 0; i < frames; i++)
       {
          change_option(i);
@@ -524,6 +546,15 @@ int main(int argc, char **argv)
             }
 #endif
             hw.context_reset();
+         }
+         if (state && i >= 10)
+         {
+            /* This frame is run twice, as with a frontend's runahead. */
+            if (!retro_serialize(state, state_size))
+               fprintf(stderr, "gl_run: failed to save frame %d\n", i);
+            retro_run();
+            if (!retro_unserialize(state, state_size))
+               fprintf(stderr, "gl_run: failed to load frame %d\n", i);
          }
          retro_run();
          if (getenv("GLR_BOX"))
@@ -550,6 +581,7 @@ int main(int argc, char **argv)
       if (getenv("GLR_DESTROY_LAST"))
          destroy_context();
       retro_deinit();
+      free(state);
       free((void*)game.data);
    }
 
