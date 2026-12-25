@@ -70,11 +70,11 @@ static const a32::Register GetCPUPtrReg()
   return GetHostReg32(RCPUPTR);
 }
 
-CodeGenerator::CodeGenerator(JitCodeBuffer* code_buffer)
+CodeGenerator::CodeGenerator(jit_code_buffer_t* code_buffer)
   : m_code_buffer(code_buffer), m_register_cache(*this),
-    m_near_emitter(static_cast<vixl::byte*>(code_buffer->GetFreeCodePointer()), code_buffer->GetFreeCodeSpace(),
+    m_near_emitter(static_cast<vixl::byte*>(code_buffer->free_code_ptr), JIT_CODE_BUFFER_FREE_CODE_SPACE(code_buffer),
                    a32::A32),
-    m_far_emitter(static_cast<vixl::byte*>(code_buffer->GetFreeFarCodePointer()), code_buffer->GetFreeFarCodeSpace(),
+    m_far_emitter(static_cast<vixl::byte*>(code_buffer->free_far_code_ptr), JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(code_buffer),
                   a32::A32),
     m_emit(&m_near_emitter)
 {
@@ -83,9 +83,9 @@ CodeGenerator::CodeGenerator(JitCodeBuffer* code_buffer)
 
 CodeGenerator::~CodeGenerator() = default;
 
-void CodeGenerator::AlignCodeBuffer(JitCodeBuffer* code_buffer)
+void CodeGenerator::AlignCodeBuffer(jit_code_buffer_t* code_buffer)
 {
-  code_buffer->Align(16, 0x90);
+  jit_code_buffer_align(code_buffer, 16, 0x90);
 }
 
 void CodeGenerator::InitHostRegs()
@@ -110,12 +110,12 @@ void CodeGenerator::SwitchToNearCode()
 
 void* CodeGenerator::GetCurrentNearCodePointer() const
 {
-  return static_cast<uint8_t*>(m_code_buffer->GetFreeCodePointer()) + m_near_emitter.GetCursorOffset();
+  return static_cast<uint8_t*>(m_code_buffer->free_code_ptr) + m_near_emitter.GetCursorOffset();
 }
 
 void* CodeGenerator::GetCurrentFarCodePointer() const
 {
-  return static_cast<uint8_t*>(m_code_buffer->GetFreeFarCodePointer()) + m_far_emitter.GetCursorOffset();
+  return static_cast<uint8_t*>(m_code_buffer->free_far_code_ptr) + m_far_emitter.GetCursorOffset();
 }
 
 Value CodeGenerator::GetValueInHostRegister(const Value& value, bool allow_zero_register /* = true */)
@@ -210,16 +210,16 @@ void CodeGenerator::FinalizeBlock(CodeBlock::HostCodePointer* out_host_code, uin
   m_near_emitter.FinalizeCode();
   m_far_emitter.FinalizeCode();
 
-  *out_host_code = reinterpret_cast<CodeBlock::HostCodePointer>(m_code_buffer->GetFreeCodePointer());
+  *out_host_code = reinterpret_cast<CodeBlock::HostCodePointer>(m_code_buffer->free_code_ptr);
   *out_host_code_size = static_cast<uint32_t>(m_near_emitter.GetSizeOfCodeGenerated());
 
-  m_code_buffer->CommitCode(static_cast<uint32_t>(m_near_emitter.GetSizeOfCodeGenerated()));
-  m_code_buffer->CommitFarCode(static_cast<uint32_t>(m_far_emitter.GetSizeOfCodeGenerated()));
+  jit_code_buffer_commit_code(m_code_buffer, static_cast<uint32_t>(m_near_emitter.GetSizeOfCodeGenerated()));
+  jit_code_buffer_commit_far_code(m_code_buffer, static_cast<uint32_t>(m_far_emitter.GetSizeOfCodeGenerated()));
 
-  m_near_emitter = CodeEmitter(static_cast<vixl::byte*>(m_code_buffer->GetFreeCodePointer()),
-                               m_code_buffer->GetFreeCodeSpace(), a32::A32);
-  m_far_emitter = CodeEmitter(static_cast<vixl::byte*>(m_code_buffer->GetFreeFarCodePointer()),
-                              m_code_buffer->GetFreeFarCodeSpace(), a32::A32);
+  m_near_emitter = CodeEmitter(static_cast<vixl::byte*>(m_code_buffer->free_code_ptr),
+                               JIT_CODE_BUFFER_FREE_CODE_SPACE(m_code_buffer), a32::A32);
+  m_far_emitter = CodeEmitter(static_cast<vixl::byte*>(m_code_buffer->free_far_code_ptr),
+                              JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(m_code_buffer), a32::A32);
 }
 
 void CodeGenerator::EmitSignExtend(HostReg to_reg, RegSize to_size, HostReg from_reg, RegSize from_size)
@@ -1444,7 +1444,7 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
   for (int32_t i = 0; i < nops; i++)
     emit.nop();
 
-  JitCodeBuffer::FlushInstructionCache(lbi.host_pc, lbi.host_code_size);
+  jit_code_buffer_flush_instruction_cache(lbi.host_pc, lbi.host_code_size);
   return true;
 }
 
@@ -1457,7 +1457,7 @@ void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)
   for (int32_t i = 0; i < nops; i++)
     emit.nop();
 
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  jit_code_buffer_flush_instruction_cache(pc, pc_size);
 }
 
 void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
@@ -1482,7 +1482,7 @@ void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
   for (int32_t i = 0; i < nops; i++)
     emit.nop();
 
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  jit_code_buffer_flush_instruction_cache(pc, pc_size);
 }
 
 void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr)

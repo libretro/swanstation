@@ -45,7 +45,7 @@ alignas(Recompiler::CODE_STORAGE_ALIGNMENT) static uint8_t
   s_code_storage[RECOMPILER_CODE_CACHE_SIZE + RECOMPILER_FAR_CODE_CACHE_SIZE];
 #endif
 
-static JitCodeBuffer s_code_buffer;
+static jit_code_buffer_t s_code_buffer;
 static FastMapTable s_fast_map[FAST_MAP_TABLE_COUNT];
 static std::unique_ptr<CodeBlock::HostCodePointer[]> s_fast_map_pointers;
 
@@ -215,11 +215,9 @@ static void RemoveBlockFromHostCodeMap(CodeBlock* block);
 
 static bool InitializeFastmem();
 static void ShutdownFastmem();
-static Common::PageFaultHandler::HandlerResult LUTPageFaultHandler(void* exception_pc, void* fault_address,
-                                                                   bool is_write);
+static bool LUTPageFaultHandler(void* exception_pc, void* fault_address, bool is_write);
 #ifdef WITH_MMAP_FASTMEM
-static Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc, void* fault_address,
-                                                                    bool is_write);
+static bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write);
 #endif
 #endif // WITH_RECOMPILER
 
@@ -229,12 +227,12 @@ void Initialize()
   if (g_settings.IsUsingRecompiler())
   {
 #ifdef USE_STATIC_CODE_BUFFER
-    const bool has_buffer = s_code_buffer.Initialize(s_code_storage, sizeof(s_code_storage),
+    const bool has_buffer = jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage),
                                                      RECOMPILER_FAR_CODE_CACHE_SIZE, RECOMPILER_GUARD_SIZE);
 #else
     const bool has_buffer = false;
 #endif
-    if (!has_buffer && !s_code_buffer.Allocate(RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE)) { }
+    if (!has_buffer && !jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE)) { }
 
     AllocateFastMap();
 
@@ -258,7 +256,7 @@ void ClearState()
   s_blocks.clear();
 #ifdef WITH_RECOMPILER
   s_host_code_map.clear();
-  s_code_buffer.Reset();
+  jit_code_buffer_reset(&s_code_buffer);
   ResetFastMap();
 #endif
 }
@@ -269,7 +267,7 @@ void Shutdown()
 #ifdef WITH_RECOMPILER
   ShutdownFastmem();
   FreeFastMap();
-  s_code_buffer.Destroy();
+  jit_code_buffer_destroy(&s_code_buffer);
 #endif
 }
 
@@ -380,7 +378,7 @@ void Execute()
 
 void CompileDispatcher()
 {
-  s_code_buffer.WriteProtect(false);
+  jit_code_buffer_write_protect(false);
 
   {
     Recompiler::CodeGenerator cg(&s_code_buffer);
@@ -391,7 +389,7 @@ void CompileDispatcher()
     s_single_block_asm_dispatcher = cg.CompileSingleBlockDispatcher();
   }
 
-  s_code_buffer.WriteProtect(true);
+  jit_code_buffer_write_protect(true);
 }
 
 FastMapTable* GetFastMapPointer()
@@ -419,15 +417,15 @@ void Reinitialize()
 #ifdef WITH_RECOMPILER
 
   ShutdownFastmem();
-  s_code_buffer.Destroy();
+  jit_code_buffer_destroy(&s_code_buffer);
 
   if (g_settings.IsUsingRecompiler())
   {
 
 #ifdef USE_STATIC_CODE_BUFFER
-    s_code_buffer.Initialize(s_code_storage, sizeof(s_code_storage), RECOMPILER_FAR_CODE_CACHE_SIZE,RECOMPILER_GUARD_SIZE);
+    jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage), RECOMPILER_FAR_CODE_CACHE_SIZE,RECOMPILER_GUARD_SIZE);
 #else
-    s_code_buffer.Allocate(RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE);
+    jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE);
 #endif
 
     if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
@@ -670,9 +668,9 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   if (g_settings.IsUsingRecompiler())
   {
     // Ensure we're not going to run out of space while compiling this block.
-    if (s_code_buffer.GetFreeCodeSpace() <
+    if (JIT_CODE_BUFFER_FREE_CODE_SPACE(&s_code_buffer) <
           (block->instructions.size() * Recompiler::MAX_NEAR_HOST_BYTES_PER_INSTRUCTION) ||
-        s_code_buffer.GetFreeFarCodeSpace() <
+        JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(&s_code_buffer) <
           (block->instructions.size() * Recompiler::MAX_FAR_HOST_BYTES_PER_INSTRUCTION))
     {
       if (allow_flush)
@@ -687,10 +685,10 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
       }
     }
 
-    s_code_buffer.WriteProtect(false);
+    jit_code_buffer_write_protect(false);
     Recompiler::CodeGenerator codegen(&s_code_buffer);
     const bool compile_result = codegen.CompileBlock(block, &block->host_code, &block->host_code_size);
-    s_code_buffer.WriteProtect(true);
+    jit_code_buffer_write_protect(true);
 
     if (!compile_result)
     {
@@ -869,9 +867,9 @@ void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve
   // apply in code
   if (host_pc)
   {
-    s_code_buffer.WriteProtect(false);
+    jit_code_buffer_write_protect(false);
     Recompiler::CodeGenerator::BackpatchBranch(host_pc, host_pc_size, reinterpret_cast<void*>(to->host_code));
-    s_code_buffer.WriteProtect(true);
+    jit_code_buffer_write_protect(true);
   }
 #endif
 }
@@ -883,7 +881,7 @@ void UnlinkBlock(CodeBlock* block)
 
 #ifdef WITH_RECOMPILER
   if (g_settings.IsUsingRecompiler() && g_settings.cpu_recompiler_block_linking)
-    s_code_buffer.WriteProtect(false);
+    jit_code_buffer_write_protect(false);
 #endif
 
   for (CodeBlock::LinkInfo& li : block->link_predecessors)
@@ -920,7 +918,7 @@ void UnlinkBlock(CodeBlock* block)
 
 #ifdef WITH_RECOMPILER
   if (g_settings.IsUsingRecompiler() && g_settings.cpu_recompiler_block_linking)
-    s_code_buffer.WriteProtect(true);
+    jit_code_buffer_write_protect(true);
 #endif
 }
 
@@ -948,16 +946,13 @@ bool InitializeFastmem()
   const CPUFastmemMode mode = g_settings.cpu_fastmem_mode;
 
 #ifdef WITH_MMAP_FASTMEM
-  const Common::PageFaultHandler::Callback handler =
+  const page_fault_callback_t handler =
     (mode == CPUFastmemMode::MMap) ? MMapPageFaultHandler : LUTPageFaultHandler;
 #else
-  const Common::PageFaultHandler::Callback handler = LUTPageFaultHandler;
+  const page_fault_callback_t handler = LUTPageFaultHandler;
 #endif
 
-  s_code_buffer.ReserveCode(Common::PageFaultHandler::GetHandlerCodeSize());
-
-  if (!Common::PageFaultHandler::InstallHandler(&s_host_code_map, s_code_buffer.GetCodePointer(),
-                                                s_code_buffer.GetTotalSize(), handler))
+  if (!page_fault_handler_install(handler))
   {
     Log_ErrorPrintf("Failed to install page fault handler");
     return false;
@@ -970,19 +965,19 @@ bool InitializeFastmem()
 
 void ShutdownFastmem()
 {
-  Common::PageFaultHandler::RemoveHandler(&s_host_code_map);
+  page_fault_handler_remove();
   Bus::UpdateFastmemViews(CPUFastmemMode::Disabled);
   CPU::UpdateFastmemBase();
 }
 
 #ifdef WITH_MMAP_FASTMEM
 
-Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
+bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
 {
   if (static_cast<uint8_t*>(fault_address) < g_state.fastmem_base ||
       (static_cast<uint8_t*>(fault_address) - g_state.fastmem_base) >= static_cast<ptrdiff_t>(Bus::FASTMEM_REGION_SIZE))
   {
-    return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+    return false;
   }
 
   const PhysicalMemoryAddress fastmem_address =
@@ -992,7 +987,7 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
   HostCodeMap::iterator upper_iter =
     s_host_code_map.upper_bound(reinterpret_cast<CodeBlock::HostCodePointer>(exception_pc));
   if (upper_iter == s_host_code_map.begin())
-    return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+    return false;
 
   // then decrement it by one to (hopefully) get the block we want
   upper_iter--;
@@ -1014,43 +1009,43 @@ Common::PageFaultHandler::HandlerResult MMapPageFaultHandler(void* exception_pc,
           if (++lbi.fault_count < CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM)
           {
             InvalidateBlocksWithPageIndex(code_page_index);
-            return Common::PageFaultHandler::HandlerResult::ContinueExecution;
+            return true;
           }
         }
       }
 
       // found it, do fixup
-      s_code_buffer.WriteProtect(false);
+      jit_code_buffer_write_protect(false);
       const bool backpatch_result = Recompiler::CodeGenerator::BackpatchLoadStore(lbi);
-      s_code_buffer.WriteProtect(true);
+      jit_code_buffer_write_protect(true);
       if (backpatch_result)
       {
         // remove the backpatch entry since we won't be coming back to this one
         block->loadstore_backpatch_info.erase(bpi_iter);
-        return Common::PageFaultHandler::HandlerResult::ContinueExecution;
+        return true;
       }
       else
       {
         Log_ErrorPrintf("Failed to backpatch %p in block 0x%08X", exception_pc, block->GetPC());
-        return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+        return false;
       }
     }
   }
 
   // we didn't find the pc in our list..
   Log_ErrorPrintf("Loadstore PC not found for %p in block 0x%08X", exception_pc, block->GetPC());
-  return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+  return false;
 }
 
 #endif
 
-Common::PageFaultHandler::HandlerResult LUTPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
+bool LUTPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
 {
   // use upper_bound to find the next block after the pc
   HostCodeMap::iterator upper_iter =
     s_host_code_map.upper_bound(reinterpret_cast<CodeBlock::HostCodePointer>(exception_pc));
   if (upper_iter == s_host_code_map.begin())
-    return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+    return false;
 
   // then decrement it by one to (hopefully) get the block we want
   upper_iter--;
@@ -1064,26 +1059,26 @@ Common::PageFaultHandler::HandlerResult LUTPageFaultHandler(void* exception_pc, 
     if (lbi.host_pc == exception_pc)
     {
       // found it, do fixup
-      s_code_buffer.WriteProtect(false);
+      jit_code_buffer_write_protect(false);
       const bool backpatch_result = Recompiler::CodeGenerator::BackpatchLoadStore(lbi);
-      s_code_buffer.WriteProtect(true);
+      jit_code_buffer_write_protect(true);
       if (backpatch_result)
       {
         // remove the backpatch entry since we won't be coming back to this one
         block->loadstore_backpatch_info.erase(bpi_iter);
-        return Common::PageFaultHandler::HandlerResult::ContinueExecution;
+        return true;
       }
       else
       {
         Log_ErrorPrintf("Failed to backpatch %p in block 0x%08X", exception_pc, block->GetPC());
-        return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+        return false;
       }
     }
   }
 
   // we didn't find the pc in our list..
   Log_ErrorPrintf("Loadstore PC not found for %p in block 0x%08X", exception_pc, block->GetPC());
-  return Common::PageFaultHandler::HandlerResult::ExecuteNextHandler;
+  return false;
 }
 
 #endif // WITH_RECOMPILER
@@ -1102,9 +1097,9 @@ void CPU::Recompiler::Thunks::ResolveBranch(CodeBlock* block, void* host_pc, voi
       !block->can_link || !successor_block->can_link)
   {
     // just turn it into a return to the dispatcher instead.
-    s_code_buffer.WriteProtect(false);
+    jit_code_buffer_write_protect(false);
     CodeGenerator::BackpatchReturn(host_pc, host_pc_size);
-    s_code_buffer.WriteProtect(true);
+    jit_code_buffer_write_protect(true);
   }
   else
   {

@@ -3,7 +3,6 @@
 #include "common/log.h"
 #include "common/platform.h"
 #include "common/string_util.h"
-#include "common/timer.h"
 #include "core/host_interface.h"
 #include "host_interface.h"
 #include "settings.h"
@@ -218,17 +217,17 @@ const TextureReplacementTexture* TextureReplacements::LoadTexture(VRAMWriteRepla
 
 void TextureReplacements::PreloadTextures()
 {
-  const Common::Timer::Value update_interval = Common::Timer::ConvertSecondsToValue(1.0);
-  Common::Timer::Value last_update_time = Common::Timer::GetValue();
+  /* Progress is reported each time another percent of the set is in. */
   uint32_t num_textures_loaded = 0;
+  uint32_t last_percent = ~0u;
   const uint32_t total_textures = static_cast<uint32_t>(m_vram_write_replacements.size());
 
 #define UPDATE_PROGRESS()                                                                                              \
-  if ((Common::Timer::GetValue() - last_update_time) >= update_interval)                                              \
+  if ((num_textures_loaded * 100u) / total_textures != last_percent)                                                  \
   {                                                                                                                    \
     g_host_interface->DisplayLoadingScreen("Preloading replacement textures...", 0, static_cast<int>(total_textures),  \
                                            static_cast<int>(num_textures_loaded));                                     \
-    last_update_time = Common::Timer::GetValue();                                                                     \
+    last_percent = (num_textures_loaded * 100u) / total_textures;                                                      \
   }
 
   for (auto& it : m_vram_write_replacements)

@@ -17,7 +17,7 @@ add_library(common
   cd_image_ppf.cpp
   cd_subchannel_replacement.cpp
   cd_subchannel_replacement.h
-  cd_xa.cpp
+  cd_xa.c
   cd_xa.h
   cue_parser.cpp
   cue_parser.h
@@ -43,17 +43,15 @@ add_library(common
   heap_array.h
   iso_reader.cpp
   iso_reader.h
-  jit_code_buffer.cpp
+  jit_code_buffer.c
   jit_code_buffer.h
-  log.cpp
+  log.c
   lockfree.h
   log.h
   make_array.h
-  md5_digest.cpp
-  md5_digest.h
-  memory_arena.cpp
+  memory_arena.c
   memory_arena.h
-  page_fault_handler.cpp
+  page_fault_handler.c
   page_fault_handler.h
   platform.h
   pbp_types.h
@@ -67,8 +65,6 @@ add_library(common
   string_util.cpp
   string_util.h
   thread_priority.h
-  timer.cpp
-  timer.h
   types.h
   vulkan/builders.cpp
   vulkan/builders.h

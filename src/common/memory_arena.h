@@ -1,66 +1,42 @@
-#pragma once
-#include "types.h"
-#include <limits>
-#include <optional>
+#ifndef SWANSTATION_COMMON_MEMORY_ARENA_H
+#define SWANSTATION_COMMON_MEMORY_ARENA_H
 
-namespace Common {
-class MemoryArena
+#include <stddef.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+/* A block of shared memory that can be mapped at several addresses. */
+typedef struct memory_arena
 {
-public:
-  class View
-  {
-  public:
-    static constexpr size_t RESERVED_REGION_OFFSET = std::numeric_limits<size_t>::max();
+   void  *file_handle; /* Windows */
+   size_t size;
+   int    shmem_fd;    /* everything else; -1 when closed */
+   bool   writable;
+   bool   executable;
+} memory_arena_t;
 
-    View(MemoryArena* parent, void* base_pointer, size_t arena_offset, size_t mapping_size, bool writable);
-    View(View&& view);
-    ~View();
+#define MEMORY_ARENA_INIT {NULL, 0, -1, false, false}
 
-    void* GetBasePointer() const { return m_base_pointer; }
-    size_t GetMappingSize() const { return m_mapping_size; }
+bool  memory_arena_create(memory_arena_t *arena, size_t size, bool writable, bool executable);
+void  memory_arena_destroy(memory_arena_t *arena);
 
-  private:
-    MemoryArena* m_parent;
-    void* m_base_pointer;
-    size_t m_arena_offset;
-    size_t m_mapping_size;
-    bool m_writable;
-  };
+/* An address range of that size which was free a moment ago. */
+void *memory_arena_find_base_address(size_t size);
 
-  MemoryArena();
-  ~MemoryArena();
+void *memory_arena_map(memory_arena_t *arena, size_t offset, size_t size,
+      bool writable, bool executable, void *fixed_address);
+bool  memory_arena_flush(void *address, size_t size);
+bool  memory_arena_unmap(void *address, size_t size);
 
-  static void* FindBaseAddressForMapping(size_t size);
+/* Address space kept inaccessible. */
+void *memory_arena_reserve(size_t size, void *fixed_address);
+bool  memory_arena_unreserve(void *address, size_t size);
 
-  ALWAYS_INLINE size_t GetSize() const { return m_size; }
+bool  memory_arena_protect(void *address, size_t length, bool readable, bool writable, bool executable);
 
-  bool IsValid() const;
-  bool Create(size_t size, bool writable, bool executable);
-  void Destroy();
+RETRO_END_DECLS
 
-  std::optional<View> CreateView(size_t offset, size_t size, bool writable, bool executable,
-                                 void* fixed_address = nullptr);
-
-  std::optional<View> CreateReservedView(size_t size,  void* fixed_address = nullptr);
-
-  void* CreateViewPtr(size_t offset, size_t size, bool writable, bool executable, void* fixed_address = nullptr);
-  bool FlushViewPtr(void* address, size_t size);
-  bool ReleaseViewPtr(void* address, size_t size);
-
-  void* CreateReservedPtr(size_t size, void* fixed_address = nullptr);
-  bool ReleaseReservedPtr(void* address, size_t size);
-
-  static bool SetPageProtection(void* address, size_t length, bool readable, bool writable, bool executable);
-
-private:
-#if defined(_WIN32)
-  void* m_file_handle = nullptr;
-#elif defined(__linux__) || defined(ANDROID) || defined(__APPLE__) || defined(__FreeBSD__)
-  int m_shmem_fd = -1;
 #endif
-
-  size_t m_size = 0;
-  bool m_writable = false;
-  bool m_executable = false;
-};
-} // namespace Common

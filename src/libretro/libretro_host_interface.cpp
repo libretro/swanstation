@@ -271,35 +271,16 @@ bool g_retro_skip_video_this_frame = false;
 bool g_retro_skip_audio_this_frame = false;
 
 static retro_log_callback s_libretro_log_callback = {};
-static bool s_libretro_log_callback_registered = false;
 static bool libretro_supports_option_categories = false;
 static bool analog_pressed = false;
 static bool port_allowed = false;
 static unsigned libretro_msg_interface_version = 0;
 static int analog_index = -1;
 
-static void LibretroLogCallback(void* pUserParam, const char* channelName, const char* functionName, LogLevel level,
-                                const char* message)
-{
-  static constexpr std::array<retro_log_level, static_cast<std::size_t>(LogLevel::Count)> levels = {
-    {RETRO_LOG_ERROR, RETRO_LOG_ERROR, RETRO_LOG_WARN, RETRO_LOG_INFO, RETRO_LOG_INFO, RETRO_LOG_INFO, RETRO_LOG_INFO,
-     RETRO_LOG_DEBUG, RETRO_LOG_DEBUG, RETRO_LOG_DEBUG}};
-  const retro_log_printf_t log = s_libretro_log_callback.log;
-
-  /* A logger still inside ExecuteCallbacks may arrive after the reset. */
-  if (!log)
-    return;
-
-  log(levels[static_cast<std::size_t>(level)], "[%s] %s\n", (level <= LogLevel::Perf) ? functionName : channelName,
-      message);
-}
-
 static void ResetLibretroLogging()
 {
-  if (s_libretro_log_callback_registered)
-    Log::UnregisterCallback(LibretroLogCallback, nullptr);
+  Log_SetInterface(nullptr);
   s_libretro_log_callback = {};
-  s_libretro_log_callback_registered = false;
 }
 
 HostInterface::HostInterface()
@@ -403,11 +384,7 @@ void HostInterface::InitLogging()
   if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &s_libretro_log_callback))
     s_libretro_log_callback.log = nullptr;
 
-  if (s_libretro_log_callback.log)
-  {
-    Log::RegisterCallback(LibretroLogCallback, nullptr);
-    s_libretro_log_callback_registered = true;
-  }
+  Log_SetInterface(s_libretro_log_callback.log);
 }
 
 bool HostInterface::Initialize()
@@ -732,7 +709,7 @@ void HostInterface::UpdateGeometry()
 
 void HostInterface::UpdateLogging()
 {
-  Log::SetFilterLevel(g_settings.log_level);
+  Log_SetFilterLevel(g_settings.log_level);
 }
 
 bool HostInterface::UpdateGameSettings()

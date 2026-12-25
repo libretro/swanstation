@@ -19,10 +19,10 @@ class CodeGenerator
 public:
   using SpeculativeValue = std::optional<uint32_t>;
 
-  CodeGenerator(JitCodeBuffer* code_buffer);
+  CodeGenerator(jit_code_buffer_t* code_buffer);
   ~CodeGenerator();
 
-  static void AlignCodeBuffer(JitCodeBuffer* code_buffer);
+  static void AlignCodeBuffer(jit_code_buffer_t* code_buffer);
 
   static bool BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi);
   static void BackpatchBranch(void* pc, uint32_t pc_size, void* target);
@@ -236,7 +236,7 @@ private:
   bool Compile_cop0(const CodeBlockInstruction& cbi);
   bool Compile_cop2(const CodeBlockInstruction& cbi);
 
-  JitCodeBuffer* m_code_buffer;
+  jit_code_buffer_t* m_code_buffer;
   CodeBlock* m_block = nullptr;
   const CodeBlockInstruction* m_block_start = nullptr;
   const CodeBlockInstruction* m_block_end = nullptr;

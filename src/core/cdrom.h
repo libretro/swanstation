@@ -343,7 +343,7 @@ private:
   uint8_t m_xa_current_set = false;
 
   CDImage::SectorHeader m_last_sector_header{};
-  CDXA::XASubHeader m_last_sector_subheader{};
+  xa_subheader_t m_last_sector_subheader{};
   bool m_last_sector_header_valid = false;
   CDImage::SubChannelQ m_last_subq{};
   uint8_t m_last_cdda_report_frame_nibble = 0xFF;

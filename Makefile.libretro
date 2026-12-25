@@ -300,22 +300,15 @@ SOURCES_CXX += \
    $(COMMON_DIR)/cd_image_pbp.cpp \
    $(COMMON_DIR)/cd_image_ppf.cpp \
    $(COMMON_DIR)/cd_subchannel_replacement.cpp \
-   $(COMMON_DIR)/cd_xa.cpp \
    $(COMMON_DIR)/cue_parser.cpp \
    $(COMMON_DIR)/error.cpp \
    $(COMMON_DIR)/file_system.cpp \
    $(COMMON_DIR)/image.cpp \
    $(COMMON_DIR)/iso_reader.cpp \
-   $(COMMON_DIR)/jit_code_buffer.cpp \
-   $(COMMON_DIR)/log.cpp \
-   $(COMMON_DIR)/md5_digest.cpp \
-   $(COMMON_DIR)/memory_arena.cpp \
-   $(COMMON_DIR)/page_fault_handler.cpp \
    $(COMMON_DIR)/progress_callback.cpp \
    $(COMMON_DIR)/state_wrapper.cpp \
    $(COMMON_DIR)/string.cpp \
    $(COMMON_DIR)/string_util.cpp \
-   $(COMMON_DIR)/timer.cpp \
    $(COMMON_DIR)/gl/program.cpp \
    $(COMMON_DIR)/gl/shader_cache.cpp \
    $(COMMON_DIR)/gl/stream_buffer.cpp \
@@ -358,6 +351,13 @@ endif
 
 # The OpenGL loader.
 SOURCES_C += $(COMMON_DIR)/gl/loader.c
+
+SOURCES_C += \
+   $(COMMON_DIR)/cd_xa.c \
+   $(COMMON_DIR)/jit_code_buffer.c \
+   $(COMMON_DIR)/log.c \
+   $(COMMON_DIR)/memory_arena.c \
+   $(COMMON_DIR)/page_fault_handler.c
 
 # ---------------------------------------------------------------------
 # src/core
@@ -502,6 +502,7 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/string/rstrtod.c \
    $(LIBRETRO_COMM_DIR)/string/stdstring.c \
    $(LIBRETRO_COMM_DIR)/time/rtime.c \
+   $(LIBRETRO_COMM_DIR)/utils/md5.c \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_hybrid.c \
    $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c \
    $(LIBRETRO_COMM_DIR)/vulkan/vulkan_symbol_wrapper.c

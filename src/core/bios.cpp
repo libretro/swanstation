@@ -1,6 +1,6 @@
 #include "bios.h"
 #include "common/file_system.h"
-#include "common/md5_digest.h"
+#include <lrc_hash.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -73,9 +73,10 @@ static const ImageInfo s_image_infos[27] = {
 Hash GetHash(const uint8_t *image, size_t image_size)
 {
   Hash hash;
-  MD5Digest digest;
-  digest.Update(image, image_size);
-  digest.Final(hash.bytes);
+  MD5_CTX digest;
+  MD5_Init(&digest);
+  MD5_Update(&digest, image, static_cast<unsigned long>(image_size));
+  MD5_Final(hash.bytes, &digest);
   return hash;
 }
 

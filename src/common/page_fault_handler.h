@@ -1,18 +1,19 @@
-#pragma once
-#include "types.h"
+#ifndef SWANSTATION_COMMON_PAGE_FAULT_HANDLER_H
+#define SWANSTATION_COMMON_PAGE_FAULT_HANDLER_H
 
-namespace Common::PageFaultHandler {
-enum class HandlerResult
-{
-  ContinueExecution,
-  ExecuteNextHandler,
-};
+#include <boolean.h>
+#include <retro_common_api.h>
 
-using Callback = HandlerResult (*)(void* exception_pc, void* fault_address, bool is_write);
+RETRO_BEGIN_DECLS
 
-uint32_t GetHandlerCodeSize();
+/* Returns true when the fault was dealt with and the faulting
+ * instruction can be run again. Called from the fault context. */
+typedef bool (*page_fault_callback_t)(void *exception_pc, void *fault_address, bool is_write);
 
-bool InstallHandler(const void* owner, void* start_pc, uint32_t code_size, Callback callback);
-bool RemoveHandler(const void* owner);
+/* One handler at a time. */
+bool page_fault_handler_install(page_fault_callback_t callback);
+bool page_fault_handler_remove(void);
 
-} // namespace Common::PageFaultHandler
+RETRO_END_DECLS
+
+#endif

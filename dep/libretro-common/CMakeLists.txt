@@ -38,6 +38,7 @@ set(SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/string/rstrtod.c
 	${CMAKE_CURRENT_SOURCE_DIR}/string/stdstring.c
 	${CMAKE_CURRENT_SOURCE_DIR}/time/rtime.c
+	${CMAKE_CURRENT_SOURCE_DIR}/utils/md5.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_hybrid.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vfs/vfs_implementation.c
 	${CMAKE_CURRENT_SOURCE_DIR}/vulkan/vulkan_symbol_wrapper.c

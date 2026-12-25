@@ -2,7 +2,6 @@
 #include "common/log.h"
 #include "common/state_wrapper.h"
 #include "common/thread_priority.h"
-#include "common/timer.h"
 #include "common/vulkan/builders.h"
 #include "common/vulkan/context.h"
 #include "common/vulkan/embedded_shaders.h"

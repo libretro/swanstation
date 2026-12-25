@@ -693,15 +693,15 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugMessengerCallback(VkDebugUtilsMessageSeverit
 {
   LogLevel level;
   if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    level = LogLevel::Error;
+    level = LOGLEVEL_ERROR;
   else if (severity & (VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT))
-    level = LogLevel::Warning;
+    level = LOGLEVEL_WARNING;
   else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT)
-    level = LogLevel::Info;
+    level = LOGLEVEL_INFO;
   else
-    level = LogLevel::Debug;
+    level = LOGLEVEL_DEBUG;
 
-  Log::Writef("Vulkan", __func__, level, "Vulkan debug report: (%s) %s",
+  Log_Writef("Vulkan", __func__, level, "Vulkan debug report: (%s) %s",
               pCallbackData->pMessageIdName ? pCallbackData->pMessageIdName : "", pCallbackData->pMessage);
   return VK_FALSE;
 }

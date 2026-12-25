@@ -1,48 +1,58 @@
-#pragma once
-#include "types.h"
-#include <cstdarg>
+#ifndef SWANSTATION_COMMON_LOG_H
+#define SWANSTATION_COMMON_LOG_H
 
-enum class LogLevel : uint8_t
+#include <stdarg.h>
+
+#include <libretro.h>
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+enum LogLevel
 {
-  None = 0,    // Silences all log traffic
-  Error = 1,   // "ErrorPrint"
-  Warning = 2, // "WarningPrint"
-  Perf = 3,    // "PerfPrint"
-  Info = 4,    // "InfoPrint"
-  Verbose = 5, // "VerbosePrint"
-  Dev = 6,     // "DevPrint"
-  Profile = 7, // "ProfilePrint"
-  Debug = 8,   // "DebugPrint"
-  Trace = 9,   // "TracePrint"
-  Count = 10
+   LOGLEVEL_NONE = 0, /* Silences all log traffic */
+   LOGLEVEL_ERROR,
+   LOGLEVEL_WARNING,
+   LOGLEVEL_PERF,
+   LOGLEVEL_INFO,
+   LOGLEVEL_VERBOSE,
+   LOGLEVEL_DEV,
+   LOGLEVEL_PROFILE,
+   LOGLEVEL_DEBUG,
+   LOGLEVEL_TRACE,
+   LOGLEVEL_COUNT
 };
 
-namespace Log {
-// log message callback type
-using CallbackFunctionType = void (*)(void* pUserParam, const char* channelName, const char* functionName,
-                                      LogLevel level, const char* message);
+/* The frontend's log function, or NULL to drop everything. Any thread
+ * may be logging while it is swapped. */
+void Log_SetInterface(retro_log_printf_t log);
 
-// registers a log callback
-void RegisterCallback(CallbackFunctionType callbackFunction, void* pUserParam);
+/* Messages above this level are dropped. */
+void Log_SetFilterLevel(enum LogLevel level);
 
-// unregisters a log callback
-void UnregisterCallback(CallbackFunctionType callbackFunction, void* pUserParam);
+/* Errors, warnings and perf messages are tagged with function_name,
+ * the rest with channel_name. */
+void Log_Write(const char *channel_name, const char *function_name,
+      enum LogLevel level, const char *message);
+void Log_Writev(const char *channel_name, const char *function_name,
+      enum LogLevel level, const char *format, va_list ap);
+void Log_Writef(const char *channel_name, const char *function_name,
+      enum LogLevel level, const char *format, ...)
+#if defined(__GNUC__) && !defined(_WIN32)
+   __attribute__((format(printf, 4, 5)))
+#endif
+   ;
 
-// Sets global filtering level, messages below this level won't be sent to any of the logging sinks.
-void SetFilterLevel(LogLevel level);
+RETRO_END_DECLS
 
-// writes a message to the log
-void Write(const char* channelName, const char* functionName, LogLevel level, const char* message);
-void Writef(const char* channelName, const char* functionName, LogLevel level, const char* format, ...)
-  printflike(4, 5);
-void Writev(const char* channelName, const char* functionName, LogLevel level, const char* format, std::va_list ap);
-} // namespace Log
-
-// log wrappers
+#ifdef __cplusplus
 #define Log_SetChannel(ChannelName) static const char* ___LogChannel___ = #ChannelName;
-#define Log_ErrorPrint(msg) Log::Write(___LogChannel___, __func__, LogLevel::Error, msg)
-#define Log_ErrorPrintf(...) Log::Writef(___LogChannel___, __func__, LogLevel::Error, __VA_ARGS__)
-#define Log_WarningPrint(msg) Log::Write(___LogChannel___, __func__, LogLevel::Warning, msg)
-#define Log_WarningPrintf(...) Log::Writef(___LogChannel___, __func__, LogLevel::Warning, __VA_ARGS__)
-#define Log_InfoPrint(msg) Log::Write(___LogChannel___, __func__, LogLevel::Info, msg)
-#define Log_InfoPrintf(...) Log::Writef(___LogChannel___, __func__, LogLevel::Info, __VA_ARGS__)
+#define Log_ErrorPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_ERROR, msg)
+#define Log_ErrorPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_ERROR, __VA_ARGS__)
+#define Log_WarningPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_WARNING, msg)
+#define Log_WarningPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_WARNING, __VA_ARGS__)
+#define Log_InfoPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_INFO, msg)
+#define Log_InfoPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_INFO, __VA_ARGS__)
+#endif
+
+#endif

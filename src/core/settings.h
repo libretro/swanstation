@@ -114,7 +114,7 @@ struct Settings
 
   std::array<TinyString, NUM_CONTROLLER_AND_CARD_PORTS> GeneratePortLabels() const;
 
-  LogLevel log_level = LogLevel::Info;
+  LogLevel log_level = LOGLEVEL_INFO;
 
   ALWAYS_INLINE bool IsUsingCodeCache() const { return (cpu_execution_mode != CPUExecutionMode::Interpreter); }
   ALWAYS_INLINE bool IsUsingRecompiler() const { return (cpu_execution_mode == CPUExecutionMode::Recompiler); }
@@ -221,7 +221,7 @@ struct Settings
   static constexpr MemoryCardType DEFAULT_MEMORY_CARD_2_TYPE = MemoryCardType::None;
   static constexpr MultitapMode DEFAULT_MULTITAP_MODE = MultitapMode::Disabled;
 
-  static constexpr LogLevel DEFAULT_LOG_LEVEL = LogLevel::Info;
+  static constexpr LogLevel DEFAULT_LOG_LEVEL = LOGLEVEL_INFO;
 
   // Android doesn't create settings until they're first opened, so we have to override the defaults here.
 #ifndef __ANDROID__

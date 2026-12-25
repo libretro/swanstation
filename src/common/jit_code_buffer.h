@@ -1,68 +1,66 @@
-#pragma once
-#include "types.h"
+#ifndef SWANSTATION_COMMON_JIT_CODE_BUFFER_H
+#define SWANSTATION_COMMON_JIT_CODE_BUFFER_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
 
-class JitCodeBuffer
+RETRO_BEGIN_DECLS
+
+/* Executable memory handed out front to back: a near region for block
+ * bodies and a far region for their slow paths. */
+typedef struct jit_code_buffer
 {
-public:
-  JitCodeBuffer();
-  ~JitCodeBuffer();
+   uint8_t *code_ptr;
+   uint8_t *free_code_ptr;
+   uint8_t *far_code_ptr;
+   uint8_t *free_far_code_ptr;
+   uint32_t code_size;
+   uint32_t code_used;
+   uint32_t far_code_size;
+   uint32_t far_code_used;
+   uint32_t total_size;
+   uint32_t guard_size;
+   uint32_t old_protection;
+   bool     owns_buffer;
+} jit_code_buffer_t;
 
-  bool IsValid() const { return (m_code_ptr != nullptr); }
+#define JIT_CODE_BUFFER_FREE_CODE_SPACE(b)     ((uint32_t)((b)->code_size - (b)->code_used))
+#define JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(b) ((uint32_t)((b)->far_code_size - (b)->far_code_used))
 
-  bool Allocate(uint32_t size = 64 * 1024 * 1024, uint32_t far_code_size = 0);
-  bool Initialize(void* buffer, uint32_t size, uint32_t far_code_size = 0, uint32_t guard_size = 0);
-  void Destroy();
-  void Reset();
+/* Maps a buffer of its own. */
+bool jit_code_buffer_allocate(jit_code_buffer_t *buf, uint32_t size, uint32_t far_code_size);
 
-  ALWAYS_INLINE uint8_t* GetCodePointer() const { return m_code_ptr; }
-  ALWAYS_INLINE uint32_t GetTotalSize() const { return m_total_size; }
+/* Makes the caller's memory executable, with guard_size inaccessible
+ * bytes at each end. */
+bool jit_code_buffer_initialize(jit_code_buffer_t *buf, void *buffer, uint32_t size,
+      uint32_t far_code_size, uint32_t guard_size);
 
-  ALWAYS_INLINE uint8_t* GetFreeCodePointer() const { return m_free_code_ptr; }
-  ALWAYS_INLINE uint32_t GetFreeCodeSpace() const { return static_cast<uint32_t>(m_code_size - m_code_used); }
-  void ReserveCode(uint32_t size);
-  void CommitCode(uint32_t length);
+void jit_code_buffer_destroy(jit_code_buffer_t *buf);
+void jit_code_buffer_reset(jit_code_buffer_t *buf);
 
-  ALWAYS_INLINE uint8_t* GetFreeFarCodePointer() const { return m_free_far_code_ptr; }
-  ALWAYS_INLINE uint32_t GetFreeFarCodeSpace() const { return static_cast<uint32_t>(m_far_code_size - m_far_code_used); }
-  void CommitFarCode(uint32_t length);
+void jit_code_buffer_commit_code(jit_code_buffer_t *buf, uint32_t length);
+void jit_code_buffer_commit_far_code(jit_code_buffer_t *buf, uint32_t length);
 
-  /// Adjusts the free code pointer to the specified alignment, padding with bytes.
-  /// Assumes alignment is a power-of-two.
-  void Align(uint32_t alignment, uint8_t padding_value);
+/* Pads the near region up to a power-of-two alignment. */
+void jit_code_buffer_align(jit_code_buffer_t *buf, uint32_t alignment, uint8_t padding_value);
 
-  /// Flushes the instruction cache on the host for the specified range.
-  static void FlushInstructionCache(void* address, uint32_t size);
+void jit_code_buffer_flush_instruction_cache(void *address, uint32_t size);
 
-  /// For Apple Silicon - Toggles write protection on the JIT space.
-  //
-  /// macOS only. The two calls behind it, pthread_jit_write_protect_supported_np
-  /// and pthread_jit_write_protect_np, are API_UNAVAILABLE(ios, tvos): the
-  /// embedded platforms have no per-thread W^X toggle, so there is nothing to
-  /// call and the no-op below is the whole story there.
+/* Apple Silicon macOS keeps JIT memory either writable or executable
+ * per thread; nothing to toggle anywhere else. */
 #if defined(__APPLE__) && defined(__aarch64__) && TARGET_OS_OSX
-  static void WriteProtect(bool enabled);
+void jit_code_buffer_write_protect(bool enabled);
 #else
-  ALWAYS_INLINE static void WriteProtect(bool enabled) {}
+#define jit_code_buffer_write_protect(enabled) ((void)0)
 #endif
 
-private:
-  uint8_t* m_code_ptr = nullptr;
-  uint8_t* m_free_code_ptr = nullptr;
-  uint32_t m_code_size = 0;
-  uint32_t m_code_reserve_size = 0;
-  uint32_t m_code_used = 0;
+RETRO_END_DECLS
 
-  uint8_t* m_far_code_ptr = nullptr;
-  uint8_t* m_free_far_code_ptr = nullptr;
-  uint32_t m_far_code_size = 0;
-  uint32_t m_far_code_used = 0;
-
-  uint32_t m_total_size = 0;
-  uint32_t m_guard_size = 0;
-  uint32_t m_old_protection = 0;
-  bool m_owns_buffer = false;
-};
+#endif

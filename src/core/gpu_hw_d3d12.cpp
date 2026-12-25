@@ -7,7 +7,6 @@
 #include "common/d3d12/util.h"
 #include "common/log.h"
 #include "common/thread_priority.h"
-#include "common/timer.h"
 #include "host_display.h"
 #include "host_interface.h"
 #include "shader_cache_version.h"

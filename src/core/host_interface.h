@@ -1,6 +1,5 @@
 #pragma once
 #include "common/string.h"
-#include "common/timer.h"
 #include "settings.h"
 #include "system.h"
 #include "types.h"
@@ -11,7 +10,6 @@
 #include <string>
 #include <vector>
 
-enum class LogLevel : uint8_t;
 
 class LibretroAudioStream;
 class ByteStream;

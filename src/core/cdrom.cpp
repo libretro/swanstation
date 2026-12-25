@@ -2121,7 +2121,8 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChann
 
   if (m_mode.xa_enable && m_last_sector_header.sector_mode == 2)
   {
-    if (m_last_sector_subheader.submode.realtime && m_last_sector_subheader.submode.audio)
+    if ((m_last_sector_subheader.submode & (XA_SUBMODE_REALTIME | XA_SUBMODE_AUDIO)) ==
+        (XA_SUBMODE_REALTIME | XA_SUBMODE_AUDIO))
     {
       ProcessXAADPCMSector(raw_sector, subq);
 
@@ -2284,11 +2285,11 @@ void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const CDImage::SubCh
     return;
 
   // Reset current file on EOF, and play the file in the next sector.
-  if (m_last_sector_subheader.submode.eof)
+  if (m_last_sector_subheader.submode & XA_SUBMODE_EOF)
     ResetCurrentXAFile();
 
-  std::array<int16_t, CDXA::XA_ADPCM_SAMPLES_PER_SECTOR_4BIT> sample_buffer;
-  CDXA::DecodeADPCMSector(raw_sector, sample_buffer.data(), m_xa_last_samples.data());
+  std::array<int16_t, XA_ADPCM_SAMPLES_PER_SECTOR_4BIT> sample_buffer;
+  cd_xa_decode_adpcm_sector(raw_sector, sample_buffer.data(), m_xa_last_samples.data());
 
   // Only send to SPU if we're not muted.
   if (m_muted || m_adpcm_muted || g_settings.cdrom_mute_cd_audio)
@@ -2296,18 +2297,18 @@ void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const CDImage::SubCh
 
   g_spu.GeneratePendingSamples();
 
-  if (m_last_sector_subheader.codinginfo.IsStereo())
+  if (XA_CODING_IS_STEREO(m_last_sector_subheader.codinginfo))
   {
-    const uint32_t num_samples = m_last_sector_subheader.codinginfo.GetSamplesPerSector() / 2;
-    if (m_last_sector_subheader.codinginfo.IsHalfSampleRate())
+    const uint32_t num_samples = XA_CODING_SAMPLES_PER_SECTOR(m_last_sector_subheader.codinginfo) / 2;
+    if (XA_CODING_IS_HALF_SAMPLE_RATE(m_last_sector_subheader.codinginfo))
       ResampleXAADPCM<true, true>(sample_buffer.data(), num_samples);
     else
       ResampleXAADPCM<true, false>(sample_buffer.data(), num_samples);
   }
   else
   {
-    const uint32_t num_samples = m_last_sector_subheader.codinginfo.GetSamplesPerSector();
-    if (m_last_sector_subheader.codinginfo.IsHalfSampleRate())
+    const uint32_t num_samples = XA_CODING_SAMPLES_PER_SECTOR(m_last_sector_subheader.codinginfo);
+    if (XA_CODING_IS_HALF_SAMPLE_RATE(m_last_sector_subheader.codinginfo))
       ResampleXAADPCM<false, true>(sample_buffer.data(), num_samples);
     else
       ResampleXAADPCM<false, false>(sample_buffer.data(), num_samples);

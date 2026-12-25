@@ -5,7 +5,6 @@
 #include "common/log.h"
 #include "common/state_wrapper.h"
 #include "common/thread_priority.h"
-#include "common/timer.h"
 #include "gpu_sw_backend.h"
 #include "host_display.h"
 #include "host_interface.h"

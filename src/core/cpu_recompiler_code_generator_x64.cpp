@@ -78,19 +78,19 @@ static const Xbyak::Reg64 GetFastmemBasePtrReg()
   return GetHostReg64(RMEMBASEPTR);
 }
 
-CodeGenerator::CodeGenerator(JitCodeBuffer* code_buffer)
+CodeGenerator::CodeGenerator(jit_code_buffer_t* code_buffer)
   : m_code_buffer(code_buffer), m_register_cache(*this),
-    m_near_emitter(code_buffer->GetFreeCodeSpace(), code_buffer->GetFreeCodePointer()),
-    m_far_emitter(code_buffer->GetFreeFarCodeSpace(), code_buffer->GetFreeFarCodePointer()), m_emit(&m_near_emitter)
+    m_near_emitter(JIT_CODE_BUFFER_FREE_CODE_SPACE(code_buffer), code_buffer->free_code_ptr),
+    m_far_emitter(JIT_CODE_BUFFER_FREE_FAR_CODE_SPACE(code_buffer), code_buffer->free_far_code_ptr), m_emit(&m_near_emitter)
 {
   InitHostRegs();
 }
 
 CodeGenerator::~CodeGenerator() = default;
 
-void CodeGenerator::AlignCodeBuffer(JitCodeBuffer* code_buffer)
+void CodeGenerator::AlignCodeBuffer(jit_code_buffer_t* code_buffer)
 {
-  code_buffer->Align(16, 0x90);
+  jit_code_buffer_align(code_buffer, 16, 0x90);
 }
 
 void CodeGenerator::InitHostRegs()
@@ -240,8 +240,8 @@ void CodeGenerator::FinalizeBlock(CodeBlock::HostCodePointer* out_host_code, uin
   const uint32_t far_size = static_cast<uint32_t>(m_far_emitter.getSize());
   *out_host_code = m_near_emitter.getCode<CodeBlock::HostCodePointer>();
   *out_host_code_size = near_size;
-  m_code_buffer->CommitCode(near_size);
-  m_code_buffer->CommitFarCode(far_size);
+  jit_code_buffer_commit_code(m_code_buffer, near_size);
+  jit_code_buffer_commit_far_code(m_code_buffer, far_size);
 
   m_near_emitter.reset();
   m_far_emitter.reset();
@@ -2230,7 +2230,7 @@ bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
   for (int32_t i = 0; i < nops; i++)
     cg.nop();
 
-  JitCodeBuffer::FlushInstructionCache(lbi.host_pc, lbi.host_code_size);
+  jit_code_buffer_flush_instruction_cache(lbi.host_pc, lbi.host_code_size);
   return true;
 }
 
@@ -2244,7 +2244,7 @@ void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)
   for (int32_t i = 0; i < nops; i++)
     cg.nop();
 
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  jit_code_buffer_flush_instruction_cache(pc, pc_size);
 }
 
 void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
@@ -2258,7 +2258,7 @@ void CodeGenerator::BackpatchBranch(void* pc, uint32_t pc_size, void* target)
   for (int32_t i = 0; i < nops; i++)
     cg.nop();
 
-  JitCodeBuffer::FlushInstructionCache(pc, pc_size);
+  jit_code_buffer_flush_instruction_cache(pc, pc_size);
 }
 
 void CodeGenerator::EmitLoadGlobal(HostReg host_reg, RegSize size, const void* ptr)

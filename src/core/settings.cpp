@@ -179,7 +179,7 @@ void Settings::Load(LibretroSettingsInterface& si)
   texture_replacements.preload_textures = si.GetBoolValue("TextureReplacements", "PreloadTextures", false);
 }
 
-static std::array<const char*, static_cast<std::size_t>(LogLevel::Count)> s_log_level_names = {
+static std::array<const char*, LOGLEVEL_COUNT> s_log_level_names = {
   {"None", "Error", "Warning", "Perf", "Info", "Verbose", "Dev", "Profile", "Debug", "Trace"}};
 
 std::optional<LogLevel> Settings::ParseLogLevelName(const char* str)

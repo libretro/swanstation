@@ -2,7 +2,6 @@
 #include "common/align.h"
 #include "common/log.h"
 #include "common/state_wrapper.h"
-#include "common/timer.h"
 #include "gpu_hw_shadergen.h"
 #include "host_display.h"
 #include "shader_cache_version.h"
