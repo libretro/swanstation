@@ -647,7 +647,7 @@ void CDROM::UpdateStatusRegister()
   m_status.DRQSTS = !m_data_fifo.IsEmpty();
   m_status.BUSYSTS = HasPendingCommand();
 
-  g_dma.SetRequest(DMA::Channel::CDROM, m_status.DRQSTS);
+  dma_set_request(DMA_CHANNEL_CDROM, m_status.DRQSTS);
 }
 
 void CDROM::UpdateInterruptRequest()
@@ -655,7 +655,7 @@ void CDROM::UpdateInterruptRequest()
   if ((m_interrupt_flag_register & m_interrupt_enable_register) == 0)
     return;
 
-  g_interrupt_controller.InterruptRequest(InterruptController::IRQ::CDROM);
+  interrupt_controller_request(INTERRUPT_CDROM);
 }
 
 bool CDROM::HasPendingDiscEvent() const

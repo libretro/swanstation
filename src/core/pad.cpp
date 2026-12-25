@@ -465,7 +465,7 @@ void Pad::DoACK()
   if (m_JOY_CTRL.ACKINTEN)
   {
     m_JOY_STAT.INTR = true;
-    g_interrupt_controller.InterruptRequest(InterruptController::IRQ::IRQ7);
+    interrupt_controller_request(INTERRUPT_IRQ7);
   }
 
   EndTransfer();

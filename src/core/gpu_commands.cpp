@@ -228,7 +228,7 @@ bool GPU::HandleInterruptRequestCommand()
   if (!m_GPUSTAT.interrupt_request)
   {
     m_GPUSTAT.interrupt_request = true;
-    g_interrupt_controller.InterruptRequest(InterruptController::IRQ::GPU);
+    interrupt_controller_request(INTERRUPT_GPU);
   }
 
   m_fifo.RemoveOne();

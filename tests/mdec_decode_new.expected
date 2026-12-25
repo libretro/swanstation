@@ -1,0 +1,21 @@
+# case, checksum, flags (see tests/guest/mdec_decode.c), with the newer decoding routines
+0 65b9b600 0
+1 65b9b600 0
+2 a0802600 0
+3 a0802600 0
+4 cd470600 0
+5 cd470600 0
+6 17bcac00 0
+7 17bcac00 0
+8 8dec4d00 0
+9 8dec4d00 0
+10 fb8d5e00 0
+11 fb8d5e00 0
+12 45732600 0
+13 45732600 0
+14 b6008600 0
+15 b6008600 0
+16 65b9b600 0
+17 cd470600 0
+18 8dec4d00 0
+19 45732600 0

@@ -101,6 +101,10 @@ RETRO_BEGIN_DECLS
 extern cpu_state_t g_state;
 extern bool g_using_interpreter;
 
+/* Raises one of the CPU's interrupt lines. */
+void cpu_set_external_interrupt(uint8_t bit);
+#define CPU_CLEAR_EXTERNAL_INTERRUPT(bit) (g_state.cop0_regs.cause.Ip &= (uint8_t)~(1u << (bit)))
+
 /* An interrupt is requested, unmasked and enabled. */
 #define CPU_HAS_PENDING_INTERRUPT() \
    (g_state.cop0_regs.sr.IEc && ((g_state.cop0_regs.cause.bits & g_state.cop0_regs.sr.bits) & 0xFF00u) != 0)
@@ -185,8 +189,6 @@ bool SafeWriteMemoryHalfWord(VirtualMemoryAddress addr, uint16_t value);
 bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
 
 // External IRQs
-void SetExternalInterrupt(uint8_t bit);
-void ClearExternalInterrupt(uint8_t bit);
 
 // Breakpoints
 void ClearBreakpoints();

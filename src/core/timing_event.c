@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "c_bridge.h"
 #include "cpu_core.h"
 
 static timing_event_t *s_active_events_tail;

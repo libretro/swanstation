@@ -11,7 +11,7 @@
 #include <limits>
 #define SPU_TriggerRAMIRQ() \
   m_SPUSTAT.irq9_flag = true; \
-  g_interrupt_controller.InterruptRequest(InterruptController::IRQ::SPU)
+  interrupt_controller_request(INTERRUPT_SPU)
 
 SPU g_spu;
 
@@ -864,7 +864,7 @@ void SPU::UpdateDMARequest()
   }
 
   // This might call us back directly.
-  g_dma.SetRequest(DMA::Channel::SPU, m_SPUSTAT.dma_request);
+  dma_set_request(DMA_CHANNEL_SPU, m_SPUSTAT.dma_request);
 }
 
 void SPU::DMARead(uint32_t* words, uint32_t word_count)

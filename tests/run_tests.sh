@@ -3,6 +3,7 @@
 #
 # usage: tests/run_tests.sh core.so suite [args]
 #   mdec                              MDEC decode, compared with tests/mdec_decode.expected
+#                                     and, with the newer routines, tests/mdec_decode_new.expected
 #   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected
 #   polygon                           random triangles, quads and rectangles in every texture,
 #                                     shading, semi-transparency, dithering, mask and clipping
@@ -42,7 +43,10 @@
 #                                     an in-memory copy and under PPF patches of versions 1 to 3: every
 #                                     sector, the table of contents, sub-channel Q with an SBI file and
 #                                     files read through ISO 9660, with and without file mappings
-#   bitlayout                         every bit-field of the CPU and GTE registers set alone, against
+#   dmashort                          a DMA transfer that asks MDEC out for more words than it has,
+#                                     with the address stepping forwards and backwards: the words
+#                                     it does not have leave RAM as it was
+#   bitlayout                         every bit-field of the CPU, GTE and timer registers set alone, against
 #                                     the mask it has on the console; build it with -DMSB_FIRST for
 #                                     a big-endian host (CC and RUN choose the compiler and runner)
 #   image                             a PNG (RGBA and palette), a BMP, a run-length TGA and a JPEG
@@ -131,7 +135,7 @@ run_golden()
     echo "$1: run failed"
     exit 1
   fi
-  python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/$1.expected" "$4" ${5:-}
+  python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/${EXPECTED:-$1}.expected" "$4" ${5:-}
 }
 
 build_frontend
@@ -139,6 +143,12 @@ build_frontend
 case "$SUITE" in
   mdec)
     run_golden mdec_decode 1500 160 20 pairs=16
+    # The same streams through the newer decoding routines.
+    FE_OLDMDEC=false EXPECTED=mdec_decode_new run_golden mdec_decode 1500 160 20 pairs=16
+    ;;
+
+  dmashort)
+    run_golden dma_short 120 160 2 pairs=2
     ;;
 
   polyline)
@@ -373,8 +383,8 @@ case "$SUITE" in
     ;;
 
   bitlayout)
-    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" "$TESTS/harness/bitlayout.c" \
-      -o "$WORK/bitlayout"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" -I"$TESTS/../src" \
+      "$TESTS/harness/bitlayout.c" -o "$WORK/bitlayout"
     if ! ${RUN:-} "$WORK/bitlayout"; then
       echo "bitlayout: failed"
       exit 1

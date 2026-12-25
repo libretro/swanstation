@@ -25,6 +25,9 @@
 #pragma warning(disable : 4702) // warning C4702: unreachable code
 #endif
 
+uint8_t* g_ram = nullptr; // 2MB to 8MB RAM
+uint32_t g_ram_mask = 0;
+
 namespace Bus {
 
 union MEMDELAY
@@ -75,9 +78,7 @@ union MEMCTRL
 
 std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits{};
 static uint32_t m_ram_code_page_count = 0;
-uint8_t* g_ram = nullptr; // 2MB RAM
 uint32_t g_ram_size = 0;
-uint32_t g_ram_mask = 0;
 uint8_t g_bios[BIOS_SIZE]{}; // 512K BIOS ROM
 
 static std::array<TickCount, 3> m_exp1_access_time = {};
@@ -843,11 +844,11 @@ ALWAYS_INLINE static TickCount DoSIOAccess(uint32_t offset, uint32_t& value)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_sio.ReadRegister(FIXUP_HALFWORD_OFFSET(size, offset));
+    value = sio_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_sio.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
+  sio_write_register(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 
@@ -925,11 +926,11 @@ ALWAYS_INLINE static TickCount DoMDECAccess(uint32_t offset, uint32_t& value)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_mdec.ReadRegister(FIXUP_WORD_OFFSET(size, offset));
+    value = mdec_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_mdec.WriteRegister(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
+  mdec_write_register(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 
@@ -938,11 +939,11 @@ ALWAYS_INLINE static TickCount DoAccessInterruptController(uint32_t offset, uint
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_interrupt_controller.ReadRegister(FIXUP_WORD_OFFSET(size, offset));
+    value = interrupt_controller_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_interrupt_controller.WriteRegister(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
+  interrupt_controller_write_register(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 
@@ -951,11 +952,11 @@ ALWAYS_INLINE static TickCount DoAccessTimers(uint32_t offset, uint32_t& value)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_timers.ReadRegister(FIXUP_WORD_OFFSET(size, offset));
+    value = timers_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_timers.WriteRegister(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
+  timers_write_register(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 
@@ -1024,11 +1025,11 @@ ALWAYS_INLINE static TickCount DoDMAAccess(uint32_t offset, uint32_t& value)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_dma.ReadRegister(FIXUP_WORD_OFFSET(size, offset));
+    value = dma_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_dma.WriteRegister(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
+  dma_write_register(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 

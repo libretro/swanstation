@@ -27,10 +27,10 @@ typedef struct timing_event
    TickCount time_since_last_run;
    TickCount period;
    TickCount interval;
-   bool active;
-
    /* Borrowed; save states find the event by it. */
    const char *name;
+
+   bool active;
 } timing_event_t;
 
 /* The soonest event, which the recompiler's dispatcher reads the downcount of. */

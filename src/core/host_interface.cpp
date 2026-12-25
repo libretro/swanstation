@@ -346,8 +346,8 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
       g_texture_replacements.Reload();
     }
 
-    g_dma.SetMaxSliceTicks(g_settings.dma_max_slice_ticks);
-    g_dma.SetHaltTicks(g_settings.dma_halt_ticks);
+    dma_set_max_slice_ticks(g_settings.dma_max_slice_ticks);
+    dma_set_halt_ticks(g_settings.dma_halt_ticks);
   }
 
   bool controllers_updated = false;

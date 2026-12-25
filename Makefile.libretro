@@ -374,6 +374,7 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/analog_joystick.cpp \
    $(CORE_SRC_DIR)/bios.cpp \
    $(CORE_SRC_DIR)/bus.cpp \
+   $(CORE_SRC_DIR)/c_bridge.cpp \
    $(CORE_SRC_DIR)/cdrom.cpp \
    $(CORE_SRC_DIR)/cdrom_async_reader.cpp \
    $(CORE_SRC_DIR)/cheats.cpp \
@@ -382,7 +383,6 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/cpu_core.cpp \
    $(CORE_SRC_DIR)/cpu_types.cpp \
    $(CORE_SRC_DIR)/digital_controller.cpp \
-   $(CORE_SRC_DIR)/dma.cpp \
    $(CORE_SRC_DIR)/gpu.cpp \
    $(CORE_SRC_DIR)/gpu_backend.cpp \
    $(CORE_SRC_DIR)/gpu_commands.cpp \
@@ -395,9 +395,7 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/gte.cpp \
    $(CORE_SRC_DIR)/host_display.cpp \
    $(CORE_SRC_DIR)/host_interface.cpp \
-   $(CORE_SRC_DIR)/interrupt_controller.cpp \
    $(CORE_SRC_DIR)/libcrypt_game_codes.cpp \
-   $(CORE_SRC_DIR)/mdec.cpp \
    $(CORE_SRC_DIR)/memory_card.cpp \
    $(CORE_SRC_DIR)/memory_card_image.cpp \
    $(CORE_SRC_DIR)/multitap.cpp \
@@ -411,13 +409,17 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/resources.cpp \
    $(CORE_SRC_DIR)/settings.cpp \
    $(CORE_SRC_DIR)/shadergen.cpp \
-   $(CORE_SRC_DIR)/sio.cpp \
    $(CORE_SRC_DIR)/spu.cpp \
    $(CORE_SRC_DIR)/system.cpp \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
-   $(CORE_SRC_DIR)/timers.cpp
 
-SOURCES_C += $(CORE_SRC_DIR)/timing_event.c
+SOURCES_C += \
+   $(CORE_SRC_DIR)/dma.c \
+   $(CORE_SRC_DIR)/interrupt_controller.c \
+   $(CORE_SRC_DIR)/mdec.c \
+   $(CORE_SRC_DIR)/sio.c \
+   $(CORE_SRC_DIR)/timers.c \
+   $(CORE_SRC_DIR)/timing_event.c
 
 # D3D11 hardware GPU backend - Windows only.
 ifeq ($(IS_WINDOWS),1)

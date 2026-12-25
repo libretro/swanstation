@@ -7,6 +7,9 @@ add_library(core
     bios.h
     bus.cpp
     bus.h
+    c_bridge.cpp
+    c_bridge.h
+    c_types.h
     cdrom.cpp
     cdrom.h
     cdrom_async_reader.cpp
@@ -24,7 +27,7 @@ add_library(core
     cpu_types.h
     digital_controller.cpp
     digital_controller.h
-    dma.cpp
+    dma.c
     dma.h
     gpu.cpp
     gpu.h
@@ -51,11 +54,11 @@ add_library(core
     host_display.h
     host_interface.cpp
     host_interface.h
-    interrupt_controller.cpp
+    interrupt_controller.c
     interrupt_controller.h
     libcrypt_game_codes.cpp
     libcrypt_game_codes.h
-    mdec.cpp
+    mdec.c
     mdec.h
     memory_card.cpp
     memory_card.h
@@ -85,7 +88,7 @@ add_library(core
     shader_cache_version.h
     shadergen.cpp
     shadergen.h
-    sio.cpp
+    sio.c
     sio.h
     spu.cpp
     spu.h
@@ -93,7 +96,7 @@ add_library(core
     system.h
     texture_replacements.cpp
     texture_replacements.h
-    timers.cpp
+    timers.c
     timers.h
     timing_event.c
     timing_event.h

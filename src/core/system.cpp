@@ -135,15 +135,6 @@ bool IsPALRegion()
   return s_region == ConsoleRegion::PAL;
 }
 
-} // namespace System
-
-TickCount system_max_slice_ticks(void)
-{
-  return System::GetMaxSliceTicks();
-}
-
-namespace System {
-
 TickCount GetMaxSliceTicks(void)
 {
   return s_max_slice_ticks;
@@ -156,7 +147,7 @@ void UpdateOverclock(void)
   g_spu.CPUClockChanged();
   g_cdrom.CPUClockChanged();
   g_gpu->CPUClockChanged();
-  g_timers.CPUClocksChanged();
+  timers_cpu_clocks_changed();
 }
 
 uint32_t GetFrameNumber(void)
@@ -775,15 +766,15 @@ bool Initialize(bool force_software_renderer)
   // CPU code cache must happen after GPU, because it might steal our address space.
   CPU::CodeCache::Initialize();
 
-  g_dma.Initialize();
-  g_interrupt_controller.Initialize();
+  dma_initialize();
+  interrupt_controller_initialize();
 
   g_cdrom.Initialize();
   g_pad.Initialize();
-  g_timers.Initialize();
+  timers_initialize();
   g_spu.Initialize();
-  g_mdec.Initialize();
-  g_sio.Initialize();
+  mdec_initialize();
+  sio_initialize();
 
   UpdateMemorySaveStateSettings();
   return true;
@@ -798,15 +789,13 @@ void Shutdown()
 
   g_texture_replacements.Shutdown();
 
-  g_sio.Shutdown();
-  g_mdec.Shutdown();
+  mdec_shutdown();
   g_spu.Shutdown();
-  g_timers.Shutdown();
+  timers_shutdown();
   g_pad.Shutdown();
   g_cdrom.Shutdown();
   g_gpu.reset();
-  g_interrupt_controller.Shutdown();
-  g_dma.Shutdown();
+  dma_shutdown();
   PGXP::Shutdown();
   CPU::CodeCache::Shutdown();
   Bus::Shutdown();
@@ -907,10 +896,10 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!state_do_marker(sw, "Bus") || !Bus::DoState(sw))
     return false;
 
-  if (!state_do_marker(sw, "DMA") || !g_dma.DoState(sw))
+  if (!state_do_marker(sw, "DMA") || !dma_do_state(sw))
     return false;
 
-  if (!state_do_marker(sw, "InterruptController") || !g_interrupt_controller.DoState(sw))
+  if (!state_do_marker(sw, "InterruptController") || !interrupt_controller_do_state(sw))
     return false;
 
   g_gpu->RestoreGraphicsAPIState();
@@ -925,16 +914,16 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!state_do_marker(sw, "Pad") || !g_pad.DoState(sw))
     return false;
 
-  if (!state_do_marker(sw, "Timers") || !g_timers.DoState(sw))
+  if (!state_do_marker(sw, "Timers") || !timers_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "SPU") || !g_spu.DoState(sw))
     return false;
 
-  if (!state_do_marker(sw, "MDEC") || !g_mdec.DoState(sw))
+  if (!state_do_marker(sw, "MDEC") || !mdec_do_state(sw))
     return false;
 
-  if (!state_do_marker(sw, "SIO") || !g_sio.DoState(sw))
+  if (!state_do_marker(sw, "SIO") || !sio_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "Events") || !timing_events_do_state(sw))
@@ -973,15 +962,15 @@ void Reset()
     PGXP::Initialize();
 
   Bus::Reset();
-  g_dma.Reset();
-  g_interrupt_controller.Reset();
+  dma_reset();
+  interrupt_controller_reset();
   g_gpu->Reset(true);
   g_cdrom.Reset();
   g_pad.Reset();
-  g_timers.Reset();
+  timers_reset();
   g_spu.Reset();
-  g_mdec.Reset();
-  g_sio.Reset();
+  mdec_reset();
+  sio_reset();
   s_frame_number = 1;
   timing_events_reset();
 

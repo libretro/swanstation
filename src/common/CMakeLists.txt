@@ -11,6 +11,7 @@ add_library(common
   cd_xa.c
   cd_xa.h
   dimensional_array.h
+  fifo.h
   fifo_queue.h
   file_system.cpp
   file_system.h

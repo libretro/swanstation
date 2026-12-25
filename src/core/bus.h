@@ -1,6 +1,7 @@
 #pragma once
 #include "common/bitfield.h"
 #include "common/memory_arena.h"
+#include "c_bridge.h"
 #include "types.h"
 #include <array>
 #include <bitset>
@@ -65,9 +66,9 @@ void SetExpansionROM(std::vector<uint8_t> data);
 void SetBIOS(const uint8_t *image, size_t image_size);
 
 extern std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits;
-extern uint8_t* g_ram;            // 2MB-8MB RAM
+using ::g_ram;
 extern uint32_t g_ram_size;       // Active size of RAM.
-extern uint32_t g_ram_mask;       // Active address bits for RAM.
+using ::g_ram_mask;
 extern uint8_t g_bios[BIOS_SIZE]; // 512K BIOS ROM
 
 /// Returns true if the address specified is writable (RAM).

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../../src/core/cpu_core.h"
+#include "../../src/core/timers.h"
 
 static unsigned s_checks;
 static unsigned s_failures;
@@ -49,6 +50,7 @@ static void report(const char *type, const char *field, unsigned long got, unsig
 #define cpu_cop0_cause_t_ALL_BITS    0xFFFFFFFFul
 #define cpu_cop0_dcic_t_ALL_BITS     0xFFFFFFFFul
 #define cpu_cache_control_t_ALL_BITS 0xFFFFFFFFul
+#define timer_counter_mode_t_ALL_BITS 0xFFFFFFFFul
 
 int main(void)
 {
@@ -153,6 +155,18 @@ int main(void)
    CHECK(cpu_cache_control_t, dcache_enable, 7, 1);
    CHECK(cpu_cache_control_t, icache_fill_size, 8, 2);
    CHECK(cpu_cache_control_t, icache_enable, 11, 1);
+
+   CHECK(timer_counter_mode_t, sync_enable, 0, 1);
+   CHECK(timer_counter_mode_t, sync_mode, 1, 2);
+   CHECK(timer_counter_mode_t, reset_at_target, 3, 1);
+   CHECK(timer_counter_mode_t, irq_at_target, 4, 1);
+   CHECK(timer_counter_mode_t, irq_on_overflow, 5, 1);
+   CHECK(timer_counter_mode_t, irq_repeat, 6, 1);
+   CHECK(timer_counter_mode_t, irq_pulse_n, 7, 1);
+   CHECK(timer_counter_mode_t, clock_source, 8, 2);
+   CHECK(timer_counter_mode_t, interrupt_request_n, 10, 1);
+   CHECK(timer_counter_mode_t, reached_target, 11, 1);
+   CHECK(timer_counter_mode_t, reached_overflow, 12, 1);
 
    /* The registers are addressed as words and by name. */
    s_checks++;

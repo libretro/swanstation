@@ -219,7 +219,9 @@ void RaiseException(Exception excode)
                  g_state.current_instruction_pc, GetExceptionVector());
 }
 
-void SetExternalInterrupt(uint8_t bit)
+} // namespace CPU
+
+void cpu_set_external_interrupt(uint8_t bit)
 {
   g_state.cop0_regs.cause.Ip |= static_cast<uint8_t>(1u << bit);
 
@@ -230,14 +232,11 @@ void SetExternalInterrupt(uint8_t bit)
   else
   {
     g_state.interrupt_delay = 0;
-    CheckForPendingInterrupt();
+    CPU::CheckForPendingInterrupt();
   }
 }
 
-void ClearExternalInterrupt(uint8_t bit)
-{
-  g_state.cop0_regs.cause.Ip &= static_cast<uint8_t>(~(1u << bit));
-}
+namespace CPU {
 
 ALWAYS_INLINE_RELEASE static void UpdateLoadDelay()
 {
