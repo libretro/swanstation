@@ -736,6 +736,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
   if (game && game->path)
     bp->filename = game->path;
   bp->media_playlist_index = P_THIS->m_disk_control_info.initial_image_index;
+  bp->media_playlist_path = std::move(P_THIS->m_disk_control_info.initial_image_path);
   m_disk_control_info = {};
   bp->force_software_renderer = !m_hw_render_callback_valid;
 
@@ -884,7 +885,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
 
 void HostInterface::retro_set_controller_port_device(uint32_t port, uint32_t device)
 {
-  if (retropad_device[port] != device)
+  if (port < NUM_CONTROLLER_AND_CARD_PORTS && retropad_device[port] != device)
   {
     controller_dirty = true;
     retropad_device[port] = device;
@@ -1390,7 +1391,7 @@ std::string HostInterface::GetBIOSDirectory()
 {
   // Assume BIOS files are located in system directory.
   const char* system_directory = nullptr;
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_directory))
+  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_directory) || !system_directory)
     return {};
   return system_directory;
 }
@@ -1785,9 +1786,10 @@ void HostInterface::HardwareRendererContextDestroy()
 {
   Log_InfoPrintf("Hardware context destroyed");
 
-  // switch back to software
-  if (g_host_interface_storage.m_using_hardware_renderer)
+  // switch back to software, unless the game went first
+  if (g_host_interface_storage.m_using_hardware_renderer && !System::IsShutdown())
     g_host_interface_storage.SwitchToSoftwareRenderer();
+  g_host_interface_storage.m_using_hardware_renderer = false;
 
   if (g_host_interface_storage.m_hw_render_display)
   {
@@ -1962,12 +1964,9 @@ bool HostInterface::DiskControlAddImageIndex()
 
 bool HostInterface::DiskControlSetInitialImage(unsigned index, const char* path)
 {
-  /* Note: 'path' is ignored, since we cannot
-   * determine the actual set path until after
-   * content is loaded by the core emulation
-   * code (at which point it is too late to
-   * compare it with the value supplied here) */
+  /* Checked once the playlist is open. */
   P_THIS->m_disk_control_info.initial_image_index = index;
+  P_THIS->m_disk_control_info.initial_image_path = path ? path : "";
   return true;
 }
 

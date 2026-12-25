@@ -79,9 +79,16 @@
 #   deko3d                            the deko3d renderer's calls: memory refused at every point, the
 #                                     size of its frames, and barriers between sampling an image and
 #                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
+#   display                           pictures with borders that move about, drawn into the core's own
+#                                     buffer and into one the frontend lends: both must show the same
+#   runahead                          a console running ahead of its input reset while the input changes:
+#                                     it must stay reset
+#   gamecode                          the code and region of discs that name their program in different
+#                                     ways or not at all, and a disc that needs an SBI file without one
 #   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
 #                                     OpenGL ES 3 one, every entry point resolved through the
-#                                     frontend, with no GL error after any frame; needs EGL and a
+#                                     frontend, with no GL error after any frame, the context remade
+#                                     part way and destroyed before or after the game; needs EGL and a
 #                                     driver that makes a context with no display, e.g. Mesa
 #
 # UPDATE_EXPECTED=1 rewrites an expected file from the core under test.
@@ -391,6 +398,15 @@ case "$SUITE" in
       exit 1
     fi
     grep "disk test:" "$WORK/run.log"
+    # The entry to start with is taken if its path is the one named, and the first one otherwise.
+    for c in "1:$WORK/disc2.cue=1" "1:$WORK/other.cue=0" "1:=1" "7:$WORK/disc2.cue=0" "0:$WORK/disc1.cue=0"; do
+      if ! FE_INITIAL="${c%=*}" run_rom gpu_polyline 1 0 10 "$WORK/discs.m3u" ||
+        ! grep -q "^started with entry ${c##*=} of 2" "$WORK/run.log"; then
+        grep "^started" "$WORK/run.log" || true
+        echo "disk: starting with ${c%=*} failed"
+        exit 1
+      fi
+    done
     ;;
 
   reload)
@@ -541,6 +557,84 @@ case "$SUITE" in
     done
     ;;
 
+  gamecode)
+    build_rom gpu_polyline
+    while IFS='|' read -r license cnf want; do
+      python3 "$TESTS/make_iso.py" "$WORK" iso "$license" "$cnf"
+      if ! FE_GAME=1 run_rom gpu_polyline 1 0 3 "$WORK/iso.cue" ||
+        ! grep -qxF "game: 'iso' $want" "$WORK/run.log"; then
+        grep "^game:" "$WORK/run.log" || true
+        echo "gamecode: '$cnf' ($license): expected $want"
+        exit 1
+      fi
+    done << 'EOF'
+U|BOOT = cdrom:\\TEST_123.45;1\r\nTCB = 4\r\n|'TEST-12345' NTSC
+E|BOOT=cdrom:TEST_123.45;1|'TEST-12345' PAL
+J|boot\t=\tcdrom:\\DIR\\TEST_123.45|'TEST-12345' NTSC
+-|TCB = 4\nEVENT = 10\nBOOT = cdrom:\\SLES_999.99;1|'SLES-99999' PAL
+-|BOOT = cdrom:\\sces_999.99;1\nBOOT = cdrom:\\SLUS_111.11;1|'SCES-99999' PAL
+-|BOOT = cdrom:\\SLESX_999.99;1|'SLESX-99999' NTSC
+-| = 4\nBOOT = cdrom:\\SLES_999.99;1\n|'SLES-99999' PAL
+-|BOOT = cdrom:\\DIR\\;1|'HASH-F0C4F9BE7888FC38' NTSC
+E||'HASH-F0C4F9BE7888FC38' PAL
+U|-|'HASH-F0C4F9BE7888FC38' NTSC
+EOF
+    # This one is protected by its sub-channel: it only runs without one if the player says so.
+    python3 "$TESTS/make_iso.py" "$WORK" iso E 'BOOT = cdrom:\\SLES_012.26;1'
+    if run_rom gpu_polyline 1 0 3 "$WORK/iso.cue" > /dev/null || ! grep -q "^load failed" "$WORK/run.log" ||
+      grep -qE "runtime error|Sanitizer" "$WORK/run.log"; then
+      cat "$WORK/run.log"
+      echo "gamecode: a disc without its SBI file was expected not to load"
+      exit 1
+    fi
+    if ! FE_OPTIONS="CDROM_AllowBootingWithoutSBIFile=true" run_rom gpu_polyline 1 0 3 "$WORK/iso.cue"; then
+      echo "gamecode: a disc without its SBI file did not load when told to"
+      exit 1
+    fi
+    echo "gamecode: passed"
+    ;;
+
+  runahead)
+    build_rom pad_poll
+    for cpu in Recompiler Interpreter; do
+      if ! FE_CPU=$cpu FE_PADS=1 FE_INPUT=3 FE_INPUT_VARY=1 FE_RESET=20 RAMDUMP=0:1 \
+        FE_OPTIONS="Main_RunaheadFrameCount=2" run_rom pad_poll 1 0 200; then
+        echo "runahead: failed"
+        exit 1
+      fi
+      polls=$(sed -n "s/^00000000 //p" "$WORK/run.log")
+      if [ $((0x$polls)) -eq 0 ] || [ $((0x$polls)) -gt ${RUNAHEAD_POLLS:-100} ]; then
+        echo "runahead: $polls polls since the reset"
+        exit 1
+      fi
+    done
+    echo "runahead: passed"
+    ;;
+
+  display)
+    build_rom display_range
+    export FE_PICTURE=1 FE_OPTIONS="Display_CropMode=None"
+    own=
+    for t in true false; do
+      if ! FE_GPUTHREAD=$t RAMDUMP=0:1 run_rom display_range 1 0 160 ||
+        ! grep -q "^00000000 00c0ffee" "$WORK/run.log"; then
+        echo "display: the core's own buffer failed"
+        exit 1
+      fi
+      own=$(grep "^picture:" "$WORK/run.log")
+      if ! FE_FRAMEBUFFER=1 FE_GPUTHREAD=$t run_rom display_range 1 0 160; then
+        echo "display: the frontend's framebuffer failed"
+        exit 1
+      fi
+      if [ "$own" != "$(grep "^picture:" "$WORK/run.log")" ]; then
+        echo "display: own buffer: $own"
+        echo "display: frontend's: $(grep "^picture:" "$WORK/run.log")"
+        exit 1
+      fi
+    done
+    echo "display: $own"
+    ;;
+
   image)
     lrc="$TESTS/../dep/libretro-common"
     "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -DHAVE_RPNG -DHAVE_RJPEG -DHAVE_RBMP -DHAVE_RTGA -I"$lrc/include" \
@@ -598,6 +692,9 @@ case "$SUITE" in
     "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" \
       "$TESTS/harness/gl_run.c" -o "$WORK/gl_run" -ldl -lEGL
     for api in gl gles; do
+      if [ $api = gles ]; then
+        export GLR_DESTROY_LAST=1
+      fi
       dir="$WORK/bios-gl"
       rm -rf "$dir"
       mkdir -p "$dir"

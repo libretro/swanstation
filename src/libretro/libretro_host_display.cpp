@@ -115,6 +115,29 @@ bool LibretroHostDisplay::SupportsDisplayPixelFormat(HostDisplayPixelFormat form
   return (GetRetroPixelFormat(format) == m_current_pixel_format);
 }
 
+/* Blacks out what is around the picture of width x height at left, top. */
+static void ClearBorders(uint8_t* pixels, uint32_t pitch, uint32_t pixel_size, uint32_t full_width, uint32_t full_height,
+                         uint32_t left, uint32_t top, uint32_t width, uint32_t height)
+{
+  const uint32_t row_size = full_width * pixel_size;
+  const uint32_t left_size = left * pixel_size;
+  const uint32_t right_offset = (left + width) * pixel_size;
+  uint32_t y;
+
+  for (y = 0; y < full_height; y++, pixels += pitch)
+  {
+    if (y < top || y >= top + height)
+    {
+      std::memset(pixels, 0, row_size);
+      continue;
+    }
+    if (left_size)
+      std::memset(pixels, 0, left_size);
+    if (right_offset < row_size)
+      std::memset(pixels + right_offset, 0, row_size - right_offset);
+  }
+}
+
 bool LibretroHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, void** out_buffer,
                                                 uint32_t* out_pitch)
 {
@@ -137,34 +160,10 @@ bool LibretroHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, u
       m_software_fb.format == retro_pf)
   {
     const uint32_t active_left = static_cast<uint32_t>(m_display_active_left);
-    const uint32_t active_right = static_cast<uint32_t>(m_display_width - m_display_active_left - m_display_active_width);
     const uint32_t active_top = static_cast<uint32_t>(m_display_active_top);
-    const uint32_t active_bottom = static_cast<uint32_t>(m_display_height - m_display_active_top - m_display_active_height);
     const uint32_t pitch = static_cast<uint32_t>(m_software_fb.pitch);
-    uint8_t* pixel_start = reinterpret_cast<uint8_t*>(m_software_fb.data);
-
-    if (active_top > 0)
-    {
-      std::memset(pixel_start, 0, pixel_size * active_top * pitch);
-      pixel_start += pixel_size * active_top * pitch;
-    }
-
-    if (active_left > 0 || active_right > 0)
-    {
-      const uint32_t left_pixel_size = pixel_size * active_left;
-      const uint32_t right_pixel_size = pixel_size * active_right;
-      uint8_t* pixel_end = pixel_start + ((active_left + width) * pixel_size);
-      for (uint32_t i = 0; i < height; i++)
-      {
-        std::memset(pixel_start, 0, left_pixel_size);
-        std::memset(pixel_end, 0, right_pixel_size);
-        pixel_start += pitch;
-        pixel_end += pitch;
-      }
-    }
-
-    if (active_bottom > 0)
-      std::memset(pixel_start, 0, pixel_size * active_bottom * pitch);
+    ClearBorders(static_cast<uint8_t*>(m_software_fb.data), pitch, pixel_size, full_width, full_height, active_left,
+                 active_top, width, height);
 
     m_frame_buffer_pitch = m_software_fb.pitch;
     SetDisplayTexture(m_software_fb.data, format, m_software_fb.width, m_software_fb.height, 0, 0, m_software_fb.width,
@@ -181,6 +180,9 @@ bool LibretroHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat format, u
     m_frame_buffer.clear();
     m_frame_buffer.resize(required_size / 4);
   }
+
+  ClearBorders(reinterpret_cast<uint8_t*>(m_frame_buffer.data()), pitch, pixel_size, full_width, full_height,
+               static_cast<uint32_t>(m_display_active_left), static_cast<uint32_t>(m_display_active_top), width, height);
 
   m_frame_buffer_pitch = pitch;
   SetDisplayTexture(m_frame_buffer.data(), format, full_width, full_height, 0, 0, full_width, full_height);

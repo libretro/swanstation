@@ -46,6 +46,7 @@ public:
   {
     bool has_sub_images;
     uint32_t initial_image_index;
+    std::string initial_image_path;
     uint32_t image_index;
     uint32_t image_count;
     std::string sub_images_parent_path;

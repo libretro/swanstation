@@ -51,6 +51,8 @@ struct SystemBootParameters
   std::optional<bool> override_fast_boot;
   StateStreamPtr state_stream;
   uint32_t media_playlist_index = 0;
+  /// The path the entry at media_playlist_index must have, or empty if any will do.
+  std::string media_playlist_path;
   bool load_image_to_ram = false;
   bool force_software_renderer = false;
 };

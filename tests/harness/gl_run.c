@@ -348,6 +348,13 @@ int main(int argc, char **argv)
       hw.context_reset();
       for (i = 0; i < frames; i++)
       {
+         /* The window is remade: the core draws in software and then in the new context. */
+         if (i == frames / 3 && hw.context_destroy)
+         {
+            hw.context_destroy();
+            retro_run();
+            hw.context_reset();
+         }
          retro_run();
          if ((err = get_error()) != 0)
          {
@@ -355,9 +362,12 @@ int main(int argc, char **argv)
             return 1;
          }
       }
-      if (hw.context_destroy)
+      /* Some frontends destroy the context once the game is unloaded. */
+      if (hw.context_destroy && !getenv("GLR_DESTROY_LAST"))
          hw.context_destroy();
       retro_unload_game();
+      if (hw.context_destroy && getenv("GLR_DESTROY_LAST"))
+         hw.context_destroy();
       retro_deinit();
    }
 

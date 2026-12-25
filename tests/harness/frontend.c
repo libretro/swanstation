@@ -42,6 +42,11 @@
  *                         checksum.
  * FE_CHEATS=file sets each line of it as a cheat after five frames.
  * FE_RESTORE=1 saves a state half way through and loads it at once.
+ * FE_FRAMEBUFFER=1 lends the core a framebuffer to draw in, filled with junk
+ *                         and with guard bytes behind it that must stay as they are.
+ * FE_PICTURE=1 prints how many pictures there were and their checksum.
+ * FE_GAME=1 prints the title and code of the game and the console's region.
+ * FE_RESET=n resets the console n frames before the end.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
@@ -147,6 +152,39 @@ static const char* extra_option(const char* key)
   return NULL;
 }
 
+/* FE_FRAMEBUFFER: rows are longer than they need to be, as they can be for a video driver. */
+#define GUARD_BYTES (1024 * 1024)
+static uint8_t* lent_pixels;
+static size_t lent_size;
+static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
+
+static int guard_intact(void)
+{
+  size_t i;
+  for (i = 0; lent_pixels && i < GUARD_BYTES; i++)
+  {
+    if (lent_pixels[lent_size + i] != 0xA5)
+      return 0;
+  }
+  return 1;
+}
+
+static bool lend_framebuffer(struct retro_framebuffer* fb)
+{
+  const size_t pitch = (fb->width + 8) * (pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2);
+  free(lent_pixels);
+  lent_size = pitch * fb->height;
+  lent_pixels = (uint8_t*)malloc(lent_size + GUARD_BYTES);
+  if (!lent_pixels)
+    return false;
+  memset(lent_pixels, 0xA5, lent_size + GUARD_BYTES);
+  fb->data = lent_pixels;
+  fb->pitch = pitch;
+  fb->format = pixel_format;
+  fb->memory_flags = RETRO_MEMORY_TYPE_CACHED;
+  return true;
+}
+
 static bool env_cb(unsigned cmd, void* data)
 {
   switch (cmd)
@@ -164,6 +202,10 @@ static bool env_cb(unsigned cmd, void* data)
       *(const char**)data = getenv("FE_DIR");
       return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+      pixel_format = *(const enum retro_pixel_format*)data;
+      return true;
+    case RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER:
+      return getenv("FE_FRAMEBUFFER") && lend_framebuffer((struct retro_framebuffer*)data);
     case RETRO_ENVIRONMENT_SET_VARIABLES:
     case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
       return true;
@@ -219,12 +261,29 @@ static bool env_cb(unsigned cmd, void* data)
   }
 }
 
+/* The pictures, as a checksum of what is in them, not of how they are stored. */
+static uint32_t picture_hash;
+static uint32_t picture_count;
+
 static void video_cb(const void* data, unsigned w, unsigned h, size_t pitch)
 {
-  (void)data;
-  (void)w;
-  (void)h;
-  (void)pitch;
+  const size_t row = w * (pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2);
+  unsigned y;
+  size_t x;
+  if (!guard_intact())
+  {
+    fprintf(stderr, "the core wrote past the end of the frontend's framebuffer\n");
+    exit(1);
+  }
+  if (!data || !getenv("FE_PICTURE"))
+    return;
+  picture_hash = (picture_hash * 16777619u + w) * 16777619u + h;
+  for (y = 0; y < h; y++)
+  {
+    for (x = 0; x < row; x++)
+      picture_hash = picture_hash * 16777619u + ((const uint8_t*)data)[y * pitch + x];
+  }
+  picture_count++;
 }
 /* The sound, as a checksum that does not depend on how it is split into calls. */
 static uint32_t audio_hash;
@@ -603,6 +662,7 @@ static int disk_test(void* h, const char* readd_path)
   unsigned char* state = (unsigned char*)malloc(size * 2);
   unsigned char* empty_state = state ? state + size : NULL;
   struct retro_game_info disc;
+  char title[128];
   char buf[1024];
   const size_t readd_len = strlen(readd_path);
 
@@ -614,6 +674,8 @@ static int disk_test(void* h, const char* readd_path)
 
   /* The state names the playlist and its second entry. */
   DISK_CHECK(serialize(state, size));
+  memcpy(title, state + 8, sizeof(title));
+  DISK_CHECK(title[0] != '\0');
 
   /* The first entry goes in as an image of its own. */
   DISK_CHECK(disk_cb.set_eject_state(true));
@@ -649,6 +711,10 @@ static int disk_test(void* h, const char* readd_path)
   DISK_CHECK(!disk_cb.get_eject_state());
   DISK_CHECK(disk_cb.get_image_index() == disk_cb.get_num_images());
   run_frames(run, 3);
+
+  /* It is still the same game with no disc in, so it keeps its own memory cards. */
+  DISK_CHECK(serialize(empty_state, size));
+  DISK_CHECK(memcmp(title, empty_state + 8, 5) == 0);
 
   /* Entries are edited with the tray open. */
   DISK_CHECK(!disk_cb.replace_image_index(0, NULL));
@@ -700,6 +766,8 @@ static int reload_test(void* h, const char* content)
     logger_phase = phase;
     ((fn_set_t)lookup(h, "retro_set_environment"))((void*)env_cb);
     ((fn_void_t)lookup(h, "retro_init"))();
+    /* Ports the console does not have are ignored. */
+    ((void (*)(unsigned, unsigned))lookup(h, "retro_set_controller_port_device"))(0x10000000u, RETRO_DEVICE_JOYPAD);
     if (!((fn_load_game_t)lookup(h, "retro_load_game"))(content ? &info : NULL))
     {
       fprintf(stderr, "reload test: load %d failed\n", phase);
@@ -764,6 +832,19 @@ static int restore_state(void* h)
            ((bool (*)(const void*, size_t))lookup(h, "retro_unserialize"))(state, size);
   if (!ok)
     fprintf(stderr, "the state could not be saved and loaded\n");
+  free(state);
+  return ok;
+}
+
+/* What a state says of the game. */
+static int print_game(void* h)
+{
+  const size_t size = ((size_t (*)(void))lookup(h, "retro_serialize_size"))();
+  char* state = (char*)malloc(size);
+  const int ok = state && ((bool (*)(void*, size_t))lookup(h, "retro_serialize"))(state, size);
+  if (ok)
+    printf("game: '%.127s' '%.31s' %s\n", state + 8, state + 8 + 128,
+           ((unsigned (*)(void))lookup(h, "retro_get_region"))() == RETRO_REGION_PAL ? "PAL" : "NTSC");
   free(state);
   return ok;
 }
@@ -959,11 +1040,18 @@ int main(int argc, char** argv)
   ((fn_void_t)lookup(h, "retro_init"))();
   if (getenv("DISKTEST"))
   {
-    if (argc < 4 || !have_disk_cb || !disk_cb.set_initial_image(1, argv[3]))
+    if (argc < 4 || !have_disk_cb || !disk_cb.set_initial_image(1, getenv("DISKTEST")))
     {
       fprintf(stderr, "disk test: no disk control interface\n");
       return 1;
     }
+  }
+
+  /* FE_INITIAL=index:path is the entry of a playlist to start with. */
+  if (getenv("FE_INITIAL") && have_disk_cb)
+  {
+    const char* p = strchr(getenv("FE_INITIAL"), ':');
+    disk_cb.set_initial_image((unsigned)atoi(getenv("FE_INITIAL")), p ? p + 1 : NULL);
   }
 
   memset(&info, 0, sizeof(info));
@@ -973,6 +1061,11 @@ int main(int argc, char** argv)
     fprintf(stderr, "load failed\n");
     return 1;
   }
+
+  if (getenv("FE_GAME") && !print_game(h))
+    return 1;
+  if (getenv("FE_INITIAL"))
+    printf("started with entry %u of %u\n", disk_cb.get_image_index(), disk_cb.get_num_images());
 
   if (getenv("PADTEST") || getenv("FE_PADS"))
     plug_pads(h);
@@ -998,6 +1091,8 @@ int main(int argc, char** argv)
       set_cheats(h, getenv("FE_CHEATS"));
     if (i == frames / 2 && getenv("FE_RESTORE") && !restore_state(h))
       return 1;
+    if (getenv("FE_RESET") && i + (unsigned)atoi(getenv("FE_RESET")) == frames)
+      ((fn_void_t)lookup(h, "retro_reset"))();
     ((fn_void_t)lookup(h, "retro_run"))();
   }
 
@@ -1028,11 +1123,14 @@ int main(int argc, char** argv)
 
   if (getenv("FE_AUDIO"))
     printf("audio: %u frames, sum %08x\n", (unsigned)audio_frames, (unsigned)audio_hash);
+  if (getenv("FE_PICTURE"))
+    printf("picture: %u shown, sum %08x\n", (unsigned)picture_count, (unsigned)picture_hash);
   if (input_seed)
     printf("rumble: %u changes, sum %08x\n", (unsigned)rumble_changes, (unsigned)rumble_hash);
 
   ((fn_void_t)lookup(h, "retro_unload_game"))();
   ((fn_void_t)lookup(h, "retro_deinit"))();
+  free(lent_pixels);
   if (!rc && getenv("RELOADTEST"))
     rc = reload_test(h, info.path);
   /* No dlclose(): the core's static libstdc++ keeps a pool that would then show up as a leak. */

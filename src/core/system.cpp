@@ -278,11 +278,9 @@ static std::string GetExecutableNameForImage(iso_reader_t* iso, bool strip_subdi
     if (ch == '\r' || ch == '\n')
     {
       if (!current_line.first.empty())
-      {
         lines.push_back(std::move(current_line));
-        current_line = {};
-        reading_value = false;
-      }
+      current_line = {};
+      reading_value = false;
     }
     else if (ch == ' ' || (ch >= 0x09 && ch <= 0x0D))
     {
@@ -650,13 +648,21 @@ bool Boot(const SystemBootParameters& params)
     return false;
   }
 
-  // Switch subimage.
-  if (media && params.media_playlist_index != 0 && !cd_image_switch_sub_image(media.get(), params.media_playlist_index, error))
+  // Start with the entry asked for if it is still in the playlist, and with the first one otherwise.
+  if (media && params.media_playlist_index != 0)
   {
-    g_host_interface->ReportFormattedError("Failed to switch to subimage %u in '%s': %s", params.media_playlist_index,
-                                           params.filename.c_str(), error);
-    Shutdown();
-    return false;
+    if (!media->has_sub_images || params.media_playlist_index >= cd_image_get_sub_image_count(media.get()) ||
+        (!params.media_playlist_path.empty() &&
+         CDImageSubImageMetadata(media.get(), params.media_playlist_index, "file_path") != params.media_playlist_path))
+    {
+      Log_WarningPrintf("Entry %u of '%s' is not '%s', starting with the first one", params.media_playlist_index + 1u,
+                        params.filename.c_str(), params.media_playlist_path.c_str());
+    }
+    else if (!cd_image_switch_sub_image(media.get(), params.media_playlist_index, error))
+    {
+      g_host_interface->ReportFormattedError("Failed to switch to subimage %u in '%s': %s",
+                                             params.media_playlist_index + 1u, params.filename.c_str(), error);
+    }
   }
 
   // Component setup.
@@ -917,6 +923,9 @@ void Reset()
   if (IsShutdown())
     return;
 
+  // Frames run ahead are of what came before.
+  ClearMemorySaveStates();
+
   g_gpu->RestoreGraphicsAPIState();
 
   CPU::Reset();
@@ -1049,7 +1058,9 @@ bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool updat
     }
   }
 
-  UpdateRunningGame(media_filename, media.get());
+  // With the disc out it is still the game that was running, with its settings and memory cards.
+  if (media)
+    UpdateRunningGame(media_filename, media.get());
 
   if (media && header.version >= 51)
   {
