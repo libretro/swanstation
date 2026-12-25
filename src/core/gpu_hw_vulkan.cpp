@@ -1485,7 +1485,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
   }
   else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
-    if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
+    if (!m_downsample_texture.Create(VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
                                      VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT))

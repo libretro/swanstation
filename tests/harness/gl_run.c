@@ -20,7 +20,8 @@
  * after any frame. GLR_DIR is the system/save directory (default ".").
  * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
  * of all of them. GLR_INPUT=1 presses a button every few frames.
- * GLR_RAMDUMP=count prints the first count words of the console's RAM.
+ * GLR_BOX=1 prints where in the picture the part that is not black is,
+ * each time it is somewhere else. GLR_RAMDUMP=count prints the first count words of the console's RAM.
  * GLR_CHANGE=frame:key=value gives an option another value before that frame.
  * GLR_VERBOSE=1 prints the core's log and the unresolved names. */
 #include <stdarg.h>
@@ -176,6 +177,29 @@ static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
    return (int16_t)((++presses / 5u) & 1u);
 }
 
+static void print_box(const unsigned char *pixels)
+{
+   static unsigned last[4] = { ~0u, ~0u, ~0u, ~0u };
+   unsigned        box[4]  = { ~0u, ~0u, 0, 0 };
+   unsigned        x, y;
+   /* The first line is the lowest. */
+   for (y = 0; y < picture_h; y++)
+      for (x = 0; x < picture_w; x++, pixels += 4)
+      {
+         const unsigned line = picture_h - 1 - y;
+         if (!pixels[0] && !pixels[1] && !pixels[2])
+            continue;
+         box[0] = x < box[0] ? x : box[0];
+         box[1] = line < box[1] ? line : box[1];
+         box[2] = x + 1 > box[2] ? x + 1 : box[2];
+         box[3] = line + 1 > box[3] ? line + 1 : box[3];
+      }
+   if (box[2] && memcmp(last, box, sizeof(box)))
+      printf("box: %u,%u to %u,%u of %ux%u\n", box[0], box[1], box[2], box[3], (unsigned)picture_w,
+            (unsigned)picture_h);
+   memcpy(last, box, sizeof(box));
+}
+
 /* Adds the picture of the frame that just ran to the checksum, or starts it again with it */
 static void add_picture(int restart)
 {
@@ -190,6 +214,8 @@ static void add_picture(int restart)
    bind_fb(GLR_FRAMEBUFFER, host_fbo);
    read_px(0, 0, (int)picture_w, (int)picture_h, GLR_RGBA, GLR_UNSIGNED_BYTE, pixels);
    bind_fb(GLR_FRAMEBUFFER, 0);
+   if (getenv("GLR_BOX"))
+      print_box(pixels);
    if (restart)
       picture_hash = 0;
    picture_hash = (picture_hash * 16777619u + picture_w) * 16777619u + picture_h;
@@ -427,7 +453,9 @@ int main(int argc, char **argv)
             hw.context_reset();
          }
          retro_run();
-         if (getenv("GLR_PICTURE") && (i == frames - 1 || atoi(getenv("GLR_PICTURE")) > 1))
+         if (getenv("GLR_BOX"))
+            add_picture(0);
+         else if (getenv("GLR_PICTURE") && (i == frames - 1 || atoi(getenv("GLR_PICTURE")) > 1))
             add_picture(atoi(getenv("GLR_PICTURE")) == 1);
          if ((err = get_error()) != 0)
          {

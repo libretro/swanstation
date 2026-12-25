@@ -791,6 +791,22 @@ EOF
       fi
       grep "^gl_run:" "$WORK/run.log"
 
+      # A picture with uneven borders is where the software renderer has it. These are from before the context
+      # is made anew, which takes a frame that is not looked at.
+      build_rom display_range
+      want=$(FE_BOX=1 run_rom display_range 1 0 160 "$WORK/disc.cue" && grep "^box:" "$WORK/run.log" | head -n 12)
+      python3 "$TESTS/guest/mkrom.py" "$WORK/display_range.rom" "$dir/bios.bin" 1 0
+      GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 160 \
+        swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+        swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 || true
+      have=$(grep "^box:" "$WORK/run.log" | head -n 12)
+      if [ -z "$want" ] || [ "$have" != "$want" ]; then
+        cat "$WORK/run.log"
+        echo "opengl: $api, the software renderer has the pictures at:"
+        echo "$want"
+        exit 1
+      fi
+
       # The same 24-bit picture from each place in VRAM, as in display24.
       build_rom display_24bit
       for mode in 0 1 2 3 4; do
@@ -857,6 +873,25 @@ EOF
             exit 1
           fi
         done
+      done
+
+      # Interlaced, a picture that is drawn larger and brought down again is where a native one is.
+      build_rom gpu_readback
+      python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 0
+      want=
+      for scale in 1 2; do
+        GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 91 \
+          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
+          swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing=false \
+          swanstation_GPU_ResolutionScale=$scale swanstation_GPU_DownsampleMode=Box > "$WORK/run.log" 2>&1 || true
+        # Where it starts: the last line depends on the scale, as fields do.
+        have=$(grep "^box:" "$WORK/run.log" | tail -n 1 | cut -d " " -f 2)
+        [ $scale = 1 ] && want=$have
+        if [ -z "$want" ] || [ "$have" != "$want" ]; then
+          cat "$WORK/run.log"
+          echo "opengl: $api, downsampled from $scale: $have, native: $want"
+          exit 1
+        fi
       done
 
       # What the software renderer kept alongside reads back has to be what is on screen, also after a

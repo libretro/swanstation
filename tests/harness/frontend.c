@@ -46,6 +46,7 @@
  *                         and with guard bytes behind it that must stay as they are.
  * FE_PICTURE=1 prints how many pictures there were and their checksum;
  *                    FE_PICTURE_LAST=1 makes that the checksum of the last one alone.
+ * FE_BOX=1 prints where in the picture the part that is not black is, each time it is somewhere else.
  * FE_GAME=1 prints the title and code of the game and the console's region.
  * FE_RESET=n resets the console n frames before the end.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
@@ -266,6 +267,29 @@ static bool env_cb(unsigned cmd, void* data)
 static uint32_t picture_hash;
 static uint32_t picture_count;
 
+static void print_box(const uint8_t* pixels, unsigned w, unsigned h, size_t pitch, unsigned pixel_size)
+{
+  static unsigned last[4] = {~0u, ~0u, ~0u, ~0u};
+  unsigned box[4] = {~0u, ~0u, 0, 0};
+  unsigned x, y, i;
+  for (y = 0; y < h; y++, pixels += pitch)
+    for (x = 0; x < w; x++)
+    {
+      for (i = 0; i < pixel_size && !pixels[x * pixel_size + i]; i++)
+      {
+      }
+      if (i == pixel_size)
+        continue;
+      box[0] = x < box[0] ? x : box[0];
+      box[1] = y < box[1] ? y : box[1];
+      box[2] = x + 1 > box[2] ? x + 1 : box[2];
+      box[3] = y + 1 > box[3] ? y + 1 : box[3];
+    }
+  if (box[2] && memcmp(last, box, sizeof(box)))
+    printf("box: %u,%u to %u,%u of %ux%u\n", box[0], box[1], box[2], box[3], w, h);
+  memcpy(last, box, sizeof(box));
+}
+
 static void video_cb(const void* data, unsigned w, unsigned h, size_t pitch)
 {
   const size_t row = w * (pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2);
@@ -276,6 +300,8 @@ static void video_cb(const void* data, unsigned w, unsigned h, size_t pitch)
     fprintf(stderr, "the core wrote past the end of the frontend's framebuffer\n");
     exit(1);
   }
+  if (data && getenv("FE_BOX"))
+    print_box((const uint8_t*)data, w, h, pitch, row / w);
   if (!data || !getenv("FE_PICTURE"))
     return;
   if (getenv("FE_PICTURE_LAST"))

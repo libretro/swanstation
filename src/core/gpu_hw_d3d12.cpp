@@ -826,7 +826,7 @@ bool GPU_HW_D3D12::CreateFramebuffer()
   // VRAM_WIDTH x VRAM_HEIGHT (unscaled) regardless of m_resolution_scale.
   if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
-    if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, texture_format, texture_format, texture_format,
+    if (!m_downsample_texture.Create(VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, texture_format, texture_format, texture_format,
                                      DXGI_FORMAT_UNKNOWN, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
     {
       return false;

@@ -507,7 +507,7 @@ bool LibretroOpenGLHostDisplay::Render()
 
   {
     const auto [left, top, width, height] = CalculateDrawRect(display_width, display_height, 0, false);
-    RenderDisplay(left, top, width, height, m_display_texture_handle, m_display_texture_width, m_display_texture_height,
+    RenderDisplay(left, display_height - top - height, width, height, m_display_texture_handle, m_display_texture_width, m_display_texture_height,
                   m_display_texture_view_x, m_display_texture_view_y, m_display_texture_view_width,
                   m_display_texture_view_height);
   }
@@ -1068,7 +1068,7 @@ bool GPU_HW_OpenGL::CreateFramebuffer()
 
   if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
-    if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE) ||
+    if (!m_downsample_texture.Create(VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE) ||
         !m_downsample_texture.CreateFramebuffer())
     {
       return false;
@@ -2187,7 +2187,11 @@ void GPU_HW_OpenGL::DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_SCISSOR_TEST);
-  glViewport(ds_left, m_downsample_texture.GetHeight() - ds_top - ds_height, ds_width, ds_height);
+
+  // The shader reads from where it draws to. What comes from VRAM is upside down there, the display texture has its
+  // picture in the lowest lines.
+  const uint32_t ds_bottom = (&source == &m_vram_texture) ? (VRAM_HEIGHT - ds_top - ds_height) : 0;
+  glViewport(ds_left, ds_bottom, ds_width, ds_height);
   glBindVertexArray(m_attributeless_vao_id);
   source.Bind();
   m_downsample_texture.BindFramebuffer(GL_DRAW_FRAMEBUFFER);
@@ -2198,8 +2202,8 @@ void GPU_HW_OpenGL::DownsampleFramebufferBoxFilter(GL::Texture& source, uint32_t
 
   m_host_display->SetDisplayTexture(reinterpret_cast<void*>(static_cast<uintptr_t>(m_downsample_texture.GetGLId())),
                                     HostDisplayPixelFormat::RGBA8, m_downsample_texture.GetWidth(),
-                                    m_downsample_texture.GetHeight(), ds_left,
-                                    m_downsample_texture.GetHeight() - ds_top, ds_width, -static_cast<int32_t>(ds_height));
+                                    m_downsample_texture.GetHeight(), ds_left, ds_bottom + ds_height, ds_width,
+                                    -static_cast<int32_t>(ds_height));
 }
 
 std::unique_ptr<GPU_HW> GPU_HW::CreateOpenGLRenderer()

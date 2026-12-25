@@ -858,7 +858,7 @@ bool GPU_HW_D3D11::CreateFramebuffer()
   }
   else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
-    if (!m_downsample_texture.Create(m_device.Get(), VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format,
+    if (!m_downsample_texture.Create(m_device.Get(), VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, 1, texture_format,
                                      D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET))
     {
       return false;
