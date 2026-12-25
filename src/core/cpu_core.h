@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 namespace CPU {
 
@@ -113,7 +113,7 @@ extern bool g_using_interpreter;
 void Initialize();
 void Shutdown();
 void Reset();
-bool DoState(StateWrapper& sw);
+bool DoState(state_wrapper_t* sw);
 void ClearICache();
 void UpdateFastmemBase();
 

@@ -44,24 +44,24 @@ void Timers::Reset()
   UpdateSysClkEvent();
 }
 
-bool Timers::DoState(StateWrapper& sw)
+bool Timers::DoState(state_wrapper_t* sw)
 {
   for (CounterState& cs : m_states)
   {
-    sw.Do(&cs.mode.bits);
-    sw.Do(&cs.counter);
-    sw.Do(&cs.target);
-    sw.Do(&cs.gate);
-    sw.Do(&cs.use_external_clock);
-    sw.Do(&cs.external_counting_enabled);
-    sw.Do(&cs.counting_enabled);
-    sw.Do(&cs.irq_done);
+    STATE_DO(sw, cs.mode.bits);
+    STATE_DO(sw, cs.counter);
+    STATE_DO(sw, cs.target);
+    state_do_bool(sw, &cs.gate);
+    state_do_bool(sw, &cs.use_external_clock);
+    state_do_bool(sw, &cs.external_counting_enabled);
+    state_do_bool(sw, &cs.counting_enabled);
+    state_do_bool(sw, &cs.irq_done);
   }
 
-  sw.Do(&m_syclk_ticks_carry);
-  sw.Do(&m_sysclk_div_8_carry);
+  STATE_DO(sw, m_syclk_ticks_carry);
+  STATE_DO(sw, m_sysclk_div_8_carry);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* The counter and target registers are 16 bits wide. A rejected state must not leave values here
      * that the GPU's CRTC scheduling would read before the timers are loaded again. */
@@ -77,7 +77,7 @@ bool Timers::DoState(StateWrapper& sw)
     UpdateSysClkEvent();
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void Timers::CPUClocksChanged()

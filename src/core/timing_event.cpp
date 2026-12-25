@@ -283,31 +283,31 @@ void RunEvents()
   UpdateCPUDowncount();
 }
 
-bool DoState(StateWrapper& sw)
+bool DoState(state_wrapper_t* sw)
 {
-  sw.Do(&s_global_tick_counter);
+  STATE_DO(sw, s_global_tick_counter);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     // Load timestamps for the clock events.
     // Any oneshot events should be recreated by the load state method, so we can fix up their times here.
     uint32_t event_count = 0;
-    sw.Do(&event_count);
+    STATE_DO(sw, event_count);
 
     for (uint32_t i = 0; i < event_count; i++)
     {
       char event_name[64];
       TickCount downcount, time_since_last_run, period, interval;
-      sw.DoCString(event_name, sizeof(event_name));
-      sw.Do(&downcount);
-      sw.Do(&time_since_last_run);
-      sw.Do(&period);
-      sw.Do(&interval);
+      state_do_cstring(sw, event_name, sizeof(event_name));
+      STATE_DO(sw, downcount);
+      STATE_DO(sw, time_since_last_run);
+      STATE_DO(sw, period);
+      STATE_DO(sw, interval);
       /* States are saved with every due event run, so each is pending; one already due never runs, as the CPU
        * would not advance. Real states are late by a CPU slice at most; a crafted one could stall for minutes. */
       static constexpr TickCount MAX_LATENESS = System::MASTER_CLOCK / 60;
       static constexpr TickCount MAX_TICKS = std::numeric_limits<TickCount>::max() / 2;
-      if (sw.HasError() || period <= 0 || interval <= 0 || downcount <= 0 || downcount > MAX_TICKS ||
+      if (sw->error || period <= 0 || interval <= 0 || downcount <= 0 || downcount > MAX_TICKS ||
           time_since_last_run < -MAX_LATENESS || time_since_last_run > MAX_TICKS ||
           static_cast<int64_t>(downcount) + static_cast<int64_t>(time_since_last_run) < 0)
       {
@@ -333,10 +333,10 @@ bool DoState(StateWrapper& sw)
       event->m_interval = interval;
     }
 
-    if (sw.GetVersion() < 43)
+    if (sw->version < 43)
     {
       uint32_t last_event_run_time = 0;
-      sw.Do(&last_event_run_time);
+      STATE_DO(sw, last_event_run_time);
     }
 
     SortEvents();
@@ -344,19 +344,23 @@ bool DoState(StateWrapper& sw)
   else
   {
 
-    sw.Do(&s_active_event_count);
+    STATE_DO(sw, s_active_event_count);
 
     for (TimingEvent* event = s_active_events_head; event; event = event->next)
     {
-      sw.Do(&event->m_name);
-      sw.Do(&event->m_downcount);
-      sw.Do(&event->m_time_since_last_run);
-      sw.Do(&event->m_period);
-      sw.Do(&event->m_interval);
+      {
+        uint32_t length = static_cast<uint32_t>(event->m_name.length());
+        STATE_DO(sw, length);
+        state_do_bytes(sw, &event->m_name[0], length);
+      }
+      STATE_DO(sw, event->m_downcount);
+      STATE_DO(sw, event->m_time_since_last_run);
+      STATE_DO(sw, event->m_period);
+      STATE_DO(sw, event->m_interval);
     }
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 } // namespace TimingEvents

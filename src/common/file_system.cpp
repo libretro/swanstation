@@ -1,7 +1,6 @@
 #include <config.h>
 
 #include "file_system.h"
-#include "byte_stream.h"
 #include "string_util.h"
 #include <cstring>
 
@@ -241,15 +240,6 @@ std::string BuildRelativePath(const std::string_view& filename, const std::strin
   new_string.append(new_filename);
   return new_string;
 }
-
-std::unique_ptr<ByteStream> OpenFile(const char* FileName, uint32_t Flags)
-{
-  // TODO: Handle Android content URIs here.
-
-  // forward to local file wrapper
-  return ByteStream_OpenFileStream(FileName, Flags);
-}
-
 
 bool BorrowFile(BorrowedFile* file, const char* filename)
 {

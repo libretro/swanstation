@@ -170,10 +170,10 @@ void Reset()
   std::memset(&REGS, 0, sizeof(REGS));
 }
 
-bool DoState(StateWrapper& sw)
+bool DoState(state_wrapper_t* sw)
 {
-  sw.DoArray(REGS.r32, NUM_DATA_REGS + NUM_CONTROL_REGS);
-  return !sw.HasError();
+  STATE_DO_ARRAY(sw, REGS.r32, NUM_DATA_REGS + NUM_CONTROL_REGS);
+  return !sw->error;
 }
 
 void UpdateAspectRatio()

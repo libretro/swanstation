@@ -26,7 +26,7 @@ public:
   void SetFilename(std::string filename) { m_filename = std::move(filename); }
 
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   void ResetTransferState();
   bool Transfer(const uint8_t data_in, uint8_t* data_out);

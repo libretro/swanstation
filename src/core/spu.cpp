@@ -110,68 +110,68 @@ void SPU::Reset()
   UpdateEventInterval();
 }
 
-bool SPU::DoState(StateWrapper& sw)
+bool SPU::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_ticks_carry);
-  sw.Do(&m_SPUCNT.bits);
-  sw.Do(&m_SPUSTAT.bits);
-  sw.Do(&m_transfer_control.bits);
-  sw.Do(&m_transfer_address);
-  sw.Do(&m_transfer_address_reg);
-  sw.Do(&m_irq_address);
-  sw.Do(&m_capture_buffer_position);
-  sw.Do(&m_main_volume_left_reg.bits);
-  sw.Do(&m_main_volume_right_reg.bits);
-  sw.DoPOD(&m_main_volume_left);
-  sw.DoPOD(&m_main_volume_right);
-  sw.Do(&m_cd_audio_volume_left);
-  sw.Do(&m_cd_audio_volume_right);
-  sw.Do(&m_external_volume_left);
-  sw.Do(&m_external_volume_right);
-  sw.Do(&m_key_on_register);
-  sw.Do(&m_key_off_register);
-  sw.Do(&m_endx_register);
-  sw.Do(&m_pitch_modulation_enable_register);
-  sw.Do(&m_noise_mode_register);
-  sw.Do(&m_noise_count);
-  sw.Do(&m_noise_level);
-  sw.Do(&m_reverb_on_register);
-  sw.Do(&m_reverb_base_address);
-  sw.Do(&m_reverb_current_address);
-  sw.Do(&m_reverb_registers.vLOUT);
-  sw.Do(&m_reverb_registers.vROUT);
-  sw.Do(&m_reverb_registers.mBASE);
-  sw.DoArray(m_reverb_registers.rev, NUM_REVERB_REGS);
+  STATE_DO(sw, m_ticks_carry);
+  STATE_DO(sw, m_SPUCNT.bits);
+  STATE_DO(sw, m_SPUSTAT.bits);
+  STATE_DO(sw, m_transfer_control.bits);
+  STATE_DO(sw, m_transfer_address);
+  STATE_DO(sw, m_transfer_address_reg);
+  STATE_DO(sw, m_irq_address);
+  STATE_DO(sw, m_capture_buffer_position);
+  STATE_DO(sw, m_main_volume_left_reg.bits);
+  STATE_DO(sw, m_main_volume_right_reg.bits);
+  STATE_DO(sw, m_main_volume_left);
+  STATE_DO(sw, m_main_volume_right);
+  STATE_DO(sw, m_cd_audio_volume_left);
+  STATE_DO(sw, m_cd_audio_volume_right);
+  STATE_DO(sw, m_external_volume_left);
+  STATE_DO(sw, m_external_volume_right);
+  STATE_DO(sw, m_key_on_register);
+  STATE_DO(sw, m_key_off_register);
+  STATE_DO(sw, m_endx_register);
+  STATE_DO(sw, m_pitch_modulation_enable_register);
+  STATE_DO(sw, m_noise_mode_register);
+  STATE_DO(sw, m_noise_count);
+  STATE_DO(sw, m_noise_level);
+  STATE_DO(sw, m_reverb_on_register);
+  STATE_DO(sw, m_reverb_base_address);
+  STATE_DO(sw, m_reverb_current_address);
+  STATE_DO(sw, m_reverb_registers.vLOUT);
+  STATE_DO(sw, m_reverb_registers.vROUT);
+  STATE_DO(sw, m_reverb_registers.mBASE);
+  STATE_DO_ARRAY(sw, m_reverb_registers.rev, NUM_REVERB_REGS);
   for (uint32_t i = 0; i < 2; i++)
-    sw.DoArray(m_reverb_downsample_buffer.data(), m_reverb_downsample_buffer.size());
+    STATE_DO_ARRAY(sw, m_reverb_downsample_buffer.data(), m_reverb_downsample_buffer.size());
   for (uint32_t i = 0; i < 2; i++)
-    sw.DoArray(m_reverb_upsample_buffer.data(), m_reverb_upsample_buffer.size());
-  sw.Do(&m_reverb_resample_buffer_position);
+    STATE_DO_ARRAY(sw, m_reverb_upsample_buffer.data(), m_reverb_upsample_buffer.size());
+  STATE_DO(sw, m_reverb_resample_buffer_position);
   for (uint32_t i = 0; i < NUM_VOICES; i++)
   {
     Voice& v = m_voices[i];
-    sw.Do(&v.current_address);
-    sw.DoArray(v.regs.index, NUM_VOICE_REGISTERS);
-    sw.Do(&v.counter.bits);
-    sw.Do(&v.current_block_flags.bits);
-    sw.DoEx(&v.is_first_block, 47, false);
-    sw.DoArray(&v.current_block_samples[NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK], NUM_SAMPLES_PER_ADPCM_BLOCK);
-    sw.DoArray(&v.current_block_samples[0], NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK);
-    sw.Do(&v.adpcm_last_samples);
-    sw.Do(&v.last_volume);
-    sw.DoPOD(&v.left_volume);
-    sw.DoPOD(&v.right_volume);
-    sw.DoPOD(&v.adsr_envelope);
-    sw.Do(&v.adsr_phase);
-    sw.Do(&v.adsr_target);
-    sw.Do(&v.has_samples);
-    sw.Do(&v.ignore_loop_address);
+    STATE_DO(sw, v.current_address);
+    STATE_DO_ARRAY(sw, v.regs.index, NUM_VOICE_REGISTERS);
+    STATE_DO(sw, v.counter.bits);
+    STATE_DO(sw, v.current_block_flags.bits);
+    STATE_DO_BOOL_EX(sw, v.is_first_block, 47, false);
+    STATE_DO_ARRAY(sw, &v.current_block_samples[NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK], NUM_SAMPLES_PER_ADPCM_BLOCK);
+    STATE_DO_ARRAY(sw, &v.current_block_samples[0], NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK);
+    STATE_DO(sw, v.adpcm_last_samples);
+    STATE_DO(sw, v.last_volume);
+    STATE_DO(sw, v.left_volume);
+    STATE_DO(sw, v.right_volume);
+    STATE_DO(sw, v.adsr_envelope);
+    STATE_DO(sw, v.adsr_phase);
+    STATE_DO(sw, v.adsr_target);
+    state_do_bool(sw, &v.has_samples);
+    state_do_bool(sw, &v.ignore_loop_address);
   }
 
-  sw.Do(&m_transfer_fifo);
-  sw.DoBytes(m_ram.data(), RAM_SIZE);
+  DoStateFIFO(sw, &m_transfer_fifo);
+  state_do_bytes(sw, m_ram.data(), RAM_SIZE);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* A carry under a different overclock is kept modulo the current divider. */
     if (m_ticks_carry < 0)
@@ -197,7 +197,7 @@ bool SPU::DoState(StateWrapper& sw)
     UpdateTransferEvent();
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 uint16_t SPU::ReadRegister(uint32_t offset)

@@ -2,8 +2,6 @@ add_library(common
   align.h
   bitfield.h
   bitutils.h
-  byte_stream.cpp
-  byte_stream.h
   cd_image.c
   cd_image.h
   cd_image_chd.c
@@ -44,7 +42,7 @@ add_library(common
   page_fault_handler.h
   platform.h
   rectangle.h
-  state_wrapper.cpp
+  state_wrapper.c
   state_wrapper.h
   string.cpp
   string.h

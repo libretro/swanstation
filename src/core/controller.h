@@ -5,7 +5,7 @@
 #include <memory>
 #include <optional>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 class HostInterface;
 
 class Controller
@@ -18,7 +18,7 @@ public:
   virtual ControllerType GetType() const = 0;
 
   virtual void Reset();
-  virtual bool DoState(StateWrapper& sw, bool apply_input_state);
+  virtual bool DoState(state_wrapper_t* sw, bool apply_input_state);
 
   // Resets all state for the transferring to/from the device.
   virtual void ResetTransferState();

@@ -35,47 +35,53 @@ void AnalogController::Reset()
   m_status_byte = 0x5A;
 }
 
-bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
+bool AnalogController::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
   if (!Controller::DoState(sw, apply_input_state))
     return false;
 
   const bool old_analog_mode = m_analog_mode;
 
-  sw.Do(&m_analog_mode);
-  sw.Do(&m_dualshock_enabled);
-  sw.DoEx(&m_legacy_rumble_unlocked, 44, false);
-  sw.Do(&m_configuration_mode);
-  sw.Do(&m_command_param);
-  sw.DoEx(&m_status_byte, 55, static_cast<uint8_t>(0x5A));
+  state_do_bool(sw, &m_analog_mode);
+  state_do_bool(sw, &m_dualshock_enabled);
+  STATE_DO_BOOL_EX(sw, m_legacy_rumble_unlocked, 44, false);
+  state_do_bool(sw, &m_configuration_mode);
+  STATE_DO(sw, m_command_param);
+  STATE_DO_EX(sw, m_status_byte, 55, static_cast<uint8_t>(0x5A));
 
   uint16_t button_state = m_button_state;
-  sw.DoEx(&button_state, 44, static_cast<uint16_t>(0xFFFF));
+  STATE_DO_EX(sw, button_state, 44, static_cast<uint16_t>(0xFFFF));
   if (apply_input_state)
     m_button_state = button_state;
   else
     m_analog_mode = old_analog_mode;
 
-  sw.Do(&m_command);
-  sw.DoEx(&m_command_step, 57, 0);
-  sw.DoEx(&m_response_length, 57, static_cast<uint32_t>(0));
-  sw.DoEx(&m_rx_buffer, 57, m_rx_buffer);
-  sw.DoEx(&m_tx_buffer, 57, m_tx_buffer);
+  STATE_DO(sw, m_command);
+  STATE_DO_EX(sw, m_command_step, 57, 0);
+  STATE_DO_EX(sw, m_response_length, 57, static_cast<uint32_t>(0));
+  if (sw->version >= 57)
+  {
+    STATE_DO(sw, m_rx_buffer);
+    STATE_DO(sw, m_tx_buffer);
+  }
 
-  sw.DoEx(&m_rumble_config, 45, {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF});
-  sw.DoEx(&m_rumble_config_large_motor_index, 45, -1);
-  sw.DoEx(&m_rumble_config_small_motor_index, 45, -1);
-  sw.DoEx(&m_analog_toggle_queued, 45, false);
+  if (sw->version < 45)
+    std::memset(m_rumble_config.data(), 0xFF, sizeof(m_rumble_config));
+  else
+    STATE_DO(sw, m_rumble_config);
+  STATE_DO_EX(sw, m_rumble_config_large_motor_index, 45, -1);
+  STATE_DO_EX(sw, m_rumble_config_small_motor_index, 45, -1);
+  STATE_DO_BOOL_EX(sw, m_analog_toggle_queued, 45, false);
 
   MotorState motor_state = m_motor_state;
-  sw.Do(&motor_state);
+  STATE_DO(sw, motor_state);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* Idle and Ready do not read the response length; every other command set it before its first byte. */
     const bool responding = m_command != Command::Idle && m_command != Command::Ready;
 
-    if (sw.GetVersion() < 57)
+    if (sw->version < 57)
     {
       /* Older states have no step or response, so a command in progress cannot resume. */
       m_command = Command::Idle;

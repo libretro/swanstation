@@ -14,9 +14,9 @@ Controller::~Controller() = default;
 
 void Controller::Reset() {}
 
-bool Controller::DoState(StateWrapper& sw, bool apply_input_state)
+bool Controller::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void Controller::ResetTransferState() {}

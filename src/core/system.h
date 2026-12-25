@@ -8,13 +8,20 @@
 #include <optional>
 #include <string>
 
-class ByteStream;
-class StateWrapper;
+#include "common/state_wrapper.h"
+#include "common/state_wrapper.h"
 
 class Controller;
 
 struct CheatCode;
 class CheatList;
+
+/* A growable state stream and its release, for the owners still held in C++. */
+struct StateStreamDeleter
+{
+  void operator()(state_stream_t* stream) const { state_stream_delete(stream); }
+};
+typedef std::unique_ptr<state_stream_t, StateStreamDeleter> StateStreamPtr;
 
 struct SystemBootParameters
 {
@@ -25,7 +32,7 @@ struct SystemBootParameters
 
   std::string filename;
   std::optional<bool> override_fast_boot;
-  std::unique_ptr<ByteStream> state_stream;
+  StateStreamPtr state_stream;
   uint32_t media_playlist_index = 0;
   bool load_image_to_ram = false;
   bool force_software_renderer = false;
@@ -93,9 +100,9 @@ void Shutdown();
 /// With restore_on_failure, a state that fails to load leaves the running state as it was.
 /// Otherwise, a failed load resets the system so partially loaded state cannot run.
 /// media_path, when set, replaces the media named in the state.
-bool LoadState(ByteStream* state, bool is_memory_state = false, bool restore_on_failure = false,
+bool LoadState(state_stream_t* state, bool is_memory_state = false, bool restore_on_failure = false,
                const char* media_path = nullptr, uint32_t media_subimage_index = 0);
-bool SaveState(ByteStream* state);
+bool SaveState(state_stream_t* state);
 
 /// Recreates the GPU component, saving/loading the state so it is preserved. Call when the GPU renderer changes.
 bool RecreateGPU(GPURenderer renderer, bool update_display = true);

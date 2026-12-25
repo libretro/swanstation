@@ -241,14 +241,14 @@ void GPU_HW_Deko3D::Reset(bool clear_vram)
   }
 }
 
-bool GPU_HW_Deko3D::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW_Deko3D::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
 {
   if (host_texture)
   {
     const uint32_t width = VRAM_WIDTH * m_resolution_scale;
     const uint32_t height = VRAM_HEIGHT * m_resolution_scale;
 
-    if (sw.IsReading())
+    if (sw->reading)
     {
       if (!dk3d_gpu_load_vram(m_gpu, static_cast<const dk3d_texture_t*>((*host_texture)->GetHandle())))
         return false;

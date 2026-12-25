@@ -5,7 +5,6 @@
 #include <string>
 #include <memory>
 
-class ByteStream;
 
 namespace GameSettings {
 enum class Trait : uint32_t

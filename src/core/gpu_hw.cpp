@@ -146,13 +146,13 @@ void GPU_HW::Reset(bool clear_vram)
   SetFullVRAMDirtyRectangle();
 }
 
-bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
 {
   if (!GPU::DoState(sw, host_texture, update_display))
     return false;
 
   // invalidate the whole VRAM read texture when loading state
-  if (sw.IsReading())
+  if (sw->reading)
   {
     m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
     SetFullVRAMDirtyRectangle();

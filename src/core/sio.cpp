@@ -23,14 +23,14 @@ void SIO::Reset()
   SoftReset();
 }
 
-bool SIO::DoState(StateWrapper& sw)
+bool SIO::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_SIO_CTRL.bits);
-  sw.Do(&m_SIO_STAT.bits);
-  sw.Do(&m_SIO_MODE.bits);
-  sw.Do(&m_SIO_BAUD);
+  STATE_DO(sw, m_SIO_CTRL.bits);
+  STATE_DO(sw, m_SIO_STAT.bits);
+  STATE_DO(sw, m_SIO_MODE.bits);
+  STATE_DO(sw, m_SIO_BAUD);
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 uint32_t SIO::ReadRegister(uint32_t offset)

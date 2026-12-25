@@ -1,7 +1,7 @@
 #pragma once
 #include "types.h"
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 class InterruptController final
 {
@@ -30,7 +30,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   // Interupts are edge-triggered, so if it is masked when TriggerInterrupt() is called, it will be lost.
   void InterruptRequest(IRQ irq);

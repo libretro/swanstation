@@ -1,13 +1,13 @@
 #pragma once
 #include "gte_types.h"
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 namespace GTE {
 
 void Initialize();
 void Reset();
-bool DoState(StateWrapper& sw);
+bool DoState(state_wrapper_t* sw);
 void UpdateAspectRatio();
 
 // control registers are offset by +32

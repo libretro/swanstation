@@ -11,7 +11,7 @@
 #include <memory>
 #include <vector>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 class HostDisplay;
 class HostDisplayTexture;
@@ -62,7 +62,7 @@ public:
 
   virtual bool Initialize(HostDisplay* host_display);
   virtual void Reset(bool clear_vram);
-  virtual bool DoState(StateWrapper& sw, HostDisplayTexture** save_to_texture, bool update_display);
+  virtual bool DoState(state_wrapper_t* sw, HostDisplayTexture** save_to_texture, bool update_display);
 
   // Graphics API state reset/restore - call when drawing the UI etc.
   virtual void ResetGraphicsAPIState();

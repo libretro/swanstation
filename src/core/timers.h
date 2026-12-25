@@ -4,7 +4,7 @@
 #include <array>
 #include <memory>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 class TimingEvent;
 class GPU;
@@ -18,7 +18,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   void SetGate(uint32_t timer, bool state);
 

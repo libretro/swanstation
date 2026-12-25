@@ -126,94 +126,101 @@ void GPU::SoftReset()
   UpdateGPUIdle();
 }
 
-bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
 {
-  if (sw.IsReading())
+  if (sw->reading)
   {
     // perform a reset to discard all pending draws/fb state
     Reset(host_texture == nullptr);
   }
 
-  sw.Do(&m_GPUSTAT.bits);
+  STATE_DO(sw, m_GPUSTAT.bits);
 
-  sw.Do(&m_draw_mode.mode_reg.bits);
-  sw.Do(&m_draw_mode.palette_reg);
-  sw.Do(&m_draw_mode.texture_window_value);
-  sw.Do(&m_draw_mode.texture_page_x);
-  sw.Do(&m_draw_mode.texture_page_y);
-  sw.Do(&m_draw_mode.texture_palette_x);
-  sw.Do(&m_draw_mode.texture_palette_y);
-  sw.Do(&m_draw_mode.texture_window.and_x);
-  sw.Do(&m_draw_mode.texture_window.and_y);
-  sw.Do(&m_draw_mode.texture_window.or_x);
-  sw.Do(&m_draw_mode.texture_window.or_y);
-  sw.Do(&m_draw_mode.texture_x_flip);
-  sw.Do(&m_draw_mode.texture_y_flip);
+  STATE_DO(sw, m_draw_mode.mode_reg.bits);
+  STATE_DO(sw, m_draw_mode.palette_reg);
+  STATE_DO(sw, m_draw_mode.texture_window_value);
+  STATE_DO(sw, m_draw_mode.texture_page_x);
+  STATE_DO(sw, m_draw_mode.texture_page_y);
+  STATE_DO(sw, m_draw_mode.texture_palette_x);
+  STATE_DO(sw, m_draw_mode.texture_palette_y);
+  STATE_DO(sw, m_draw_mode.texture_window.and_x);
+  STATE_DO(sw, m_draw_mode.texture_window.and_y);
+  STATE_DO(sw, m_draw_mode.texture_window.or_x);
+  STATE_DO(sw, m_draw_mode.texture_window.or_y);
+  state_do_bool(sw, &m_draw_mode.texture_x_flip);
+  state_do_bool(sw, &m_draw_mode.texture_y_flip);
 
-  sw.Do(&m_drawing_area.left);
-  sw.Do(&m_drawing_area.top);
-  sw.Do(&m_drawing_area.right);
-  sw.Do(&m_drawing_area.bottom);
-  sw.Do(&m_drawing_offset.x);
-  sw.Do(&m_drawing_offset.y);
-  sw.Do(&m_drawing_offset.x);
+  STATE_DO(sw, m_drawing_area.left);
+  STATE_DO(sw, m_drawing_area.top);
+  STATE_DO(sw, m_drawing_area.right);
+  STATE_DO(sw, m_drawing_area.bottom);
+  STATE_DO(sw, m_drawing_offset.x);
+  STATE_DO(sw, m_drawing_offset.y);
+  STATE_DO(sw, m_drawing_offset.x);
 
-  sw.Do(&m_console_is_pal);
-  sw.Do(&m_set_texture_disable_mask);
+  state_do_bool(sw, &m_console_is_pal);
+  state_do_bool(sw, &m_set_texture_disable_mask);
 
-  sw.Do(&m_crtc_state.regs.display_address_start);
-  sw.Do(&m_crtc_state.regs.horizontal_display_range);
-  sw.Do(&m_crtc_state.regs.vertical_display_range);
-  sw.Do(&m_crtc_state.dot_clock_divider);
-  sw.Do(&m_crtc_state.display_width);
-  sw.Do(&m_crtc_state.display_height);
-  sw.Do(&m_crtc_state.display_origin_left);
-  sw.Do(&m_crtc_state.display_origin_top);
-  sw.Do(&m_crtc_state.display_vram_left);
-  sw.Do(&m_crtc_state.display_vram_top);
-  sw.Do(&m_crtc_state.display_vram_width);
-  sw.Do(&m_crtc_state.display_vram_height);
-  sw.Do(&m_crtc_state.horizontal_total);
-  sw.Do(&m_crtc_state.horizontal_visible_start);
-  sw.Do(&m_crtc_state.horizontal_visible_end);
-  sw.Do(&m_crtc_state.horizontal_display_start);
-  sw.Do(&m_crtc_state.horizontal_display_end);
-  sw.Do(&m_crtc_state.vertical_total);
-  sw.Do(&m_crtc_state.vertical_visible_start);
-  sw.Do(&m_crtc_state.vertical_visible_end);
-  sw.Do(&m_crtc_state.vertical_display_start);
-  sw.Do(&m_crtc_state.vertical_display_end);
-  sw.Do(&m_crtc_state.fractional_ticks);
-  sw.Do(&m_crtc_state.current_tick_in_scanline);
-  sw.Do(&m_crtc_state.current_scanline);
-  sw.DoEx(&m_crtc_state.fractional_dot_ticks, 46, 0);
-  sw.Do(&m_crtc_state.in_hblank);
-  sw.Do(&m_crtc_state.in_vblank);
-  sw.Do(&m_crtc_state.interlaced_field);
-  sw.Do(&m_crtc_state.interlaced_display_field);
-  sw.Do(&m_crtc_state.active_line_lsb);
+  STATE_DO(sw, m_crtc_state.regs.display_address_start);
+  STATE_DO(sw, m_crtc_state.regs.horizontal_display_range);
+  STATE_DO(sw, m_crtc_state.regs.vertical_display_range);
+  STATE_DO(sw, m_crtc_state.dot_clock_divider);
+  STATE_DO(sw, m_crtc_state.display_width);
+  STATE_DO(sw, m_crtc_state.display_height);
+  STATE_DO(sw, m_crtc_state.display_origin_left);
+  STATE_DO(sw, m_crtc_state.display_origin_top);
+  STATE_DO(sw, m_crtc_state.display_vram_left);
+  STATE_DO(sw, m_crtc_state.display_vram_top);
+  STATE_DO(sw, m_crtc_state.display_vram_width);
+  STATE_DO(sw, m_crtc_state.display_vram_height);
+  STATE_DO(sw, m_crtc_state.horizontal_total);
+  STATE_DO(sw, m_crtc_state.horizontal_visible_start);
+  STATE_DO(sw, m_crtc_state.horizontal_visible_end);
+  STATE_DO(sw, m_crtc_state.horizontal_display_start);
+  STATE_DO(sw, m_crtc_state.horizontal_display_end);
+  STATE_DO(sw, m_crtc_state.vertical_total);
+  STATE_DO(sw, m_crtc_state.vertical_visible_start);
+  STATE_DO(sw, m_crtc_state.vertical_visible_end);
+  STATE_DO(sw, m_crtc_state.vertical_display_start);
+  STATE_DO(sw, m_crtc_state.vertical_display_end);
+  STATE_DO(sw, m_crtc_state.fractional_ticks);
+  STATE_DO(sw, m_crtc_state.current_tick_in_scanline);
+  STATE_DO(sw, m_crtc_state.current_scanline);
+  STATE_DO_EX(sw, m_crtc_state.fractional_dot_ticks, 46, 0);
+  state_do_bool(sw, &m_crtc_state.in_hblank);
+  state_do_bool(sw, &m_crtc_state.in_vblank);
+  STATE_DO(sw, m_crtc_state.interlaced_field);
+  STATE_DO(sw, m_crtc_state.interlaced_display_field);
+  STATE_DO(sw, m_crtc_state.active_line_lsb);
 
-  sw.Do(&m_blitter_state);
-  sw.Do(&m_pending_command_ticks);
-  sw.Do(&m_command_total_words);
-  sw.Do(&m_GPUREAD_latch);
+  STATE_DO(sw, m_blitter_state);
+  STATE_DO(sw, m_pending_command_ticks);
+  STATE_DO(sw, m_command_total_words);
+  STATE_DO(sw, m_GPUREAD_latch);
 
-  sw.Do(&m_vram_transfer.x);
-  sw.Do(&m_vram_transfer.y);
-  sw.Do(&m_vram_transfer.width);
-  sw.Do(&m_vram_transfer.height);
-  sw.Do(&m_vram_transfer.col);
-  sw.Do(&m_vram_transfer.row);
+  STATE_DO(sw, m_vram_transfer.x);
+  STATE_DO(sw, m_vram_transfer.y);
+  STATE_DO(sw, m_vram_transfer.width);
+  STATE_DO(sw, m_vram_transfer.height);
+  STATE_DO(sw, m_vram_transfer.col);
+  STATE_DO(sw, m_vram_transfer.row);
 
-  sw.Do(&m_fifo);
-  sw.Do(&m_blit_buffer);
-  sw.Do(&m_blit_remaining_words);
-  sw.Do(&m_render_command.bits);
+  DoStateFIFO(sw, &m_fifo);
+  {
+    /* The words of a transfer or poly-line in progress: their count, then the words. */
+    uint32_t length = static_cast<uint32_t>(m_blit_buffer.size());
+    STATE_DO(sw, length);
+    if (sw->reading)
+      m_blit_buffer.resize(state_check_read_count(sw, length) ? length : 0);
+    STATE_DO_ARRAY(sw, m_blit_buffer.data(), m_blit_buffer.size());
+  }
+  STATE_DO(sw, m_blit_remaining_words);
+  STATE_DO(sw, m_render_command.bits);
 
-  sw.Do(&m_max_run_ahead);
-  sw.Do(&m_fifo_size);
+  STATE_DO(sw, m_max_run_ahead);
+  STATE_DO(sw, m_fifo_size);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* Rederive what the registers determine; a crafted state must not reach outside VRAM. */
     m_draw_mode.mode_reg.bits &= GPUDrawModeReg::MASK;
@@ -272,24 +279,24 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
 
   if (!host_texture)
   {
-    if (!sw.DoMarker("GPU-VRAM"))
+    if (!state_do_marker(sw, "GPU-VRAM"))
       return false;
 
-    if (sw.IsReading())
+    if (sw->reading)
     {
       // Still need a temporary here.
       HeapArray<uint16_t, VRAM_WIDTH * VRAM_HEIGHT> temp;
-      sw.DoBytes(temp.data(), VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
+      state_do_bytes(sw, temp.data(), VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
       UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, temp.data(), false, false);
     }
     else
     {
       ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-      sw.DoBytes(m_vram_ptr, VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
+      state_do_bytes(sw, m_vram_ptr, VRAM_WIDTH * VRAM_HEIGHT * sizeof(uint16_t));
     }
   }
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* A readback in progress takes its words from the VRAM copy on this side, as GP0(C0h) leaves it. */
     if (m_blitter_state == BlitterState::ReadingVRAM)
@@ -303,7 +310,7 @@ bool GPU::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool upda
     UpdateCommandTickEvent();
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void GPU::ResetGraphicsAPIState() {}

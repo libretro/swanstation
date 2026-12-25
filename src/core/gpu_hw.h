@@ -35,7 +35,7 @@ public:
 
   virtual bool Initialize(HostDisplay* host_display) override;
   virtual void Reset(bool clear_vram) override;
-  virtual bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display) override;
+  virtual bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display) override;
 
 protected:
   static constexpr uint32_t VRAM_UPDATE_TEXTURE_BUFFER_SIZE = 4 * 1024 * 1024, VERTEX_BUFFER_SIZE = 4 * 1024 * 1024,

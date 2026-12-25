@@ -33,27 +33,27 @@ void MDEC::Reset()
   SoftReset();
 }
 
-bool MDEC::DoState(StateWrapper& sw)
+bool MDEC::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_status.bits);
-  sw.Do(&m_enable_dma_in);
-  sw.Do(&m_enable_dma_out);
-  sw.Do(&m_data_in_fifo);
-  sw.Do(&m_data_out_fifo);
-  sw.Do(&m_state);
-  sw.Do(&m_remaining_halfwords);
-  sw.Do(&m_iq_uv);
-  sw.Do(&m_iq_y);
-  sw.Do(&m_scale_table);
-  sw.Do(&m_blocks);
-  sw.Do(&m_current_block);
-  sw.Do(&m_current_coefficient);
-  sw.Do(&m_current_q_scale);
-  sw.Do(&m_block_rgb);
+  STATE_DO(sw, m_status.bits);
+  state_do_bool(sw, &m_enable_dma_in);
+  state_do_bool(sw, &m_enable_dma_out);
+  DoStateFIFO(sw, &m_data_in_fifo);
+  DoStateFIFO(sw, &m_data_out_fifo);
+  STATE_DO(sw, m_state);
+  STATE_DO(sw, m_remaining_halfwords);
+  STATE_DO(sw, m_iq_uv);
+  STATE_DO(sw, m_iq_y);
+  STATE_DO(sw, m_scale_table);
+  STATE_DO(sw, m_blocks);
+  STATE_DO(sw, m_current_block);
+  STATE_DO(sw, m_current_coefficient);
+  STATE_DO(sw, m_current_q_scale);
+  STATE_DO(sw, m_block_rgb);
 
   bool block_copy_out_pending = HasPendingBlockCopyOut();
-  sw.Do(&block_copy_out_pending);
-  if (sw.IsReading())
+  state_do_bool(sw, &block_copy_out_pending);
+  if (sw->reading)
   {
     /* A block write-out is only ever in progress with its copy-out scheduled. */
     const bool valid_state =
@@ -69,7 +69,7 @@ bool MDEC::DoState(StateWrapper& sw)
     m_block_copy_out_event->SetState(block_copy_out_pending);
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 uint32_t MDEC::ReadRegister(uint32_t offset)

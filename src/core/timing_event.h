@@ -6,7 +6,7 @@
 
 #include "types.h"
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 // Event callback type. Second parameter is the number of cycles the event was executed "late".
 using TimingEventCallback = void (*)(void* param, TickCount ticks, TickCount ticks_late);
@@ -86,7 +86,7 @@ std::unique_ptr<TimingEvent> CreateTimingEvent(std::string name, TickCount perio
                                                TimingEventCallback callback, void* callback_param, bool activate);
 
 /// Serialization.
-bool DoState(StateWrapper& sw);
+bool DoState(state_wrapper_t* sw);
 
 void RunEvents();
 

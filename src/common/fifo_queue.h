@@ -1,4 +1,5 @@
 #pragma once
+#include "state_wrapper.h"
 #include "types.h"
 #include <algorithm>
 #include <cstdlib>
@@ -211,3 +212,36 @@ public:
     }
   }
 };
+
+/* A queue in a save state: its length, then its values from the oldest on. */
+template<typename T, uint32_t CAPACITY>
+static inline void DoStateFIFO(state_wrapper_t* sw, FIFOQueue<T, CAPACITY>* fifo)
+{
+  uint32_t size = fifo->GetSize();
+  STATE_DO(sw, size);
+
+  if (sw->reading)
+  {
+    fifo->Clear();
+    if (sw->error || size > CAPACITY)
+    {
+      sw->error = true;
+      return;
+    }
+
+    for (uint32_t i = 0; i < size; i++)
+    {
+      T value;
+      STATE_DO(sw, value);
+      fifo->Push(value);
+    }
+  }
+  else
+  {
+    for (uint32_t i = 0; i < size; i++)
+    {
+      T value(fifo->Peek(i));
+      STATE_DO(sw, value);
+    }
+  }
+}

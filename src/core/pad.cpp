@@ -50,12 +50,12 @@ void Pad::Reset()
     m_multitaps[i].Reset();
 }
 
-bool Pad::DoStateController(StateWrapper& sw, uint32_t i)
+bool Pad::DoStateController(state_wrapper_t* sw, uint32_t i)
 {
   ControllerType controller_type = m_controllers[i] ? m_controllers[i]->GetType() : ControllerType::None;
   ControllerType state_controller_type = controller_type;
 
-  sw.Do(&state_controller_type);
+  STATE_DO(sw, state_controller_type);
 
   if (controller_type != state_controller_type)
   {
@@ -74,7 +74,7 @@ bool Pad::DoStateController(StateWrapper& sw, uint32_t i)
   if (state_controller_type == ControllerType::None)
     return true;
 
-  if (!sw.DoMarker("Controller"))
+  if (!state_do_marker(sw, "Controller"))
     return false;
 
   if (auto& controller = m_controllers[i]; controller && controller->GetType() == state_controller_type)
@@ -85,11 +85,11 @@ bool Pad::DoStateController(StateWrapper& sw, uint32_t i)
   return true;
 }
 
-bool Pad::DoStateMemcard(StateWrapper& sw, uint32_t i)
+bool Pad::DoStateMemcard(state_wrapper_t* sw, uint32_t i)
 {
   bool card_present_in_state = static_cast<bool>(m_memory_cards[i]);
 
-  sw.Do(&card_present_in_state);
+  state_do_bool(sw, &card_present_in_state);
 
   if (card_present_in_state && !m_memory_cards[i])
   {
@@ -101,11 +101,11 @@ bool Pad::DoStateMemcard(StateWrapper& sw, uint32_t i)
 
   if (card_present_in_state)
   {
-    if (!sw.DoMarker("MemoryCard") || !card_ptr->DoState(sw))
+    if (!state_do_marker(sw, "MemoryCard") || !card_ptr->DoState(sw))
       return false;
   }
 
-  if (sw.IsWriting())
+  if (!sw->reading)
     return true; // all done as far as writes concerned.
 
   if (card_from_state)
@@ -139,11 +139,11 @@ bool Pad::DoStateMemcard(StateWrapper& sw, uint32_t i)
   return true;
 }
 
-bool Pad::DoState(StateWrapper& sw)
+bool Pad::DoState(state_wrapper_t* sw)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    if ((sw.GetVersion() < 50) && (i >= 2))
+    if ((sw->version < 50) && (i >= 2))
     {
       if (m_controllers[i])
       {
@@ -166,7 +166,7 @@ bool Pad::DoState(StateWrapper& sw)
       return false;
   }
 
-  if (sw.GetVersion() >= 50)
+  if (sw->version >= 50)
   {
     for (uint32_t i = 0; i < NUM_MULTITAPS; i++)
     {
@@ -175,27 +175,27 @@ bool Pad::DoState(StateWrapper& sw)
     }
   }
 
-  sw.Do(&m_state);
-  sw.Do(&m_JOY_CTRL.bits);
-  sw.Do(&m_JOY_STAT.bits);
-  sw.Do(&m_JOY_MODE.bits);
-  sw.Do(&m_JOY_BAUD);
-  sw.Do(&m_receive_buffer);
-  sw.Do(&m_transmit_buffer);
-  sw.Do(&m_receive_buffer_full);
-  sw.Do(&m_transmit_buffer_full);
-  sw.DoEx(&m_active_device, 57, ActiveDevice::None);
-  sw.DoEx(&m_transmit_value, 57, static_cast<uint8_t>(0));
+  STATE_DO(sw, m_state);
+  STATE_DO(sw, m_JOY_CTRL.bits);
+  STATE_DO(sw, m_JOY_STAT.bits);
+  STATE_DO(sw, m_JOY_MODE.bits);
+  STATE_DO(sw, m_JOY_BAUD);
+  STATE_DO(sw, m_receive_buffer);
+  STATE_DO(sw, m_transmit_buffer);
+  state_do_bool(sw, &m_receive_buffer_full);
+  state_do_bool(sw, &m_transmit_buffer_full);
+  STATE_DO_EX(sw, m_active_device, 57, ActiveDevice::None);
+  STATE_DO_EX(sw, m_transmit_value, 57, static_cast<uint8_t>(0));
 
-  if (sw.IsReading() && m_active_device > ActiveDevice::Multitap)
+  if (sw->reading && m_active_device > ActiveDevice::Multitap)
     return false;
 
   /* The transfer event is pending exactly while a byte is on the wire, whatever the system the state
    * is loaded into was doing. */
-  if (sw.IsReading())
+  if (sw->reading)
     m_transfer_event->SetState(IsTransmitting());
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void Pad::SetController(uint32_t slot, std::unique_ptr<Controller> dev)

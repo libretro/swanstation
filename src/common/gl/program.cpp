@@ -1,6 +1,6 @@
 #include "program.h"
-#include "../byte_stream.h"
 #include "../log.h"
+#include <streams/file_stream.h>
 #include "../string_util.h"
 #include <array>
 Log_SetChannel(GL);
@@ -57,16 +57,16 @@ GLuint Program::CompileShader(GLenum type, const std::string_view source)
     {
       Log_ErrorPrintf("Shader failed to compile:\n%s", info_log.c_str());
 
-      std::unique_ptr<ByteStream> ofs = ByteStream_OpenFileStream(
-        StringUtil::StdStringFromFormat("bad_shader_%u.txt", s_next_bad_shader_id++).c_str(),
-        BYTESTREAM_OPEN_CREATE | BYTESTREAM_OPEN_WRITE | BYTESTREAM_OPEN_TRUNCATE);
+      RFILE* const ofs =
+        filestream_open(StringUtil::StdStringFromFormat("bad_shader_%u.txt", s_next_bad_shader_id++).c_str(),
+                        RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
       if (ofs)
       {
-        ofs->Write(sources[0], static_cast<uint32_t>(source_lengths[0]));
         static const char tail[] = "\n\nCompile failed, info log:\n";
-        ofs->Write(tail, sizeof(tail) - 1);
-        ofs->Write(info_log.c_str(), static_cast<uint32_t>(info_log.size()));
-        ofs->Commit();
+        filestream_write(ofs, sources[0], source_lengths[0]);
+        filestream_write(ofs, tail, sizeof(tail) - 1);
+        filestream_write(ofs, info_log.c_str(), static_cast<int64_t>(info_log.size()));
+        filestream_close(ofs);
       }
 
       glDeleteShader(id);

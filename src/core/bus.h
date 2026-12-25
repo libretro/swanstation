@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 namespace Bus {
 
@@ -55,7 +55,7 @@ inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = (RAM_2MB_SIZE + (HOST_PAGE_S
 bool Initialize();
 void Shutdown();
 void Reset();
-bool DoState(StateWrapper& sw);
+bool DoState(state_wrapper_t* sw);
 
 uint8_t* GetFastmemBase();
 void UpdateFastmemViews(CPUFastmemMode mode);

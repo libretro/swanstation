@@ -2,7 +2,6 @@
 #include "bios.h"
 #include "cdrom.h"
 #include "libretro/libretro_audio_stream.h"
-#include "common/byte_stream.h"
 #include "common/file_system.h"
 #include "common/image.h"
 #include "common/log.h"
@@ -508,8 +507,8 @@ void HostInterface::UpdateSoftwareCursor()
 
 void HostInterface::RecreateSystem()
 {
-  std::unique_ptr<ByteStream> stream = ByteStream_CreateGrowableMemoryStream(nullptr, 8 * 1024);
-  if (!System::SaveState(stream.get()) || !stream->SeekAbsolute(0))
+  StateStreamPtr stream(state_stream_new(8 * 1024));
+  if (!stream || !System::SaveState(stream.get()) || !state_stream_seek(stream.get(), 0))
   {
     ReportError("Failed to save state before system recreation. Shutting down.");
     DestroySystem();

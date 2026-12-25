@@ -21,7 +21,7 @@ void NamcoGunCon::Reset()
   m_transfer_state = TransferState::Idle;
 }
 
-bool NamcoGunCon::DoState(StateWrapper& sw, bool apply_input_state)
+bool NamcoGunCon::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
   if (!Controller::DoState(sw, apply_input_state))
     return false;
@@ -29,9 +29,9 @@ bool NamcoGunCon::DoState(StateWrapper& sw, bool apply_input_state)
   uint16_t button_state = m_button_state;
   uint16_t position_x = m_position_x;
   uint16_t position_y = m_position_y;
-  sw.Do(&button_state);
-  sw.Do(&position_x);
-  sw.Do(&position_y);
+  STATE_DO(sw, button_state);
+  STATE_DO(sw, position_x);
+  STATE_DO(sw, position_y);
   if (apply_input_state)
   {
     m_button_state = button_state;
@@ -39,7 +39,7 @@ bool NamcoGunCon::DoState(StateWrapper& sw, bool apply_input_state)
     m_position_y = position_y;
   }
 
-  sw.Do(&m_transfer_state);
+  STATE_DO(sw, m_transfer_state);
   return true;
 }
 

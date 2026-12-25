@@ -25,7 +25,7 @@ void PlayStationMouse::Reset()
   m_transfer_state = TransferState::Idle;
 }
 
-bool PlayStationMouse::DoState(StateWrapper& sw, bool apply_input_state)
+bool PlayStationMouse::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
   if (!Controller::DoState(sw, apply_input_state))
     return false;
@@ -33,9 +33,9 @@ bool PlayStationMouse::DoState(StateWrapper& sw, bool apply_input_state)
   uint16_t button_state = m_button_state;
   uint8_t delta_x = m_delta_x;
   uint8_t delta_y = m_delta_y;
-  sw.Do(&button_state);
-  sw.Do(&delta_x);
-  sw.Do(&delta_y);
+  STATE_DO(sw, button_state);
+  STATE_DO(sw, delta_x);
+  STATE_DO(sw, delta_y);
   if (apply_input_state)
   {
     m_button_state = button_state;
@@ -43,7 +43,7 @@ bool PlayStationMouse::DoState(StateWrapper& sw, bool apply_input_state)
     m_delta_y = delta_y;
   }
 
-  sw.Do(&m_transfer_state);
+  STATE_DO(sw, m_transfer_state);
   return true;
 }
 

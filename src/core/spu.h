@@ -6,7 +6,7 @@
 #include <array>
 #include <memory>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 namespace Common {
 }
@@ -26,7 +26,7 @@ public:
   void CPUClockChanged();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   uint16_t ReadRegister(uint32_t offset);
   void WriteRegister(uint32_t offset, uint16_t value);

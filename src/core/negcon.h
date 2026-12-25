@@ -38,7 +38,7 @@ public:
   ControllerType GetType() const override;
 
   void Reset() override;
-  bool DoState(StateWrapper& sw, bool apply_input_state) override;
+  bool DoState(state_wrapper_t* sw, bool apply_input_state) override;
 
   void SetAxisState(int32_t axis_code, float value) override;
 

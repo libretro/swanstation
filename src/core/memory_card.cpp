@@ -1,5 +1,4 @@
 #include "memory_card.h"
-#include "common/byte_stream.h"
 #include "common/file_system.h"
 #include "common/log.h"
 #include "common/state_wrapper.h"
@@ -50,24 +49,24 @@ void MemoryCard::Reset()
   m_FLAG.no_write_yet = true;
 }
 
-bool MemoryCard::DoState(StateWrapper& sw)
+bool MemoryCard::DoState(state_wrapper_t* sw)
 {
-  if (sw.IsReading())
+  if (sw->reading)
     SaveIfChanged(true);
 
-  sw.Do(&m_state);
-  sw.Do(&m_FLAG.bits);
-  sw.Do(&m_address);
-  sw.Do(&m_sector_offset);
-  sw.Do(&m_checksum);
-  sw.Do(&m_last_byte);
-  sw.Do(&m_data);
-  sw.Do(&m_changed);
+  STATE_DO(sw, m_state);
+  STATE_DO(sw, m_FLAG.bits);
+  STATE_DO(sw, m_address);
+  STATE_DO(sw, m_sector_offset);
+  STATE_DO(sw, m_checksum);
+  STATE_DO(sw, m_last_byte);
+  STATE_DO(sw, m_data);
+  state_do_bool(sw, &m_changed);
 
-  if (sw.IsReading() && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
+  if (sw->reading && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
     return false;
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void MemoryCard::ResetTransferState()

@@ -36,7 +36,7 @@ public:
   ControllerType GetType() const override;
 
   void Reset() override;
-  bool DoState(StateWrapper& sw, bool apply_input_state) override;
+  bool DoState(state_wrapper_t* sw, bool apply_input_state) override;
 
   void SetButtonState(int32_t button_code, bool pressed) override;
   uint32_t GetButtonStateBits() const override;

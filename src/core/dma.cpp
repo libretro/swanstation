@@ -67,23 +67,23 @@ void DMA::ClearState()
   m_halt_ticks_remaining = 0;
 }
 
-bool DMA::DoState(StateWrapper& sw)
+bool DMA::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_halt_ticks_remaining);
+  STATE_DO(sw, m_halt_ticks_remaining);
 
   for (uint32_t i = 0; i < NUM_CHANNELS; i++)
   {
     ChannelState& cs = m_state[i];
-    sw.Do(&cs.base_address);
-    sw.Do(&cs.block_control.bits);
-    sw.Do(&cs.channel_control.bits);
-    sw.Do(&cs.request);
+    STATE_DO(sw, cs.base_address);
+    STATE_DO(sw, cs.block_control.bits);
+    STATE_DO(sw, cs.channel_control.bits);
+    state_do_bool(sw, &cs.request);
   }
 
-  sw.Do(&m_DPCR.bits);
-  sw.Do(&m_DICR.bits);
+  STATE_DO(sw, m_DPCR.bits);
+  STATE_DO(sw, m_DICR.bits);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     if (m_halt_ticks_remaining > 0)
       m_unhalt_event->SetIntervalAndSchedule(m_halt_ticks_remaining);
@@ -91,7 +91,7 @@ bool DMA::DoState(StateWrapper& sw)
       m_unhalt_event->Deactivate();
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 uint32_t DMA::ReadRegister(uint32_t offset)

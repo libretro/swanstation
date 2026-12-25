@@ -10,7 +10,6 @@
 
 #include "string.h"
 
-class ByteStream;
 
 #ifdef _WIN32
 #define FS_OSPATH_SEPARATOR_CHARACTER '\\'
@@ -58,8 +57,6 @@ std::string_view GetFileTitleFromPath(const std::string_view& path);
 // search for files
 bool FindFiles(const char* Path, const char* Pattern, uint32_t Flags, FindResultsArray* pResults);
 
-// open files
-std::unique_ptr<ByteStream> OpenFile(const char* FileName, uint32_t Flags);
 
 /// A whole file, read-only, for as long as it is held: the VFS's mapping of
 /// it where there is one, so nothing is read or copied ahead of use, and a

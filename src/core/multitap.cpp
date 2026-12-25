@@ -31,17 +31,17 @@ void Multitap::SetEnable(bool enable, uint32_t base_index)
   }
 }
 
-bool Multitap::DoState(StateWrapper& sw)
+bool Multitap::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_transfer_state);
-  sw.Do(&m_selected_slot);
-  sw.Do(&m_controller_transfer_step);
-  sw.Do(&m_invalid_transfer_all_command);
-  sw.Do(&m_transfer_all_controllers);
-  sw.Do(&m_current_controller_done);
-  sw.Do(&m_transfer_buffer);
+  STATE_DO(sw, m_transfer_state);
+  STATE_DO(sw, m_selected_slot);
+  STATE_DO(sw, m_controller_transfer_step);
+  state_do_bool(sw, &m_invalid_transfer_all_command);
+  state_do_bool(sw, &m_transfer_all_controllers);
+  state_do_bool(sw, &m_current_controller_done);
+  STATE_DO(sw, m_transfer_buffer);
 
-  if (sw.IsReading() &&
+  if (sw->reading &&
       (m_transfer_state > TransferState::AllControllers || m_selected_slot >= 4 ||
        m_controller_transfer_step >= m_transfer_buffer.size()))
   {
@@ -50,7 +50,7 @@ bool Multitap::DoState(StateWrapper& sw)
     return false;
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void Multitap::ResetTransferState()

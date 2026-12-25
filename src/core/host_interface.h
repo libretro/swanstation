@@ -13,7 +13,6 @@
 
 
 class LibretroAudioStream;
-class ByteStream;
 class HostDisplay;
 class GameList;
 

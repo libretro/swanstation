@@ -23,17 +23,17 @@ void NeGcon::Reset()
   m_transfer_state = TransferState::Idle;
 }
 
-bool NeGcon::DoState(StateWrapper& sw, bool apply_input_state)
+bool NeGcon::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
   if (!Controller::DoState(sw, apply_input_state))
     return false;
 
   uint16_t button_state = m_button_state;
-  sw.Do(&button_state);
+  STATE_DO(sw, button_state);
   if (apply_input_state)
     m_button_state = button_state;
 
-  sw.Do(&m_transfer_state);
+  STATE_DO(sw, m_transfer_state);
   return true;
 }
 

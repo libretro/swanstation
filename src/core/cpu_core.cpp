@@ -71,50 +71,50 @@ void Reset()
   SetPC(RESET_VECTOR);
 }
 
-bool DoState(StateWrapper& sw)
+bool DoState(state_wrapper_t* sw)
 {
-  sw.Do(&g_state.pending_ticks);
-  sw.Do(&g_state.downcount);
-  sw.DoArray(g_state.regs.r, countof(g_state.regs.r));
-  sw.Do(&g_state.cop0_regs.BPC);
-  sw.Do(&g_state.cop0_regs.BDA);
-  sw.Do(&g_state.cop0_regs.TAR);
-  sw.Do(&g_state.cop0_regs.BadVaddr);
-  sw.Do(&g_state.cop0_regs.BDAM);
-  sw.Do(&g_state.cop0_regs.BPCM);
-  sw.Do(&g_state.cop0_regs.EPC);
-  sw.Do(&g_state.cop0_regs.PRID);
-  sw.Do(&g_state.cop0_regs.sr.bits);
-  sw.Do(&g_state.cop0_regs.cause.bits);
-  sw.Do(&g_state.cop0_regs.dcic.bits);
-  sw.Do(&g_state.next_instruction.bits);
-  sw.Do(&g_state.current_instruction.bits);
-  sw.Do(&g_state.current_instruction_pc);
-  sw.Do(&g_state.current_instruction_in_branch_delay_slot);
-  sw.Do(&g_state.current_instruction_was_branch_taken);
-  sw.Do(&g_state.next_instruction_is_branch_delay_slot);
-  sw.Do(&g_state.branch_was_taken);
-  sw.Do(&g_state.exception_raised);
-  sw.Do(&g_state.interrupt_delay);
-  sw.Do(&g_state.load_delay_reg);
-  sw.Do(&g_state.load_delay_value);
-  sw.Do(&g_state.next_load_delay_reg);
-  sw.Do(&g_state.next_load_delay_value);
-  sw.Do(&g_state.cache_control.bits);
-  sw.DoBytes(g_state.dcache.data(), g_state.dcache.size());
+  STATE_DO(sw, g_state.pending_ticks);
+  STATE_DO(sw, g_state.downcount);
+  STATE_DO_ARRAY(sw, g_state.regs.r, countof(g_state.regs.r));
+  STATE_DO(sw, g_state.cop0_regs.BPC);
+  STATE_DO(sw, g_state.cop0_regs.BDA);
+  STATE_DO(sw, g_state.cop0_regs.TAR);
+  STATE_DO(sw, g_state.cop0_regs.BadVaddr);
+  STATE_DO(sw, g_state.cop0_regs.BDAM);
+  STATE_DO(sw, g_state.cop0_regs.BPCM);
+  STATE_DO(sw, g_state.cop0_regs.EPC);
+  STATE_DO(sw, g_state.cop0_regs.PRID);
+  STATE_DO(sw, g_state.cop0_regs.sr.bits);
+  STATE_DO(sw, g_state.cop0_regs.cause.bits);
+  STATE_DO(sw, g_state.cop0_regs.dcic.bits);
+  STATE_DO(sw, g_state.next_instruction.bits);
+  STATE_DO(sw, g_state.current_instruction.bits);
+  STATE_DO(sw, g_state.current_instruction_pc);
+  state_do_bool(sw, &g_state.current_instruction_in_branch_delay_slot);
+  state_do_bool(sw, &g_state.current_instruction_was_branch_taken);
+  state_do_bool(sw, &g_state.next_instruction_is_branch_delay_slot);
+  state_do_bool(sw, &g_state.branch_was_taken);
+  state_do_bool(sw, &g_state.exception_raised);
+  state_do_bool(sw, &g_state.interrupt_delay);
+  STATE_DO(sw, g_state.load_delay_reg);
+  STATE_DO(sw, g_state.load_delay_value);
+  STATE_DO(sw, g_state.next_load_delay_reg);
+  STATE_DO(sw, g_state.next_load_delay_value);
+  STATE_DO(sw, g_state.cache_control.bits);
+  state_do_bytes(sw, g_state.dcache.data(), g_state.dcache.size());
 
   if (!GTE::DoState(sw))
     return false;
 
-  if (sw.GetVersion() < 48)
+  if (sw->version < 48)
     ClearICache();
   else
   {
-    sw.Do(&g_state.icache_tags);
-    sw.Do(&g_state.icache_data);
+    STATE_DO(sw, g_state.icache_tags);
+    STATE_DO(sw, g_state.icache_data);
   }
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     /* Execution never leaves the PC unaligned (a jump there raises an address error first); the
      * recompiler's block lookup relies on it. Pending ticks are consumed at every event, so they
@@ -130,7 +130,7 @@ bool DoState(StateWrapper& sw)
     g_state.gte_completion_tick = 0;
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void UpdateFastmemBase()

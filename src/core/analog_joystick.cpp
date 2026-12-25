@@ -26,19 +26,19 @@ void AnalogJoystick::Reset()
   m_transfer_state = TransferState::Idle;
 }
 
-bool AnalogJoystick::DoState(StateWrapper& sw, bool apply_input_state)
+bool AnalogJoystick::DoState(state_wrapper_t* sw, bool apply_input_state)
 {
   if (!Controller::DoState(sw, apply_input_state))
     return false;
 
   const bool old_analog_mode = m_analog_mode;
 
-  sw.Do(&m_analog_mode);
+  state_do_bool(sw, &m_analog_mode);
 
   uint16_t button_state = m_button_state;
   std::array<uint8_t, static_cast<uint8_t>(Axis::Count)> axis_state = m_axis_state;
-  sw.Do(&button_state);
-  sw.Do(&axis_state);
+  STATE_DO(sw, button_state);
+  STATE_DO(sw, axis_state);
 
   if (apply_input_state)
   {
@@ -46,9 +46,9 @@ bool AnalogJoystick::DoState(StateWrapper& sw, bool apply_input_state)
     m_axis_state = axis_state;
   }
 
-  sw.Do(&m_transfer_state);
+  STATE_DO(sw, m_transfer_state);
 
-  if (sw.IsReading() && (old_analog_mode != m_analog_mode))
+  if (sw->reading && (old_analog_mode != m_analog_mode))
   {
     g_host_interface->AddFormattedOSDMessage(
       5.0f,

@@ -504,14 +504,14 @@ void GPU_HW_D3D11::Reset(bool clear_vram)
     ClearFramebuffer();
 }
 
-bool GPU_HW_D3D11::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
+bool GPU_HW_D3D11::DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display)
 {
   if (host_texture)
   {
     ComPtr<ID3D11Resource> resource;
 
     HostDisplayTexture* tex = *host_texture;
-    if (sw.IsReading())
+    if (sw->reading)
     {
       if (tex->GetWidth() != m_vram_texture.GetWidth() || tex->GetHeight() != m_vram_texture.GetHeight() ||
           tex->GetSamples() != m_vram_texture.GetSamples())

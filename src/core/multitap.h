@@ -15,7 +15,7 @@ public:
   void SetEnable(bool enable, uint32_t base_index);
   ALWAYS_INLINE bool IsEnabled() const { return m_enabled; };
 
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   void ResetTransferState();
   bool Transfer(const uint8_t data_in, uint8_t* data_out);

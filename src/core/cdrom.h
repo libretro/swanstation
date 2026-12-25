@@ -12,7 +12,7 @@
 #include <tuple>
 #include <vector>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 class TimingEvent;
 
 class CDROM final
@@ -24,7 +24,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   bool HasMedia() const { return m_reader.HasMedia(); }
   const char* GetMediaFileName() const { return m_reader.GetMediaFileName(); }

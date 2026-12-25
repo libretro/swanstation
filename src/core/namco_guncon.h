@@ -24,7 +24,7 @@ public:
   ControllerType GetType() const override;
 
   void Reset() override;
-  bool DoState(StateWrapper& sw, bool apply_input_state) override;
+  bool DoState(state_wrapper_t* sw, bool apply_input_state) override;
   void LoadSettings(const char* section) override;
   bool GetSoftwareCursor(const Common::RGBA8Image** image, float* image_scale) override;
 

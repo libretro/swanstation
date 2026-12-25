@@ -58,7 +58,7 @@ namespace System {
 struct MemorySaveState
 {
   std::unique_ptr<HostDisplayTexture> vram_texture;
-  std::unique_ptr<GrowableMemoryByteStream> state_stream;
+  StateStreamPtr state_stream;
 };
 
 static bool SaveMemoryState(MemorySaveState* mss);
@@ -76,9 +76,9 @@ static std::string GetGameHashCodeForImage(cd_image_t* cdi);
 static std::string GetExecutableNameForImage(cd_image_t* cdi);
 static void UpdatePerGameMemoryCards();
 
-static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display, bool is_memory_state,
+static bool DoLoadState(state_stream_t* stream, bool force_software_renderer, bool update_display, bool is_memory_state,
                         const char* media_path = nullptr, uint32_t media_subimage_index = 0);
-static bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state);
+static bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state);
 static void DoRunFrame();
 static bool CreateGPU(GPURenderer renderer);
 
@@ -481,9 +481,11 @@ bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
   g_gpu->RestoreGraphicsAPIState();
 
   // save current state
-  std::unique_ptr<ByteStream> state_stream = ByteStream_CreateGrowableMemoryStream();
-  StateWrapper sw(state_stream.get(), StateWrapper::Mode::Write, SAVE_STATE_VERSION);
-  const bool state_valid = g_gpu->DoState(sw, nullptr, false) && TimingEvents::DoState(sw);
+  StateStreamPtr state_stream(state_stream_new(0));
+  state_wrapper_t wrapper;
+  state_wrapper_t* const sw = &wrapper;
+  STATE_WRAPPER_INIT(sw, state_stream.get(), false, SAVE_STATE_VERSION);
+  const bool state_valid = state_stream && g_gpu->DoState(sw, nullptr, false) && TimingEvents::DoState(sw);
   if (!state_valid)
     Log_ErrorPrintf("Failed to save old GPU state when switching renderers");
 
@@ -500,8 +502,8 @@ bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
 
   if (state_valid)
   {
-    state_stream->SeekAbsolute(0);
-    sw.SetMode(StateWrapper::Mode::Read);
+    state_stream_seek(state_stream.get(), 0);
+    sw->reading = true;
     g_gpu->RestoreGraphicsAPIState();
     g_gpu->DoState(sw, nullptr, update_display);
     TimingEvents::DoState(sw);
@@ -868,19 +870,19 @@ bool CreateGPU(GPURenderer renderer)
   return true;
 }
 
-bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state)
+bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state)
 {
-  if (!sw.DoMarker("System"))
+  if (!state_do_marker(sw, "System"))
     return false;
 
-  sw.Do(&s_region);
-  sw.Do(&s_frame_number);
-  sw.Do(&s_internal_frame_number);
+  STATE_DO(sw, s_region);
+  STATE_DO(sw, s_frame_number);
+  STATE_DO(sw, s_internal_frame_number);
 
-  if (!sw.DoMarker("CPU") || !CPU::DoState(sw))
+  if (!state_do_marker(sw, "CPU") || !CPU::DoState(sw))
     return false;
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     if (is_memory_state)
       CPU::CodeCache::InvalidateAll();
@@ -890,63 +892,63 @@ bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_di
 
   // only reset pgxp if we're not runahead-rollbacking. the value checks will save us from broken rendering, and it
   // saves using imprecise values for a frame in 30fps games.
-  if (sw.IsReading() && g_settings.gpu_pgxp_enable && !is_memory_state)
+  if (sw->reading && g_settings.gpu_pgxp_enable && !is_memory_state)
     PGXP::Reset();
 
-  if (!sw.DoMarker("Bus") || !Bus::DoState(sw))
+  if (!state_do_marker(sw, "Bus") || !Bus::DoState(sw))
     return false;
 
-  if (!sw.DoMarker("DMA") || !g_dma.DoState(sw))
+  if (!state_do_marker(sw, "DMA") || !g_dma.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("InterruptController") || !g_interrupt_controller.DoState(sw))
+  if (!state_do_marker(sw, "InterruptController") || !g_interrupt_controller.DoState(sw))
     return false;
 
   g_gpu->RestoreGraphicsAPIState();
-  const bool gpu_result = sw.DoMarker("GPU") && g_gpu->DoState(sw, host_texture, update_display);
+  const bool gpu_result = state_do_marker(sw, "GPU") && g_gpu->DoState(sw, host_texture, update_display);
   g_gpu->ResetGraphicsAPIState();
   if (!gpu_result)
     return false;
 
-  if (!sw.DoMarker("CDROM") || !g_cdrom.DoState(sw))
+  if (!state_do_marker(sw, "CDROM") || !g_cdrom.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Pad") || !g_pad.DoState(sw))
+  if (!state_do_marker(sw, "Pad") || !g_pad.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Timers") || !g_timers.DoState(sw))
+  if (!state_do_marker(sw, "Timers") || !g_timers.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("SPU") || !g_spu.DoState(sw))
+  if (!state_do_marker(sw, "SPU") || !g_spu.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("MDEC") || !g_mdec.DoState(sw))
+  if (!state_do_marker(sw, "MDEC") || !g_mdec.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("SIO") || !g_sio.DoState(sw))
+  if (!state_do_marker(sw, "SIO") || !g_sio.DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Events") || !TimingEvents::DoState(sw))
+  if (!state_do_marker(sw, "Events") || !TimingEvents::DoState(sw))
     return false;
 
-  if (!sw.DoMarker("Overclock"))
+  if (!state_do_marker(sw, "Overclock"))
     return false;
 
   bool cpu_overclock_active = g_settings.cpu_overclock_active;
   uint32_t cpu_overclock_numerator = g_settings.cpu_overclock_numerator;
   uint32_t cpu_overclock_denominator = g_settings.cpu_overclock_denominator;
-  sw.Do(&cpu_overclock_active);
-  sw.Do(&cpu_overclock_numerator);
-  sw.Do(&cpu_overclock_denominator);
+  state_do_bool(sw, &cpu_overclock_active);
+  STATE_DO(sw, cpu_overclock_numerator);
+  STATE_DO(sw, cpu_overclock_denominator);
 
-  if (sw.IsReading() && (cpu_overclock_active != g_settings.cpu_overclock_active ||
+  if (sw->reading && (cpu_overclock_active != g_settings.cpu_overclock_active ||
                          (cpu_overclock_active && (g_settings.cpu_overclock_numerator != cpu_overclock_numerator ||
                                                    g_settings.cpu_overclock_denominator != cpu_overclock_denominator))))
   {
     UpdateOverclock();
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void Reset()
@@ -977,7 +979,7 @@ void Reset()
   g_gpu->ResetGraphicsAPIState();
 }
 
-bool LoadState(ByteStream* state, bool is_memory_state, bool restore_on_failure, const char* media_path,
+bool LoadState(state_stream_t* state, bool is_memory_state, bool restore_on_failure, const char* media_path,
                uint32_t media_subimage_index)
 {
   if (IsShutdown())
@@ -994,25 +996,24 @@ bool LoadState(ByteStream* state, bool is_memory_state, bool restore_on_failure,
 
   /* A state rejected part way through leaves the sections before it loaded and the failing one half
    * loaded; save the running state first so a failed load leaves it untouched. */
-  static std::unique_ptr<GrowableMemoryByteStream> s_backup;
+  static StateStreamPtr s_backup;
   if (!s_backup)
-    s_backup = ByteStream_CreateGrowableMemoryStream(nullptr, MAX_SAVE_STATE_SIZE);
-  s_backup->SeekAbsolute(0);
-  const bool have_backup = SaveState(s_backup.get());
+    s_backup.reset(state_stream_new(MAX_SAVE_STATE_SIZE));
+  const bool have_backup = s_backup && state_stream_seek(s_backup.get(), 0) && SaveState(s_backup.get());
 
   if (DoLoadState(state, false, false, is_memory_state, media_path, media_subimage_index))
     return true;
 
-  if (!have_backup || !s_backup->SeekAbsolute(0) || !DoLoadState(s_backup.get(), false, false, false))
+  if (!have_backup || !state_stream_seek(s_backup.get(), 0) || !DoLoadState(s_backup.get(), false, false, false))
     Reset();
   return false;
 }
 
-bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_display, bool is_memory_state,
+bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool update_display, bool is_memory_state,
                  const char* media_path, uint32_t media_subimage_index)
 {
   SAVE_STATE_HEADER header;
-  if (!state->Read2(&header, sizeof(header)))
+  if (!state_stream_read(state, &header, sizeof(header)))
     return false;
 
   if (header.magic != SAVE_STATE_MAGIC)
@@ -1053,11 +1054,11 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
   {
     if (!media_path)
     {
-      if (header.media_filename_length > state->GetSize())
+      if (header.media_filename_length > state->size)
         return false;
       media_filename_storage.resize(header.media_filename_length);
-      if (!state->SeekAbsolute(header.offset_to_media_filename) ||
-          !state->Read2(media_filename_storage.data(), header.media_filename_length))
+      if (!state_stream_seek(state, header.offset_to_media_filename) ||
+          !state_stream_read(state, media_filename_storage.data(), header.media_filename_length))
       {
         return false;
       }
@@ -1142,10 +1143,12 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     return false;
   }
 
-  if (!state->SeekAbsolute(header.offset_to_data))
+  if (!state_stream_seek(state, header.offset_to_data))
     return false;
 
-  StateWrapper sw(state, StateWrapper::Mode::Read, header.version);
+  state_wrapper_t wrapper;
+  state_wrapper_t* const sw = &wrapper;
+  STATE_WRAPPER_INIT(sw, state, true, header.version);
   if (!DoState(sw, nullptr, update_display, is_memory_state))
     return false;
 
@@ -1155,15 +1158,15 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
   return true;
 }
 
-bool SaveState(ByteStream* state)
+bool SaveState(state_stream_t* state)
 {
   if (IsShutdown())
     return false;
 
   SAVE_STATE_HEADER header = {};
 
-  const uint64_t header_position = state->GetPosition();
-  if (!state->Write2(&header, sizeof(header)))
+  const size_t header_position = state->position;
+  if (!state_stream_write(state, &header, sizeof(header)))
     return false;
 
   // fill in header
@@ -1175,20 +1178,22 @@ bool SaveState(ByteStream* state)
   if (g_cdrom.HasMedia())
   {
     const char* const media_filename = g_cdrom.GetMediaFileName();
-    header.offset_to_media_filename = static_cast<uint32_t>(state->GetPosition());
+    header.offset_to_media_filename = static_cast<uint32_t>(state->position);
     header.media_filename_length = static_cast<uint32_t>(std::strlen(media_filename));
     header.media_subimage_index = g_cdrom.GetMedia()->has_sub_images ? cd_image_get_current_sub_image(g_cdrom.GetMedia()) : 0;
-    if (header.media_filename_length != 0 && !state->Write2(media_filename, header.media_filename_length, nullptr))
+    if (header.media_filename_length != 0 && !state_stream_write(state, media_filename, header.media_filename_length))
       return false;
   }
 
   // write data
   {
-    header.offset_to_data = static_cast<uint32_t>(state->GetPosition());
+    header.offset_to_data = static_cast<uint32_t>(state->position);
 
     g_gpu->RestoreGraphicsAPIState();
 
-    StateWrapper sw(state, StateWrapper::Mode::Write, SAVE_STATE_VERSION);
+    state_wrapper_t wrapper;
+    state_wrapper_t* const sw = &wrapper;
+    STATE_WRAPPER_INIT(sw, state, false, SAVE_STATE_VERSION);
     const bool result = DoState(sw, nullptr, false, false);
 
     g_gpu->ResetGraphicsAPIState();
@@ -1197,13 +1202,13 @@ bool SaveState(ByteStream* state)
       return false;
 
     header.data_compression_type = 0;
-    header.data_uncompressed_size = static_cast<uint32_t>(state->GetPosition() - header.offset_to_data);
+    header.data_uncompressed_size = static_cast<uint32_t>(state->position - header.offset_to_data);
   }
 
   // re-write header
-  const uint64_t end_position = state->GetPosition();
-  if (!state->SeekAbsolute(header_position) || !state->Write2(&header, sizeof(header)) ||
-      !state->SeekAbsolute(end_position))
+  const size_t end_position = state->position;
+  if (!state_stream_seek(state, header_position) || !state_stream_write(state, &header, sizeof(header)) ||
+      !state_stream_seek(state, end_position))
   {
     return false;
   }
@@ -1841,9 +1846,11 @@ void UpdateMemorySaveStateSettings()
 
 bool LoadMemoryState(const MemorySaveState& mss)
 {
-  mss.state_stream->SeekAbsolute(0);
+  state_stream_seek(mss.state_stream.get(), 0);
 
-  StateWrapper sw(mss.state_stream.get(), StateWrapper::Mode::Read, SAVE_STATE_VERSION);
+  state_wrapper_t wrapper;
+  state_wrapper_t* const sw = &wrapper;
+  STATE_WRAPPER_INIT(sw, mss.state_stream.get(), true, SAVE_STATE_VERSION);
   HostDisplayTexture* host_texture = mss.vram_texture.get();
   if (!DoState(sw, &host_texture, true, true))
   {
@@ -1858,12 +1865,16 @@ bool LoadMemoryState(const MemorySaveState& mss)
 bool SaveMemoryState(MemorySaveState* mss)
 {
   if (!mss->state_stream)
-    mss->state_stream = std::make_unique<GrowableMemoryByteStream>(nullptr, MAX_SAVE_STATE_SIZE);
+    mss->state_stream.reset(state_stream_new(MAX_SAVE_STATE_SIZE));
   else
-    mss->state_stream->SeekAbsolute(0);
+    state_stream_seek(mss->state_stream.get(), 0);
+  if (!mss->state_stream)
+    return false;
 
   HostDisplayTexture* host_texture = mss->vram_texture.release();
-  StateWrapper sw(mss->state_stream.get(), StateWrapper::Mode::Write, SAVE_STATE_VERSION);
+  state_wrapper_t wrapper;
+  state_wrapper_t* const sw = &wrapper;
+  STATE_WRAPPER_INIT(sw, mss->state_stream.get(), false, SAVE_STATE_VERSION);
   if (!DoState(sw, &host_texture, false, true))
   {
     Log_ErrorPrint("Failed to create runahead memory state.");

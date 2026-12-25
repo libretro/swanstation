@@ -222,73 +222,73 @@ void CDROM::SoftReset(TickCount ticks_late)
   }
 }
 
-bool CDROM::DoState(StateWrapper& sw)
+bool CDROM::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_command);
-  sw.DoEx(&m_command_second_response, 53, Command::None);
-  sw.Do(&m_drive_state);
-  sw.Do(&m_status.bits);
-  sw.Do(&m_secondary_status.bits);
+  STATE_DO(sw, m_command);
+  STATE_DO_EX(sw, m_command_second_response, 53, Command::None);
+  STATE_DO(sw, m_drive_state);
+  STATE_DO(sw, m_status.bits);
+  STATE_DO(sw, m_secondary_status.bits);
   /* Media is restored before this runs; older states imply an open tray when empty. */
-  sw.DoEx(&m_shell_open, 56, !HasMedia());
-  sw.Do(&m_mode.bits);
+  STATE_DO_BOOL_EX(sw, m_shell_open, 56, !HasMedia());
+  STATE_DO(sw, m_mode.bits);
 
   bool current_double_speed = m_mode.double_speed;
-  sw.Do(&current_double_speed);
+  state_do_bool(sw, &current_double_speed);
 
-  sw.Do(&m_interrupt_enable_register);
-  sw.Do(&m_interrupt_flag_register);
-  sw.Do(&m_pending_async_interrupt);
-  sw.DoPOD(&m_setloc_position);
-  sw.Do(&m_current_lba);
-  sw.Do(&m_seek_start_lba);
-  sw.Do(&m_seek_end_lba);
-  sw.DoEx(&m_physical_lba, 49, m_current_lba);
-  sw.DoEx(&m_physical_lba_update_tick, 49, static_cast<uint32_t>(0));
-  sw.DoEx(&m_physical_lba_update_carry, 54, static_cast<uint32_t>(0));
-  sw.Do(&m_setloc_pending);
-  sw.Do(&m_read_after_seek);
-  sw.Do(&m_play_after_seek);
-  sw.Do(&m_muted);
-  sw.Do(&m_adpcm_muted);
-  sw.Do(&m_xa_filter_file_number);
-  sw.Do(&m_xa_filter_channel_number);
-  sw.Do(&m_xa_current_file_number);
-  sw.Do(&m_xa_current_channel_number);
-  sw.Do(&m_xa_current_set);
-  sw.DoBytes(&m_last_sector_header, sizeof(m_last_sector_header));
-  sw.DoBytes(&m_last_sector_subheader, sizeof(m_last_sector_subheader));
-  sw.Do(&m_last_sector_header_valid);
-  sw.DoBytes(&m_last_subq, sizeof(m_last_subq));
-  sw.Do(&m_last_cdda_report_frame_nibble);
-  sw.Do(&m_play_track_number_bcd);
-  sw.Do(&m_async_command_parameter);
+  STATE_DO(sw, m_interrupt_enable_register);
+  STATE_DO(sw, m_interrupt_flag_register);
+  STATE_DO(sw, m_pending_async_interrupt);
+  STATE_DO(sw, m_setloc_position);
+  STATE_DO(sw, m_current_lba);
+  STATE_DO(sw, m_seek_start_lba);
+  STATE_DO(sw, m_seek_end_lba);
+  STATE_DO_EX(sw, m_physical_lba, 49, m_current_lba);
+  STATE_DO_EX(sw, m_physical_lba_update_tick, 49, static_cast<uint32_t>(0));
+  STATE_DO_EX(sw, m_physical_lba_update_carry, 54, static_cast<uint32_t>(0));
+  state_do_bool(sw, &m_setloc_pending);
+  state_do_bool(sw, &m_read_after_seek);
+  state_do_bool(sw, &m_play_after_seek);
+  state_do_bool(sw, &m_muted);
+  state_do_bool(sw, &m_adpcm_muted);
+  STATE_DO(sw, m_xa_filter_file_number);
+  STATE_DO(sw, m_xa_filter_channel_number);
+  STATE_DO(sw, m_xa_current_file_number);
+  STATE_DO(sw, m_xa_current_channel_number);
+  STATE_DO(sw, m_xa_current_set);
+  state_do_bytes(sw, &m_last_sector_header, sizeof(m_last_sector_header));
+  state_do_bytes(sw, &m_last_sector_subheader, sizeof(m_last_sector_subheader));
+  state_do_bool(sw, &m_last_sector_header_valid);
+  state_do_bytes(sw, &m_last_subq, sizeof(m_last_subq));
+  STATE_DO(sw, m_last_cdda_report_frame_nibble);
+  STATE_DO(sw, m_play_track_number_bcd);
+  STATE_DO(sw, m_async_command_parameter);
 
-  sw.DoEx(&m_fast_forward_rate, 49, static_cast<int8_t>(0));
+  STATE_DO_EX(sw, m_fast_forward_rate, 49, static_cast<int8_t>(0));
 
-  sw.Do(&m_cd_audio_volume_matrix);
-  sw.Do(&m_next_cd_audio_volume_matrix);
-  sw.Do(&m_xa_last_samples);
-  sw.Do(&m_xa_resample_ring_buffer);
-  sw.Do(&m_xa_resample_p);
-  sw.Do(&m_xa_resample_sixstep);
-  sw.Do(&m_param_fifo);
-  sw.Do(&m_response_fifo);
-  sw.Do(&m_async_response_fifo);
-  sw.Do(&m_data_fifo);
+  STATE_DO(sw, m_cd_audio_volume_matrix);
+  STATE_DO(sw, m_next_cd_audio_volume_matrix);
+  STATE_DO(sw, m_xa_last_samples);
+  STATE_DO(sw, m_xa_resample_ring_buffer);
+  STATE_DO(sw, m_xa_resample_p);
+  STATE_DO(sw, m_xa_resample_sixstep);
+  DoStateFIFO(sw, &m_param_fifo);
+  DoStateFIFO(sw, &m_response_fifo);
+  DoStateFIFO(sw, &m_async_response_fifo);
+  DoStateFIFO(sw, &m_data_fifo);
 
-  sw.Do(&m_current_read_sector_buffer);
-  sw.Do(&m_current_write_sector_buffer);
+  STATE_DO(sw, m_current_read_sector_buffer);
+  STATE_DO(sw, m_current_write_sector_buffer);
   for (uint32_t i = 0; i < NUM_SECTOR_BUFFERS; i++)
   {
-    sw.Do(&m_sector_buffers[i].data);
-    sw.Do(&m_sector_buffers[i].size);
+    state_do_bytes(sw, m_sector_buffers[i].data.data(), m_sector_buffers[i].data.size());
+    STATE_DO(sw, m_sector_buffers[i].size);
   }
 
-  sw.Do(&m_audio_fifo);
-  sw.Do(&m_requested_lba);
+  DoStateFIFO(sw, &m_audio_fifo);
+  STATE_DO(sw, m_requested_lba);
 
-  if (sw.IsReading())
+  if (sw->reading)
   {
     if (m_xa_resample_p >= XA_RESAMPLE_RING_BUFFER_SIZE || m_current_read_sector_buffer >= NUM_SECTOR_BUFFERS ||
         m_current_write_sector_buffer >= NUM_SECTOR_BUFFERS)
@@ -310,7 +310,7 @@ bool CDROM::DoState(StateWrapper& sw)
     m_command_second_response_event->SetState(m_command_second_response != Command::None);
   }
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 bool CDROM::IsMediaPS1Disc() const

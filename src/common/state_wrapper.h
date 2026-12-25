@@ -1,205 +1,89 @@
-#pragma once
-#include "byte_stream.h"
-#include "fifo_queue.h"
-#include "heap_array.h"
-#include "types.h"
-#include <array>
-#include <cstring>
-#include <deque>
-#include <string>
-#include <type_traits>
-#include <vector>
+#ifndef SWANSTATION_COMMON_STATE_WRAPPER_H
+#define SWANSTATION_COMMON_STATE_WRAPPER_H
 
-class String;
+#include <stddef.h>
+#include <stdint.h>
 
-class StateWrapper
+#include <boolean.h>
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+/* A block of memory read or written front to back: the caller's, or one of
+ * its own that grows as it is written. */
+typedef struct state_stream
 {
-public:
-  enum class Mode
-  {
-    Read,
-    Write
-  };
+   uint8_t *data;
+   size_t   position;
+   size_t   size;     /* bytes that hold something */
+   size_t   capacity;
+   bool     growable; /* owns data */
+   bool     read_only;
+} state_stream_t;
 
-  StateWrapper(ByteStream* stream, Mode mode, uint32_t version);
-  StateWrapper(const StateWrapper&) = delete;
-  ~StateWrapper();
+/* Over size bytes of the caller's memory, all of which count as written. */
+void state_stream_init_fixed(state_stream_t *stream, void *memory, size_t size);
+void state_stream_init_read_only(state_stream_t *stream, const void *memory, size_t size);
+/* Empty, with room for initial_capacity bytes before it has to grow. */
+bool state_stream_init_growable(state_stream_t *stream, size_t initial_capacity);
+void state_stream_free(state_stream_t *stream);
+/* A growable stream allocated along with its first block. */
+state_stream_t *state_stream_new(size_t initial_capacity);
+void            state_stream_delete(state_stream_t *stream);
 
-  bool HasError() const { return m_error; }
-  bool IsReading() const { return (m_mode == Mode::Read); }
-  bool IsWriting() const { return (m_mode == Mode::Write); }
-  void SetMode(Mode mode) { m_mode = mode; }
-  uint32_t GetVersion() const { return m_version; }
+/* All of length bytes, or nothing. */
+bool state_stream_read(state_stream_t *stream, void *data, size_t length);
+bool state_stream_write(state_stream_t *stream, const void *data, size_t length);
+/* Anywhere up to the end of what was written. */
+bool state_stream_seek(state_stream_t *stream, size_t position);
 
-  /// Overload for integral or floating-point types. Writes bytes as-is.
-  template<typename T, std::enable_if_t<std::is_integral_v<T> || std::is_floating_point_v<T>, int> = 0>
-  void Do(T* value_ptr)
-  {
-    if (m_mode == Mode::Read)
-    {
-      if (m_error || (m_error |= !m_stream->Read2(value_ptr, sizeof(T))) == true)
-        *value_ptr = static_cast<T>(0);
-    }
-    else
-    {
-      if (!m_error)
-        m_error |= !m_stream->Write2(value_ptr, sizeof(T));
-    }
-  }
+/* Saves or loads the pieces of a state through one stream. After an error
+ * nothing more is read or written, and what is read comes back as zero. */
+typedef struct state_wrapper
+{
+   state_stream_t *stream;
+   uint32_t        version;
+   bool            reading;
+   bool            error;
+} state_wrapper_t;
 
-  /// Overload for enum types. Uses the underlying type.
-  template<typename T, std::enable_if_t<std::is_enum_v<T>, int> = 0>
-  void Do(T* value_ptr)
-  {
-    using TType = std::underlying_type_t<T>;
-    if (m_mode == Mode::Read)
-    {
-      TType temp;
-      if (m_error || (m_error |= !m_stream->Read2(&temp, sizeof(TType))) == true)
-        temp = static_cast<TType>(0);
+#define STATE_WRAPPER_INIT(wrapper, stream_, reading_, version_) \
+   ((wrapper)->stream = (stream_), (wrapper)->version = (version_), (wrapper)->reading = (reading_), \
+    (wrapper)->error = false)
 
-      *value_ptr = static_cast<T>(temp);
-    }
-    else
-    {
-      TType temp;
-      std::memcpy(&temp, value_ptr, sizeof(TType));
-      if (!m_error)
-        m_error |= !m_stream->Write2(&temp, sizeof(TType));
-    }
-  }
+void state_do_bytes(state_wrapper_t *sw, void *data, size_t length);
+/* One byte; anything but zero reads as true. */
+void state_do_bool(state_wrapper_t *sw, bool *value);
+/* A 32-bit length and that many characters, into a buffer of buffer_size
+ * bytes that ends up terminated. Reading a longer string is an error. */
+void state_do_cstring(state_wrapper_t *sw, char *buffer, uint32_t buffer_size);
+/* Writes the marker, or reads one and says whether it is this one. */
+bool state_do_marker(state_wrapper_t *sw, const char *marker);
+/* Reading: false, and the error set, when count bytes are not left in the stream. */
+bool state_check_read_count(state_wrapper_t *sw, uint32_t count);
 
-  /// Overload for POD types, such as structs.
-  template<typename T, std::enable_if_t<std::is_pod_v<T>, int> = 0>
-  void DoPOD(T* value_ptr)
-  {
-    if (m_mode == Mode::Read)
-    {
-      if (m_error || (m_error |= !m_stream->Read2(value_ptr, sizeof(T))) == true)
-        std::memset(value_ptr, 0, sizeof(*value_ptr));
-    }
-    else
-    {
-      if (!m_error)
-        m_error |= !m_stream->Write2(value_ptr, sizeof(T));
-    }
-  }
+/* A value, or an array of them, stored as the bytes it is made of. */
+#define STATE_DO(sw, value)             state_do_bytes((sw), &(value), sizeof(value))
+#define STATE_DO_ARRAY(sw, ptr, count)  state_do_bytes((sw), (ptr), (size_t)(count) * sizeof(*(ptr)))
 
-  template<typename T>
-  void DoArray(T* values, size_t count)
-  {
-    for (size_t i = 0; i < count; i++)
-      Do(&values[i]);
-  }
+/* For what a state older than version_introduced does not hold. */
+#define STATE_DO_EX(sw, value, version_introduced, default_value) \
+   do \
+   { \
+      if ((sw)->version < (version_introduced)) \
+         (value) = (default_value); \
+      else \
+         STATE_DO(sw, value); \
+   } while (0)
+#define STATE_DO_BOOL_EX(sw, value, version_introduced, default_value) \
+   do \
+   { \
+      if ((sw)->version < (version_introduced)) \
+         (value) = (default_value); \
+      else \
+         state_do_bool((sw), &(value)); \
+   } while (0)
 
-  void DoBytes(void* data, size_t length);
+RETRO_END_DECLS
 
-  void Do(bool* value_ptr);
-  void Do(std::string* value_ptr);
-  void Do(String* value_ptr);
-
-  template<typename T, size_t N>
-  void Do(std::array<T, N>* data)
-  {
-    DoArray(data->data(), data->size());
-  }
-
-  template<typename T, size_t N>
-  void Do(HeapArray<T, N>* data)
-  {
-    DoArray(data->data(), data->size());
-  }
-
-  template<typename T>
-  void Do(std::vector<T>* data)
-  {
-    uint32_t length = static_cast<uint32_t>(data->size());
-    Do(&length);
-    if (m_mode == Mode::Read)
-      data->resize(CheckReadCount(length) ? length : 0);
-    DoArray(data->data(), data->size());
-  }
-
-  template<typename T>
-  void Do(std::deque<T>* data)
-  {
-    uint32_t length = static_cast<uint32_t>(data->size());
-    Do(&length);
-    if (m_mode == Mode::Read)
-    {
-      data->clear();
-      if (!CheckReadCount(length))
-        return;
-      for (uint32_t i = 0; i < length; i++)
-      {
-        T value;
-        Do(&value);
-        data->push_back(value);
-      }
-    }
-    else
-    {
-      for (uint32_t i = 0; i < length; i++)
-        Do(&(*data)[i]);
-    }
-  }
-
-  template<typename T, uint32_t CAPACITY>
-  void Do(FIFOQueue<T, CAPACITY>* data)
-  {
-    uint32_t size = data->GetSize();
-    Do(&size);
-
-    if (m_mode == Mode::Read)
-    {
-      data->Clear();
-      if (m_error || size > CAPACITY)
-      {
-        m_error = true;
-        return;
-      }
-
-      for (uint32_t i = 0; i < size; i++)
-      {
-        T value;
-        Do(&value);
-        data->Push(value);
-      }
-    }
-    else
-    {
-      for (uint32_t i = 0; i < size; i++)
-      {
-        T temp(data->Peek(i));
-        Do(&temp);
-      }
-    }
-  }
-
-  bool DoMarker(const char* marker);
-
-  /// Same encoding as Do(std::string*), into a caller buffer of buffer_size bytes, NUL terminated.
-  /// Reading a longer string is an error.
-  void DoCString(char* buffer, uint32_t buffer_size);
-
-  template<typename T>
-  void DoEx(T* data, uint32_t version_introduced, T default_value)
-  {
-    if (m_version < version_introduced)
-    {
-      *data = std::move(default_value);
-      return;
-    }
-
-    Do(data);
-  }
-
-private:
-  /// Reading: false, and the error set, if count elements can't fit in what is left of the stream.
-  bool CheckReadCount(uint32_t count);
-
-  ByteStream* m_stream;
-  Mode m_mode;
-  uint32_t m_version;
-  bool m_error = false;
-};
+#endif

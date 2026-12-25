@@ -21,12 +21,12 @@ void InterruptController::Reset()
   m_interrupt_mask_register = DEFAULT_INTERRUPT_MASK;
 }
 
-bool InterruptController::DoState(StateWrapper& sw)
+bool InterruptController::DoState(state_wrapper_t* sw)
 {
-  sw.Do(&m_interrupt_status_register);
-  sw.Do(&m_interrupt_mask_register);
+  STATE_DO(sw, m_interrupt_status_register);
+  STATE_DO(sw, m_interrupt_mask_register);
 
-  return !sw.HasError();
+  return !sw->error;
 }
 
 void InterruptController::InterruptRequest(IRQ irq)

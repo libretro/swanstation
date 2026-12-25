@@ -288,10 +288,8 @@ endif
 # ---------------------------------------------------------------------
 COMMON_DIR := $(SRC_DIR)/common
 SOURCES_CXX += \
-   $(COMMON_DIR)/byte_stream.cpp \
    $(COMMON_DIR)/file_system.cpp \
    $(COMMON_DIR)/image.cpp \
-   $(COMMON_DIR)/state_wrapper.cpp \
    $(COMMON_DIR)/string.cpp \
    $(COMMON_DIR)/string_util.cpp \
    $(COMMON_DIR)/gl/program.cpp \
@@ -348,7 +346,8 @@ SOURCES_C += \
    $(COMMON_DIR)/jit_code_buffer.c \
    $(COMMON_DIR)/log.c \
    $(COMMON_DIR)/memory_arena.c \
-   $(COMMON_DIR)/page_fault_handler.c
+   $(COMMON_DIR)/page_fault_handler.c \
+   $(COMMON_DIR)/state_wrapper.c
 
 # ---------------------------------------------------------------------
 # src/core

@@ -1,5 +1,4 @@
 #include "core/host_interface.h"
-#include "common/byte_stream.h"
 #include "common/cd_image.h"
 #include "common/file_system.h"
 #include "common/log.h"
@@ -977,7 +976,8 @@ bool HostInterface::retro_serialize(void* data, size_t size)
   if (!data || size > UINT32_MAX)
     return false;
   // The state is written straight into the frontend's buffer.
-  MemoryByteStream stream(data, static_cast<uint32_t>(size));
+  state_stream_t stream;
+  state_stream_init_fixed(&stream, data, size);
   if (!System::SaveState(&stream))
     return false;
 
@@ -988,7 +988,7 @@ bool HostInterface::retro_serialize(void* data, size_t size)
                                (System::IsMediaTrayOpen() ? DISK_STATE_EJECTED : 0u) | (no_disc ? DISK_STATE_NO_DISC : 0u) |
                                  (info.has_sub_images ? DISK_STATE_CONTAINER : 0u),
                                info.image_index, static_cast<uint32_t>(path.size())};
-  return stream.Write2(&header, sizeof(header), nullptr) && stream.Write2(path.data(), header.path_length, nullptr);
+  return state_stream_write(&stream, &header, sizeof(header)) && state_stream_write(&stream, path.data(), header.path_length);
 }
 
 bool HostInterface::retro_unserialize(const void* data, size_t size)
@@ -1109,7 +1109,8 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
    * because they can happen every frame; LoadState resets the system if one of those states is rejected. */
   const bool restore_on_failure = !is_memory_state && ctx != RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
 
-  ReadOnlyMemoryByteStream stream(data, static_cast<uint32_t>(size));
+  state_stream_t stream;
+  state_stream_init_read_only(&stream, data, size);
   if (!System::LoadState(&stream, is_memory_state, restore_on_failure, media_override, media_subimage_index))
     return false;
 

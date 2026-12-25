@@ -1,5 +1,4 @@
 #include "memory_card_image.h"
-#include "common/byte_stream.h"
 #include "common/file_system.h"
 #include "common/state_wrapper.h"
 #include "common/string_util.h"
@@ -40,27 +39,42 @@ bool LoadFromFile(DataArray* data, const char* filename)
   if (sd_size == -1 || sd_size != DATA_SIZE)
     return false;
 
-  std::unique_ptr<ByteStream> stream = FileSystem::OpenFile(filename, BYTESTREAM_OPEN_READ | BYTESTREAM_OPEN_STREAMED);
-  if (!stream || stream->GetSize() != DATA_SIZE)
+  /* Read straight into the card. */
+  RFILE* const fp = filestream_open(filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+  if (!fp)
     return false;
-  const size_t num_read = stream->Read(data->data(), DATA_SIZE);
-  if (num_read != DATA_SIZE)
-    return false;
-  return true;
+  const bool result = (filestream_get_size(fp) == DATA_SIZE && filestream_read(fp, data->data(), DATA_SIZE) == DATA_SIZE);
+  filestream_close(fp);
+  return result;
 }
 
 bool SaveToFile(const DataArray& data, const char* filename)
 {
-  std::unique_ptr<ByteStream> stream =
-    FileSystem::OpenFile(filename, BYTESTREAM_OPEN_CREATE | BYTESTREAM_OPEN_TRUNCATE | BYTESTREAM_OPEN_WRITE |
-                                     BYTESTREAM_OPEN_ATOMIC_UPDATE | BYTESTREAM_OPEN_STREAMED);
-  if (!stream)
+  /* Written beside the card and renamed over it, so a write that fails leaves the old card. */
+  std::string temp_filename(filename);
+  temp_filename += ".tmp";
+
+  RFILE* const fp = filestream_open(temp_filename.c_str(), RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+  if (!fp)
     return false;
 
-  if (!stream->Write2(data.data(), DATA_SIZE) || !stream->Commit())
+  /* The handle has to be closed before the file can be renamed or deleted on Windows. */
+  const bool written = (filestream_write(fp, data.data(), DATA_SIZE) == DATA_SIZE && filestream_flush(fp) == 0);
+  if (filestream_close(fp) != 0 || !written)
   {
-    stream->Discard();
+    filestream_delete(temp_filename.c_str());
     return false;
+  }
+
+  if (filestream_rename(temp_filename.c_str(), filename) != 0)
+  {
+    /* A rename that will not replace a file: not atomic this way, but the new card is kept. */
+    filestream_delete(filename);
+    if (filestream_rename(temp_filename.c_str(), filename) != 0)
+    {
+      filestream_delete(temp_filename.c_str());
+      return false;
+    }
   }
 
   return true;

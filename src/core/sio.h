@@ -5,7 +5,7 @@
 #include <array>
 #include <memory>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 class Controller;
 class MemoryCard;
@@ -19,7 +19,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   uint32_t ReadRegister(uint32_t offset);
   void WriteRegister(uint32_t offset, uint32_t value);

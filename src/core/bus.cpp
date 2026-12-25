@@ -196,10 +196,10 @@ void Reset()
   RecalculateMemoryTimings();
 }
 
-bool DoState(StateWrapper& sw)
+bool DoState(state_wrapper_t* sw)
 {
   uint32_t ram_size = g_ram_size;
-  sw.DoEx(&ram_size, 52, static_cast<uint32_t>(RAM_2MB_SIZE));
+  STATE_DO_EX(sw, ram_size, 52, static_cast<uint32_t>(RAM_2MB_SIZE));
   if (ram_size != g_ram_size)
   {
     const bool using_8mb_ram = (ram_size == RAM_8MB_SIZE);
@@ -216,12 +216,12 @@ bool DoState(StateWrapper& sw)
   auto bios_access_time = m_bios_access_time;
   auto cdrom_access_time = m_cdrom_access_time;
   auto spu_access_time = m_spu_access_time;
-  sw.Do(&exp1_access_time);
-  sw.Do(&exp2_access_time);
-  sw.Do(&bios_access_time);
-  sw.Do(&cdrom_access_time);
-  sw.Do(&spu_access_time);
-  if (sw.IsReading())
+  STATE_DO(sw, exp1_access_time);
+  STATE_DO(sw, exp2_access_time);
+  STATE_DO(sw, bios_access_time);
+  STATE_DO(sw, cdrom_access_time);
+  STATE_DO(sw, spu_access_time);
+  if (sw->reading)
   {
     // The memory controller fields can produce at most 183 ticks for a word access.
     static constexpr TickCount MAX_MEMORY_ACCESS_TICKS = 183;
@@ -233,7 +233,7 @@ bool DoState(StateWrapper& sw)
       }
       return true;
     };
-    if (sw.HasError() || !valid_access_times(exp1_access_time) || !valid_access_times(exp2_access_time) ||
+    if (sw->error || !valid_access_times(exp1_access_time) || !valid_access_times(exp2_access_time) ||
         !valid_access_times(bios_access_time) || !valid_access_times(cdrom_access_time) ||
         !valid_access_times(spu_access_time))
     {
@@ -246,12 +246,20 @@ bool DoState(StateWrapper& sw)
     m_cdrom_access_time = cdrom_access_time;
     m_spu_access_time = spu_access_time;
   }
-  sw.DoBytes(g_ram, g_ram_size);
-  sw.DoBytes(g_bios, BIOS_SIZE);
-  sw.DoArray(m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
-  sw.Do(&m_ram_size_reg);
-  sw.Do(&m_tty_line_buffer);
-  return !sw.HasError();
+  state_do_bytes(sw, g_ram, g_ram_size);
+  state_do_bytes(sw, g_bios, BIOS_SIZE);
+  STATE_DO_ARRAY(sw, m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
+  STATE_DO(sw, m_ram_size_reg);
+  {
+    /* The pending TTY line: its length, then its characters. */
+    uint32_t length = static_cast<uint32_t>(m_tty_line_buffer.length());
+    STATE_DO(sw, length);
+    if (sw->reading)
+      m_tty_line_buffer.assign(state_check_read_count(sw, length) ? length : 0, '\0');
+    state_do_bytes(sw, &m_tty_line_buffer[0], m_tty_line_buffer.length());
+    m_tty_line_buffer.resize(std::strlen(m_tty_line_buffer.c_str()));
+  }
+  return !sw->error;
 }
 
 void SetExpansionROM(std::vector<uint8_t> data)

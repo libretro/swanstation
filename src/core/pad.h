@@ -6,7 +6,7 @@
 #include <array>
 #include <memory>
 
-class StateWrapper;
+#include "common/state_wrapper.h"
 
 class TimingEvent;
 class Controller;
@@ -21,7 +21,7 @@ public:
   void Initialize();
   void Shutdown();
   void Reset();
-  bool DoState(StateWrapper& sw);
+  bool DoState(state_wrapper_t* sw);
 
   Controller* GetController(uint32_t slot) const { return m_controllers[slot].get(); }
   void SetController(uint32_t slot, std::unique_ptr<Controller> dev);
@@ -110,8 +110,8 @@ private:
   void EndTransfer();
   void ResetDeviceTransferState();
 
-  bool DoStateController(StateWrapper& sw, uint32_t i);
-  bool DoStateMemcard(StateWrapper& sw, uint32_t i);
+  bool DoStateController(state_wrapper_t* sw, uint32_t i);
+  bool DoStateMemcard(state_wrapper_t* sw, uint32_t i);
 
   std::array<std::unique_ptr<Controller>, NUM_CONTROLLER_AND_CARD_PORTS> m_controllers;
   std::array<std::unique_ptr<MemoryCard>, NUM_CONTROLLER_AND_CARD_PORTS> m_memory_cards;
