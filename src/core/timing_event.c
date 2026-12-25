@@ -258,9 +258,9 @@ bool timing_events_do_state(state_wrapper_t *sw)
    if (sw->reading)
    {
       /* States are saved with every due event run, so each is pending; one
-       * already due never runs, as the CPU would not advance. Real states are
-       * late by a CPU slice at most; a crafted one could stall for minutes. */
-      const TickCount max_lateness    = PSX_MASTER_CLOCK / 60;
+       * already due never runs, as the CPU would not advance. An event that
+       * ran early has the time the CPU is ahead by against it, which is a
+       * slice at most; a crafted state could stall for minutes. */
       const TickCount max_ticks       = INT32_MAX / 2;
       const TickCount max_slice_ticks = system_max_slice_ticks();
       uint32_t event_count            = 0;
@@ -279,7 +279,7 @@ bool timing_events_do_state(state_wrapper_t *sw)
          STATE_DO(sw, period);
          STATE_DO(sw, interval);
          if (sw->error || period <= 0 || interval <= 0 || downcount <= 0 || downcount > max_ticks
-               || time_since_last_run < -max_lateness || time_since_last_run > max_ticks
+               || time_since_last_run < -max_slice_ticks || time_since_last_run > max_ticks
                || downcount + time_since_last_run < 0)
             return false;
 

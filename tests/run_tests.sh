@@ -242,6 +242,9 @@ case "$SUITE" in
       "loaded 100 $(le32 "$crtc" 0 1),$(le32 "$crtc" 4 0)" \
       "loaded 50 $(le32 "$crtc" 0 1),$(le32 "$crtc" 4 0)" \
       "loaded 100 $(le32 "$spu" 0 1),$(le32 "$spu" 4 -1)" \
+      "loaded 100 $(le32 "$spu" 0 3100000),$(le32 "$spu" 4 -3000000)" \
+      "loaded 160 $(le32 "$spu" 0 5100000),$(le32 "$spu" 4 -5000000)" \
+      "rejected 100 $(le32 "$spu" 0 5100000),$(le32 "$spu" 4 -5000000)" \
       "rejected 100 $(le32 "$spu" 0 0),$(le32 "$spu" 4 0)" \
       "rejected 100 $(le32 "$spu" 0 -1000),$(le32 "$spu" 4 2000)" \
       "rejected 100 $(le32 "$crtc" 0 -1000),$(le32 "$crtc" 4 2000)" \
