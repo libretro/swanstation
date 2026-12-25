@@ -98,15 +98,15 @@ std::optional<std::vector<uint8_t>> HostInterface::GetBIOSImage(ConsoleRegion re
   std::string bios_name;
   switch (region)
   {
-    case ConsoleRegion::NTSC_J:
+    case CONSOLE_REGION_NTSC_J:
       bios_name = GetStringSettingValue("BIOS", "PathNTSCJ", "");
       break;
 
-    case ConsoleRegion::PAL:
+    case CONSOLE_REGION_PAL:
       bios_name = GetStringSettingValue("BIOS", "PathPAL", "");
       break;
 
-    case ConsoleRegion::NTSC_U:
+    case CONSOLE_REGION_NTSC_U:
     default:
       bios_name = GetStringSettingValue("BIOS", "PathNTSCU", "");
       break;
@@ -126,7 +126,7 @@ std::optional<std::vector<uint8_t>> HostInterface::GetBIOSImage(ConsoleRegion re
 
 std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(ConsoleRegion region, const char* directory)
 {
-  Log_InfoPrintf("Searching for a %s BIOS in '%s'...", Settings::GetConsoleRegionDisplayName(region), directory);
+  Log_InfoPrintf("Searching for a %s BIOS in '%s'...", settings_console_region_display_name(region), directory);
 
   FileSystem::FindResultsArray results;
   FileSystem::FindFiles(
@@ -153,7 +153,7 @@ std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(Cons
 
     const BIOS::ImageInfo* ii = BIOS::GetImageInfo(*found_image);
 
-    if (ii && (ii->region == ConsoleRegion::Auto || ii->region == region))
+    if (ii && (ii->region == CONSOLE_REGION_AUTO || ii->region == region))
     {
       Log_InfoPrintf("Using BIOS '%s': %s", fd.FileName.c_str(), ii->description);
       return found_image;
@@ -171,7 +171,7 @@ std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(Cons
   if (!fallback_image.has_value())
   {
     Log_InfoPrintf("No BIOS image found for %s region",
-      Settings::GetConsoleRegionDisplayName(region));
+      settings_console_region_display_name(region));
     return std::nullopt;
   }
 
@@ -188,17 +188,17 @@ void HostInterface::FixIncompatibleSettings(bool display_osd_messages)
 {
   if (g_settings.gpu_pgxp_enable)
   {
-    if (g_settings.gpu_renderer == GPURenderer::Software)
+    if (g_settings.gpu_renderer == GPU_RENDERER_SOFTWARE)
     {
       g_settings.gpu_pgxp_enable = false;
     }
   }
 
 #ifndef WITH_MMAP_FASTMEM
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     Log_WarningPrintf("mmap fastmem is not available on this platform, using LUT instead.");
-    g_settings.cpu_fastmem_mode = CPUFastmemMode::LUT;
+    g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_LUT;
   }
 #endif
 
@@ -245,7 +245,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
       CPU::ClearICache();
     }
 
-    if (g_settings.cpu_execution_mode == CPUExecutionMode::Recompiler &&
+    if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER &&
         (g_settings.cpu_recompiler_memory_exceptions != old_settings.cpu_recompiler_memory_exceptions ||
          g_settings.cpu_recompiler_block_linking != old_settings.cpu_recompiler_block_linking ||
          g_settings.cpu_recompiler_icache != old_settings.cpu_recompiler_icache))
@@ -290,7 +290,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
 
     if (g_settings.gpu_widescreen_hack != old_settings.gpu_widescreen_hack ||
         g_settings.display_aspect_ratio != old_settings.display_aspect_ratio ||
-        (g_settings.display_aspect_ratio == DisplayAspectRatio::Custom &&
+        (g_settings.display_aspect_ratio == DISPLAY_ASPECT_RATIO_CUSTOM &&
          (g_settings.display_aspect_ratio_custom_numerator != old_settings.display_aspect_ratio_custom_numerator ||
           g_settings.display_aspect_ratio_custom_denominator != old_settings.display_aspect_ratio_custom_denominator)))
     {
@@ -302,7 +302,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
                                         g_settings.gpu_pgxp_vertex_cache != old_settings.gpu_pgxp_vertex_cache ||
                                         g_settings.gpu_pgxp_cpu != old_settings.gpu_pgxp_cpu)))
     {
-      if (g_settings.IsUsingCodeCache())
+      if (SETTINGS_USING_CODE_CACHE())
       {
         CPU::CodeCache::Flush();
       }
@@ -317,11 +317,9 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
     if (g_settings.cdrom_readahead_sectors != old_settings.cdrom_readahead_sectors)
       cdrom_set_readahead_sectors(g_settings.cdrom_readahead_sectors);
 
-    if (g_settings.memory_card_types != old_settings.memory_card_types ||
-        g_settings.memory_card_paths != old_settings.memory_card_paths ||
+    if (std::memcmp(g_settings.memory_card_types, old_settings.memory_card_types, sizeof(g_settings.memory_card_types)) != 0 ||
         (g_settings.memory_card_use_playlist_title != old_settings.memory_card_use_playlist_title &&
-         System::HasMediaSubImages()) ||
-        g_settings.memory_card_directory != old_settings.memory_card_directory)
+         System::HasMediaSubImages()))
     {
       System::UpdateMemoryCardTypes();
     }
@@ -331,9 +329,9 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
       System::UpdateMemorySaveStateSettings();
     }
 
-    if (g_settings.texture_replacements.enable_vram_write_replacements !=
-          old_settings.texture_replacements.enable_vram_write_replacements ||
-        g_settings.texture_replacements.preload_textures != old_settings.texture_replacements.preload_textures)
+    if (g_settings.enable_vram_write_replacements !=
+          old_settings.enable_vram_write_replacements ||
+        g_settings.preload_textures != old_settings.preload_textures)
     {
       g_texture_replacements.Reload();
     }

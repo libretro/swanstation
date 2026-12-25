@@ -23,7 +23,7 @@ static constexpr int32_t IR0_MAX_VALUE = 0x1000;
 static constexpr int32_t IR123_MIN_VALUE = -(INT64_C(1) << 15);
 static constexpr int32_t IR123_MAX_VALUE = (INT64_C(1) << 15) - 1;
 
-static DisplayAspectRatio s_aspect_ratio = DisplayAspectRatio::R4_3;
+static DisplayAspectRatio s_aspect_ratio = DISPLAY_ASPECT_RATIO_R4_3;
 static uint32_t s_custom_aspect_ratio_numerator;
 static uint32_t s_custom_aspect_ratio_denominator;
 static float s_custom_aspect_ratio_f;
@@ -180,7 +180,7 @@ void UpdateAspectRatio()
 {
   if (!g_settings.gpu_widescreen_hack)
   {
-    s_aspect_ratio = DisplayAspectRatio::R4_3;
+    s_aspect_ratio = DISPLAY_ASPECT_RATIO_R4_3;
     return;
   }
 
@@ -189,12 +189,12 @@ void UpdateAspectRatio()
   uint32_t num, denom;
   switch (s_aspect_ratio)
   {
-    case DisplayAspectRatio::MatchWindow:
+    case DISPLAY_ASPECT_RATIO_MATCH_WINDOW:
     {
       const HostDisplay* display = g_host_interface->GetDisplay();
       if (!display)
       {
-        s_aspect_ratio = DisplayAspectRatio::R4_3;
+        s_aspect_ratio = DISPLAY_ASPECT_RATIO_R4_3;
         return;
       }
 
@@ -203,7 +203,7 @@ void UpdateAspectRatio()
     }
     break;
 
-    case DisplayAspectRatio::Custom:
+    case DISPLAY_ASPECT_RATIO_CUSTOM:
     {
       num = g_settings.display_aspect_ratio_custom_numerator;
       denom = g_settings.display_aspect_ratio_custom_denominator;
@@ -665,28 +665,28 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
   int64_t Sx;
   switch (s_aspect_ratio)
   {
-    case DisplayAspectRatio::R16_9:
+    case DISPLAY_ASPECT_RATIO_R16_9:
       Sx = ((((int64_t(result) * int64_t(REGS.IR1)) * int64_t(3)) / int64_t(4)) + int64_t(REGS.OFX));
       break;
 
-    case DisplayAspectRatio::R19_9:
+    case DISPLAY_ASPECT_RATIO_R19_9:
       Sx = ((((int64_t(result) * int64_t(REGS.IR1)) * int64_t(12)) / int64_t(19)) + int64_t(REGS.OFX));
       break;
 
-    case DisplayAspectRatio::R20_9:
+    case DISPLAY_ASPECT_RATIO_R20_9:
       Sx = ((((int64_t(result) * int64_t(REGS.IR1)) * int64_t(3)) / int64_t(5)) + int64_t(REGS.OFX));
       break;
 
-    case DisplayAspectRatio::Custom:
-    case DisplayAspectRatio::MatchWindow:
+    case DISPLAY_ASPECT_RATIO_CUSTOM:
+    case DISPLAY_ASPECT_RATIO_MATCH_WINDOW:
       Sx = ((((int64_t(result) * int64_t(REGS.IR1)) * int64_t(s_custom_aspect_ratio_numerator)) /
              int64_t(s_custom_aspect_ratio_denominator)) +
             int64_t(REGS.OFX));
       break;
 
-    case DisplayAspectRatio::Auto:
-    case DisplayAspectRatio::R4_3:
-    case DisplayAspectRatio::PAR1_1:
+    case DISPLAY_ASPECT_RATIO_AUTO:
+    case DISPLAY_ASPECT_RATIO_R4_3:
+    case DISPLAY_ASPECT_RATIO_PAR1_1:
     default:
       Sx = (int64_t(result) * int64_t(REGS.IR1) + int64_t(REGS.OFX));
       break;
@@ -733,26 +733,26 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 
     switch (s_aspect_ratio)
     {
-      case DisplayAspectRatio::MatchWindow:
-      case DisplayAspectRatio::Custom:
+      case DISPLAY_ASPECT_RATIO_MATCH_WINDOW:
+      case DISPLAY_ASPECT_RATIO_CUSTOM:
         precise_x = precise_x * s_custom_aspect_ratio_f;
         break;
 
-      case DisplayAspectRatio::R16_9:
+      case DISPLAY_ASPECT_RATIO_R16_9:
         precise_x = (precise_x * 3.0f) / 4.0f;
         break;
 
-      case DisplayAspectRatio::R19_9:
+      case DISPLAY_ASPECT_RATIO_R19_9:
         precise_x = (precise_x * 12.0f) / 19.0f;
         break;
 
-      case DisplayAspectRatio::R20_9:
+      case DISPLAY_ASPECT_RATIO_R20_9:
         precise_x = (precise_x * 3.0f) / 5.0f;
         break;
 
-      case DisplayAspectRatio::Auto:
-      case DisplayAspectRatio::R4_3:
-      case DisplayAspectRatio::PAR1_1:
+      case DISPLAY_ASPECT_RATIO_AUTO:
+      case DISPLAY_ASPECT_RATIO_R4_3:
+      case DISPLAY_ASPECT_RATIO_PAR1_1:
       default:
         break;
     }

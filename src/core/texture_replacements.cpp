@@ -99,7 +99,7 @@ void TextureReplacements::Reload()
   VRAMWriteReplacementMap previous = std::move(m_vram_write_replacements);
   m_vram_write_replacements.clear();
 
-  if (g_settings.texture_replacements.AnyReplacementsEnabled())
+  if (g_settings.enable_vram_write_replacements)
     FindTextures(GetSourceDirectory());
 
   for (auto& it : m_vram_write_replacements)
@@ -112,7 +112,7 @@ void TextureReplacements::Reload()
     }
   }
 
-  if (g_settings.texture_replacements.preload_textures)
+  if (g_settings.preload_textures)
     PreloadTextures();
 }
 

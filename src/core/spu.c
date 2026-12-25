@@ -9,6 +9,7 @@
 #include "dma.h"
 #include "interrupt_controller.h"
 #include "libretro/libretro_audio_stream.h"
+#include "settings.h"
 #include "timing_event.h"
 
 #define RAM_SIZE                   (512 * 1024)
@@ -1192,12 +1193,11 @@ static void update_event_interval(void)
 
 static void update_cpu_clock(void)
 {
-   uint32_t numerator;
-
-   settings_get_cpu_overclock(&s_overclock_active, &numerator, &s_overclock_denominator);
+   s_overclock_active      = g_settings.cpu_overclock_active;
+   s_overclock_denominator = g_settings.cpu_overclock_denominator;
    /* (ticks * denominator) / numerator / 0x300 is done in one division. */
    s_cpu_ticks_per_spu_tick = system_scale_ticks_to_overclock(SYSCLK_TICKS_PER_SPU_TICK);
-   s_cpu_tick_divider       = (TickCount)(numerator * SYSCLK_TICKS_PER_SPU_TICK);
+   s_cpu_tick_divider       = (TickCount)(g_settings.cpu_overclock_numerator * SYSCLK_TICKS_PER_SPU_TICK);
 }
 
 void spu_generate_pending_samples(void)

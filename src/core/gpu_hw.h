@@ -297,7 +297,7 @@ protected:
   ALWAYS_INLINE bool IsUsingMultisampling() const { return m_multisamples > 1; }
   ALWAYS_INLINE bool IsUsingDownsampling() const
   {
-    return (m_downsample_mode != GPUDownsampleMode::Disabled && !m_GPUSTAT.display_area_color_depth_24);
+    return (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED && !m_GPUSTAT.display_area_color_depth_24);
   }
 
   void SetFullVRAMDirtyRectangle()
@@ -335,15 +335,15 @@ protected:
   /// Returns true if the specified texture filtering mode requires dual-source blending.
   ALWAYS_INLINE bool TextureFilterRequiresDualSourceBlend(GPUTextureFilter filter)
   {
-    return (filter == GPUTextureFilter::Bilinear || filter == GPUTextureFilter::JINC2 ||
-            filter == GPUTextureFilter::xBR);
+    return (filter == GPU_TEXTURE_FILTER_BILINEAR || filter == GPU_TEXTURE_FILTER_JINC2 ||
+            filter == GPU_TEXTURE_FILTER_XBR);
   }
 
   /// Returns true if alpha blending should be enabled for drawing the current batch.
   ALWAYS_INLINE bool UseAlphaBlending(GPUTransparencyMode transparency_mode, BatchRenderMode render_mode) const
   {
-    if (m_texture_filtering == GPUTextureFilter::Bilinear || m_texture_filtering == GPUTextureFilter::JINC2 ||
-        m_texture_filtering == GPUTextureFilter::xBR)
+    if (m_texture_filtering == GPU_TEXTURE_FILTER_BILINEAR || m_texture_filtering == GPU_TEXTURE_FILTER_JINC2 ||
+        m_texture_filtering == GPU_TEXTURE_FILTER_XBR)
       return true;
     if (transparency_mode == GPUTransparencyMode::Disabled || render_mode == BatchRenderMode::OnlyOpaque)
       return false;
@@ -497,8 +497,8 @@ protected:
     uint8_t bits = 0;
   };
 
-  GPUTextureFilter m_texture_filtering = GPUTextureFilter::Nearest;
-  GPUDownsampleMode m_downsample_mode = GPUDownsampleMode::Disabled;
+  GPUTextureFilter m_texture_filtering = GPU_TEXTURE_FILTER_NEAREST;
+  GPUDownsampleMode m_downsample_mode = GPU_DOWNSAMPLE_MODE_DISABLED;
   bool m_using_uv_limits = false;
   bool m_pgxp_depth_buffer = false;
 
@@ -510,7 +510,7 @@ protected:
   // worker would keep running (or not be spawned) regardless of
   // the new value, because shaders_changed wouldn't fire on a
   // pure precompile-mode change.
-  GPUShaderPrecompileMode m_shader_precompile_mode = GPUShaderPrecompileMode::Lazy;
+  GPUShaderPrecompileMode m_shader_precompile_mode = GPU_SHADER_PRECOMPILE_MODE_LAZY;
 
   BatchConfig m_batch;
   BatchUBOData m_batch_ubo_data = {};

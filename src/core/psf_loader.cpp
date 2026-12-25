@@ -122,9 +122,9 @@ bool File::Parse(const uint8_t* file_pointer, uint32_t file_size)
   // _refresh tag takes precedence.
   const int refresh_tag = GetTagInt("_region", 0);
   if (refresh_tag == 60)
-    m_region = DiscRegion::NTSC_U;
+    m_region = DISC_REGION_NTSC_U;
   else if (refresh_tag == 50)
-    m_region = DiscRegion::PAL;
+    m_region = DISC_REGION_PAL;
 
   return true;
 }

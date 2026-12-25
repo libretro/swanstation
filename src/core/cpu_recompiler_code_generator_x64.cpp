@@ -1662,7 +1662,7 @@ void CodeGenerator::EmitAddCPUStructField(uint32_t offset, const Value& value)
 
 void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result)
 {
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     // can't store displacements > 0x80000000 in-line
     const Value* actual_address = &address;
@@ -1758,7 +1758,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     // can't store displacements > 0x80000000 in-line
     const Value* actual_address = &address;
@@ -1961,7 +1961,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     // can't store displacements > 0x80000000 in-line
     const Value* actual_address = &address;

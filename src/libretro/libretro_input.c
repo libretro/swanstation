@@ -5,6 +5,7 @@
 #include "core/c_bridge.h"
 #include "core/controller.h"
 #include "core/pad.h"
+#include "core/settings.h"
 
 #define JOYPAD(id) (1u << RETRO_DEVICE_ID_JOYPAD_##id)
 
@@ -129,7 +130,7 @@ static void update_negcon_axes(controller_t *controller, unsigned port)
 
 static void update_rumble(const controller_t *controller, unsigned port)
 {
-   if (!s_rumble_interface_valid || !settings_controller_enable_rumble())
+   if (!s_rumble_interface_valid || !g_settings.controller_enable_rumble)
       return;
 
    s_rumble_interface.set_rumble_state(port, RETRO_RUMBLE_STRONG,
@@ -227,7 +228,7 @@ void libretro_input_update(void)
 
          case CONTROLLER_TYPE_ANALOG_CONTROLLER:
          {
-            const uint32_t combo = settings_controller_analog_combo();
+            const uint32_t combo = g_settings.controller_analog_combo;
             held                 = read_joypad(port);
             controller_set_buttons(controller, translate_buttons(held, s_pad_buttons));
             update_sticks(controller, port);

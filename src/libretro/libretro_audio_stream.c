@@ -1,6 +1,7 @@
 #include "libretro_audio_stream.h"
 
 #include "core/c_bridge.h"
+#include "core/settings.h"
 
 /* Far more than a frame's worth, for when the CPU is overclocked or a frame
  * runs long. */
@@ -31,7 +32,7 @@ void audio_stream_end_write(uint32_t num_frames)
    s_num_frames += num_frames;
 
    /* The frontend gets it once a frame, unless the slow hook is chosen. */
-   if (!settings_audio_fast_hook())
+   if (!g_settings.audio_fast_hook)
       audio_stream_upload();
 }
 

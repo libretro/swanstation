@@ -659,7 +659,7 @@ void GPU_HW_D3D11::UpdateSettings()
       // the top of UpdateSettings; this branch doesn't go through
       // CompileShaders so the launch site there isn't hit. Mirrors
       // the D3D12 chroma partial-clear path.
-      if (g_settings.gpu_shader_precompile_mode == GPUShaderPrecompileMode::Lazy)
+      if (g_settings.gpu_shader_precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY)
       {
         StartShaderCompileThread();
       }
@@ -805,7 +805,7 @@ bool GPU_HW_D3D11::CreateFramebuffer()
                                   D3D11_BIND_SHADER_RESOURCE) ||
       !m_display_texture.Create(
         m_device.Get(),
-        ((m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
+        ((m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
         GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1, texture_format,
         D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET) ||
       !m_vram_encoding_texture.Create(m_device.Get(), VRAM_WIDTH / 2, VRAM_HEIGHT, 1, 1, texture_format,
@@ -826,7 +826,7 @@ bool GPU_HW_D3D11::CreateFramebuffer()
   if (FAILED(hr))
     return false;
 
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
     const uint32_t levels = GetAdaptiveDownsamplingMipLevels();
 
@@ -864,7 +864,7 @@ bool GPU_HW_D3D11::CreateFramebuffer()
         return false;
     }
   }
-  else if (m_downsample_mode == GPUDownsampleMode::Box)
+  else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
     if (!m_downsample_texture.Create(m_device.Get(), VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format,
                                      D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET))
@@ -1011,7 +1011,7 @@ bool GPU_HW_D3D11::CreateStateObjects()
   {
     bl_desc = CD3D11_BLEND_DESC(CD3D11_DEFAULT());
     if (transparency_mode != static_cast<uint8_t>(GPUTransparencyMode::Disabled) ||
-        m_texture_filtering != GPUTextureFilter::Nearest)
+        m_texture_filtering != GPU_TEXTURE_FILTER_NEAREST)
     {
       bl_desc.RenderTarget[0].BlendEnable = TRUE;
       bl_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
@@ -1219,7 +1219,7 @@ bool GPU_HW_D3D11::CompileDownsampleShaders()
   // Adaptive then composites a black pyramid (black screen) and Box
   // draws with a null shader. Disabled is a no-op (the existing handles,
   // if any, are simply unused).
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
     // Pre-baked path. 4 picker calls + 4 CreatePixelShader calls
     // replace the shadergen + D3DCompile + shader_cache lookup
@@ -1259,7 +1259,7 @@ bool GPU_HW_D3D11::CompileDownsampleShaders()
       return false;
     }
   }
-  else if (m_downsample_mode == GPUDownsampleMode::Box)
+  else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
     // Pre-baked Box-filter downsample. resolution_scale is the
     // only variant axis; the picker returns the matching .inc
@@ -1413,17 +1413,17 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
     m_supports_dual_source_blend &&
     ((render_mode != static_cast<uint8_t>(BatchRenderMode::TransparencyDisabled) &&
       render_mode != static_cast<uint8_t>(BatchRenderMode::OnlyOpaque)) ||
-     filter != GPUTextureFilter::Nearest);
+     filter != GPU_TEXTURE_FILTER_NEAREST);
   const bool untextured =
     (static_cast<GPUTextureMode>(lookup_mode) == GPUTextureMode::Disabled);
   const bool textured_nearest =
-    !untextured && (filter == GPUTextureFilter::Nearest);
+    !untextured && (filter == GPU_TEXTURE_FILTER_NEAREST);
   const bool textured_bilinear =
-    !untextured && (filter == GPUTextureFilter::Bilinear ||
-                    filter == GPUTextureFilter::BilinearBinAlpha);
+    !untextured && (filter == GPU_TEXTURE_FILTER_BILINEAR ||
+                    filter == GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA);
   const bool textured_jinc2 =
-    !untextured && (filter == GPUTextureFilter::JINC2 ||
-                    filter == GPUTextureFilter::JINC2BinAlpha);
+    !untextured && (filter == GPU_TEXTURE_FILTER_JINC2 ||
+                    filter == GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA);
 
   ComPtr<ID3D11PixelShader> fresh;
   if (untextured)
@@ -1447,7 +1447,7 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
     // input set). binalpha drives the BINALPHA -D macro arm of
     // the Bilinear template: BilinearBinAlpha => true (b1 suffix),
     // Bilinear => false (b0 suffix).
-    const bool binalpha = (filter == GPUTextureFilter::BilinearBinAlpha);
+    const bool binalpha = (filter == GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA);
     const auto bc = D3DCommon::EmbeddedShaders::PickBatchTexturedBilinearFS(
       lookup_mode, binalpha, use_dual_source, m_multisamples,
       m_per_sample_shading, m_disable_color_perspective);
@@ -1460,7 +1460,7 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
     // JINC2BinAlpha. The HLSL body's 16-tap sinc-windowed
     // resampler with anti-ringing is what differentiates the
     // runtime behaviour from Bilinear's 4-tap weighted average.
-    const bool binalpha = (filter == GPUTextureFilter::JINC2BinAlpha);
+    const bool binalpha = (filter == GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA);
     const auto bc = D3DCommon::EmbeddedShaders::PickBatchTexturedJINC2FS(
       lookup_mode, binalpha, use_dual_source, m_multisamples,
       m_per_sample_shading, m_disable_color_perspective);
@@ -1478,14 +1478,14 @@ ID3D11PixelShader* GPU_HW_D3D11::GetBatchPixelShader(GPUTextureFilter filter, ui
     // alpha to {0, 1} before the `ialpha < 0.5 ? discard : ...`
     // test.
     //
-    // GPUTextureFilter::Count is unreachable here (the filter enum
+    // GPU_TEXTURE_FILTER_COUNT is unreachable here (the filter enum
     // is set from settings and validated at parse time), so this
     // arm covers exactly {xBR, xBRBinAlpha}. The shadergen +
     // tmp_shadergen + m_shader_cache.GetPixelShader fallback path
     // that used to live here is deleted - all batch FS variants
     // now consume pre-baked DXBC via D3DCommon::EmbeddedShaders
     // pickers.
-    const bool binalpha = (filter == GPUTextureFilter::xBRBinAlpha);
+    const bool binalpha = (filter == GPU_TEXTURE_FILTER_XBR_BIN_ALPHA);
     const auto bc = D3DCommon::EmbeddedShaders::PickBatchTexturedXBRFS(
       lookup_mode, binalpha, use_dual_source, m_multisamples,
       m_per_sample_shading, m_disable_color_perspective);
@@ -1603,7 +1603,7 @@ bool GPU_HW_D3D11::PrecompileBatchShaders()
   // fallback modes for untextured polys, single-pass dual-source
   // on hardware that lacks it) are skipped via IsBatchShaderReachable.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-  const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
+  const bool precompile_sync = (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_ENABLED);
 
   if (precompile_sync)
   {
@@ -1639,7 +1639,7 @@ bool GPU_HW_D3D11::PrecompileBatchShaders()
     }
   }
 
-  if (precompile_mode == GPUShaderPrecompileMode::Lazy)
+  if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY)
   {
     // Kick off the background-thread batch-fragment-shader fill so
     // gameplay can start while the rest of the matrix compiles. The
@@ -2111,7 +2111,7 @@ void GPU_HW_D3D11::ClearDepthBuffer()
 
 void GPU_HW_D3D11::DownsampleFramebuffer(D3D11::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height)
 {
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     DownsampleFramebufferAdaptive(source, left, top, width, height);
   else
     DownsampleFramebufferBoxFilter(source, left, top, width, height);

@@ -25,7 +25,7 @@ void Entry::ApplySettings(bool display_osd_messages) const
     g_settings.cpu_overclock_enable = cpu_overclock_enable.value();
   if (enable_8mb_ram.has_value())
     g_settings.enable_8mb_ram = enable_8mb_ram.value();
-  g_settings.UpdateOverclockActive();
+  settings_update_overclock_active();
   if (cdrom_read_speedup.has_value())
     g_settings.cdrom_read_speedup = cdrom_read_speedup.value();
   if (cdrom_seek_speedup.has_value())
@@ -49,7 +49,7 @@ void Entry::ApplySettings(bool display_osd_messages) const
   if (gpu_pgxp_tolerance.has_value())
     g_settings.gpu_pgxp_tolerance = gpu_pgxp_tolerance.value();
   if (gpu_pgxp_depth_threshold.has_value())
-    g_settings.SetPGXPDepthClearThreshold(gpu_pgxp_depth_threshold.value());
+    SETTINGS_SET_PGXP_DEPTH_CLEAR_THRESHOLD(gpu_pgxp_depth_threshold.value());
   if (display_crop_mode.has_value())
     g_settings.display_crop_mode = display_crop_mode.value();
   if (display_aspect_ratio.has_value())
@@ -103,27 +103,27 @@ void Entry::ApplySettings(bool display_osd_messages) const
 
   if (HasTrait(Trait::ForceInterpreter))
   {
-    if (g_settings.cpu_execution_mode != CPUExecutionMode::Interpreter)
+    if (g_settings.cpu_execution_mode != CPU_EXECUTION_MODE_INTERPRETER)
     {
       gamesettings_message.append("CPU interpreter forced by game settings. ", 41);
     }
 
-    g_settings.cpu_execution_mode = CPUExecutionMode::Interpreter;
+    g_settings.cpu_execution_mode = CPU_EXECUTION_MODE_INTERPRETER;
   }
 
   if (HasTrait(Trait::ForceSoftwareRenderer))
   {
-    if (g_settings.gpu_renderer != GPURenderer::Software)
+    if (g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE)
     {
       gamesettings_message.append("Software renderer forced by game settings. ", 43);
     }
 
-    g_settings.gpu_renderer = GPURenderer::Software;
+    g_settings.gpu_renderer = GPU_RENDERER_SOFTWARE;
   }
 
   if (HasTrait(Trait::ForceSoftwareRendererForReadbacks))
   {
-    if (g_settings.gpu_renderer != GPURenderer::Software && !g_settings.gpu_use_software_renderer_for_readbacks)
+    if (g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE && !g_settings.gpu_use_software_renderer_for_readbacks)
     {
       gamesettings_message.append("Using software renderer for readbacks based on game settings. ", 62);
     }
@@ -263,7 +263,7 @@ void Entry::ApplySettings(bool display_osd_messages) const
 
   if (HasTrait(Trait::ForceRecompilerMemoryExceptions))
   {
-    if (g_settings.cpu_execution_mode == CPUExecutionMode::Recompiler && !g_settings.cpu_recompiler_memory_exceptions)
+    if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER && !g_settings.cpu_recompiler_memory_exceptions)
     {
       gamesettings_message.append("Memory exceptions for recompiler forced by game settings. ", 58);
     }
@@ -273,7 +273,7 @@ void Entry::ApplySettings(bool display_osd_messages) const
 
   if (HasTrait(Trait::ForceRecompilerICache))
   {
-    if (g_settings.cpu_execution_mode == CPUExecutionMode::Recompiler && !g_settings.cpu_recompiler_icache)
+    if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER && !g_settings.cpu_recompiler_icache)
     {
       gamesettings_message.append("ICache for recompiler forced by game settings. ", 47);
     }
@@ -281,14 +281,14 @@ void Entry::ApplySettings(bool display_osd_messages) const
     g_settings.cpu_recompiler_icache = true;
   }
 
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap && HasTrait(Trait::ForceRecompilerLUTFastmem))
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP && HasTrait(Trait::ForceRecompilerLUTFastmem))
   {
-    if (g_settings.cpu_execution_mode == CPUExecutionMode::Recompiler)
+    if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER)
     {
       gamesettings_message.append("LUT fastmem for recompiler forced by game settings. ", 52);
     }
 
-    g_settings.cpu_fastmem_mode = CPUFastmemMode::LUT;
+    g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_LUT;
   }
 
   if (HasTrait(Trait::ForceOldAudioHook))

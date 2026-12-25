@@ -23,7 +23,7 @@ ALWAYS_INLINE static constexpr std::tuple<T, T> MinMax(T v1, T v2)
 ALWAYS_INLINE static bool ShouldUseUVLimits()
 {
   // We only need UV limits if PGXP is enabled, or texture filtering is enabled.
-  return g_settings.gpu_pgxp_enable || g_settings.gpu_texture_filter != GPUTextureFilter::Nearest;
+  return g_settings.gpu_pgxp_enable || g_settings.gpu_texture_filter != GPU_TEXTURE_FILTER_NEAREST;
 }
 
 ALWAYS_INLINE static bool ShouldDisableColorPerspective()
@@ -76,10 +76,10 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   }
   if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
   {
-    m_texture_filtering = GPUTextureFilter::Nearest;
+    m_texture_filtering = GPU_TEXTURE_FILTER_NEAREST;
   }
   if (!m_supports_adaptive_downsampling && g_settings.gpu_resolution_scale > 1 &&
-      g_settings.gpu_downsample_mode == GPUDownsampleMode::Adaptive)
+      g_settings.gpu_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
     g_host_interface->AddOSDMessage(
       g_host_interface->TranslateStdString(
@@ -87,7 +87,7 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
       20.0f);
   }
 
-  m_pgxp_depth_buffer = g_settings.UsingPGXPDepthBuffer();
+  m_pgxp_depth_buffer = SETTINGS_USING_PGXP_DEPTH_BUFFER();
 
   // Seed the per-session cbuffer fields. m_batch_ubo_dirty defaults
   // to true so the first FlushRender uploads these; subsequent
@@ -185,7 +185,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
      // downsample_changed out-parameter below, which does NOT trigger the
      // full ReadVRAM -> CreateFramebuffer -> UpdateVRAM round-trip.
      (m_downsample_mode != downsample_mode &&
-      (m_downsample_mode == GPUDownsampleMode::Adaptive || downsample_mode == GPUDownsampleMode::Adaptive)));
+      (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE || downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)));
 
   // Split the shader-affecting setting comparison into "cache-
   // dimensioned settings changed" and "non-dimensioned settings
@@ -220,7 +220,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
     (m_resolution_scale != resolution_scale || m_multisamples != multisamples ||
      m_per_sample_shading != per_sample_shading ||
      m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing ||
-     m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer() ||
+     m_pgxp_depth_buffer != SETTINGS_USING_PGXP_DEPTH_BUFFER() ||
      m_disable_color_perspective != disable_color_perspective ||
      m_shader_precompile_mode != g_settings.gpu_shader_precompile_mode);
   *shaders_changed = dim_diff || non_dim_diff;
@@ -270,7 +270,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
       (m_multisamples != multisamples) ||
       (m_per_sample_shading != per_sample_shading) ||
       (m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing) ||
-      (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer()) ||
+      (m_pgxp_depth_buffer != SETTINGS_USING_PGXP_DEPTH_BUFFER()) ||
       (m_disable_color_perspective != disable_color_perspective) ||
       (m_shader_precompile_mode != g_settings.gpu_shader_precompile_mode);
   }
@@ -305,7 +305,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
       (m_texture_filtering != g_settings.gpu_texture_filter) ||
       (m_multisamples != multisamples) ||
       (m_per_sample_shading != per_sample_shading) ||
-      (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer()) ||
+      (m_pgxp_depth_buffer != SETTINGS_USING_PGXP_DEPTH_BUFFER()) ||
       (m_disable_color_perspective != disable_color_perspective) ||
       (m_shader_precompile_mode != g_settings.gpu_shader_precompile_mode);
     *display_only_source_changed = chroma_diff && !other_source_diff;
@@ -338,11 +338,11 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   m_batch_ubo_dirty = true;
 
   if (!m_supports_dual_source_blend && TextureFilterRequiresDualSourceBlend(m_texture_filtering))
-    m_texture_filtering = GPUTextureFilter::Nearest;
+    m_texture_filtering = GPU_TEXTURE_FILTER_NEAREST;
 
-  if (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer())
+  if (m_pgxp_depth_buffer != SETTINGS_USING_PGXP_DEPTH_BUFFER())
   {
-    m_pgxp_depth_buffer = g_settings.UsingPGXPDepthBuffer();
+    m_pgxp_depth_buffer = SETTINGS_USING_PGXP_DEPTH_BUFFER();
     m_batch.use_depth_buffer = false;
     if (m_pgxp_depth_buffer)
       ClearDepthBuffer();
@@ -388,7 +388,7 @@ uint32_t GPU_HW::CalculateResolutionScale() const
       static_cast<int32_t>(std::ceil(static_cast<float>(m_host_display->GetWindowHeight()) / height));
     scale = static_cast<uint32_t>(std::clamp<int32_t>(preferred_scale, 1, m_max_resolution_scale));
   }
-  if (g_settings.gpu_downsample_mode == GPUDownsampleMode::Adaptive && m_supports_adaptive_downsampling && scale > 1 &&
+  if (g_settings.gpu_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE && m_supports_adaptive_downsampling && scale > 1 &&
       !(IS_POW2(scale)))
     return PreviousPow2(scale);
   return scale;
@@ -397,10 +397,10 @@ uint32_t GPU_HW::CalculateResolutionScale() const
 GPUDownsampleMode GPU_HW::GetDownsampleMode(uint32_t resolution_scale) const
 {
   if (resolution_scale == 1)
-    return GPUDownsampleMode::Disabled;
+    return GPU_DOWNSAMPLE_MODE_DISABLED;
 
-  if (g_settings.gpu_downsample_mode == GPUDownsampleMode::Adaptive)
-    return m_supports_adaptive_downsampling ? GPUDownsampleMode::Adaptive : GPUDownsampleMode::Box;
+  if (g_settings.gpu_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
+    return m_supports_adaptive_downsampling ? GPU_DOWNSAMPLE_MODE_ADAPTIVE : GPU_DOWNSAMPLE_MODE_BOX;
 
   return g_settings.gpu_downsample_mode;
 }

@@ -1,234 +1,164 @@
-#pragma once
+#ifndef SWANSTATION_CORE_SETTINGS_H
+#define SWANSTATION_CORE_SETTINGS_H
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
+#include "c_types.h"
 #include "common/log.h"
-#include "common/string.h"
-#include "types.h"
-#include <array>
-#include <optional>
-#include <string>
-#include <vector>
 
-class LibretroSettingsInterface;
+RETRO_BEGIN_DECLS
 
-struct Settings
-{
-  Settings();
-
-  ConsoleRegion region = ConsoleRegion::Auto;
-
-  bool audio_fast_hook = true;
-
-  CPUExecutionMode cpu_execution_mode = CPUExecutionMode::Interpreter;
-  uint32_t cpu_overclock_numerator = 1;
-  uint32_t cpu_overclock_denominator = 1;
-  bool cpu_overclock_enable = false;
-  bool cpu_overclock_active = false;
-  bool cpu_recompiler_memory_exceptions = false;
-  bool cpu_recompiler_block_linking = true;
-  bool cpu_recompiler_icache = false;
-  CPUFastmemMode cpu_fastmem_mode = CPUFastmemMode::Disabled;
-  bool cpu_fastmem_rewrite = false;
-
-  bool apply_game_settings = true;
-
-  uint32_t runahead_frames = 0;
-
-  GPURenderer gpu_renderer = GPURenderer::Software;
-  uint32_t gpu_resolution_scale = 1;
-  uint32_t gpu_multisamples = 1;
-  bool gpu_use_thread = true;
-  bool gpu_use_software_renderer_for_readbacks = false;
-  bool gpu_per_sample_shading = false;
-  bool gpu_true_color = false;
-  bool gpu_scaled_dithering = false;
-  GPUTextureFilter gpu_texture_filter = GPUTextureFilter::Nearest;
-  GPUDownsampleMode gpu_downsample_mode = GPUDownsampleMode::Disabled;
-  GPUShaderPrecompileMode gpu_shader_precompile_mode = GPUShaderPrecompileMode::Lazy;
-  bool gpu_disable_interlacing = true;
-  bool gpu_force_ntsc_timings = false;
-  bool gpu_widescreen_hack = false;
-  bool gpu_pgxp_enable = false;
-  bool gpu_pgxp_culling = true;
-  bool gpu_pgxp_texture_correction = true;
-  bool gpu_pgxp_color_correction = false;
-  bool gpu_pgxp_vertex_cache = false;
-  bool gpu_pgxp_cpu = false;
-  bool gpu_pgxp_preserve_proj_fp = false;
-  bool gpu_pgxp_depth_buffer = false;
-  DisplayCropMode display_crop_mode = DisplayCropMode::None;
-  DisplayAspectRatio display_aspect_ratio = DisplayAspectRatio::Auto;
-  uint16_t display_aspect_ratio_custom_numerator = 0;
-  uint16_t display_aspect_ratio_custom_denominator = 0;
-  int16_t display_active_start_offset = 0;
-  int16_t display_active_end_offset = 0;
-  int8_t display_line_start_offset = 0;
-  int8_t display_line_end_offset = 0;
-  bool display_force_4_3_for_24bit = false;
-  bool gpu_24bit_chroma_smoothing = false;
-  bool display_show_osd_messages = true;
-  float gpu_pgxp_tolerance = -1.0f;
-  float gpu_pgxp_depth_clear_threshold = 300.0f / 4096.0f;
-
-  uint8_t cdrom_readahead_sectors = DEFAULT_CDROM_READAHEAD_SECTORS;
-  bool cdrom_region_check = false;
-  bool cdrom_load_image_to_ram = false;
-  bool cdrom_precache_chd = false;
-  bool cdrom_mute_cd_audio = false;
-  uint32_t cdrom_read_speedup = 1;
-  uint32_t cdrom_seek_speedup = 1;
-
-  bool use_old_mdec_routines = true;
-
-  // timing hacks section
-  TickCount dma_max_slice_ticks = 1000;
-  TickCount dma_halt_ticks = 100;
-  uint32_t gpu_fifo_size = 128;
-  TickCount gpu_max_run_ahead = 128;
-
-  // texture replacements
-  struct TextureReplacementSettings
-  {
-    bool enable_vram_write_replacements = false;
-    bool preload_textures = false;
-
-    ALWAYS_INLINE bool AnyReplacementsEnabled() const { return enable_vram_write_replacements; }
-
-  } texture_replacements;
-
-  // TODO: Controllers, memory cards, etc.
-
-  bool bios_patch_fast_boot = false;
-  bool enable_8mb_ram = false;
-
-  std::array<ControllerType, NUM_CONTROLLER_AND_CARD_PORTS> controller_types{};
-
-  uint32_t controller_analog_combo = 1;
-  bool controller_enable_rumble = true;
-  bool controller_show_crosshair = true;
-
-  std::array<MemoryCardType, NUM_CONTROLLER_AND_CARD_PORTS> memory_card_types{};
-  std::array<std::string, NUM_CONTROLLER_AND_CARD_PORTS> memory_card_paths{};
-  std::string memory_card_directory;
-  bool memory_card_use_playlist_title = true;
-
-  MultitapMode multitap_mode = MultitapMode::Disabled;
-
-  std::array<TinyString, NUM_CONTROLLER_AND_CARD_PORTS> GeneratePortLabels() const;
-
-  LogLevel log_level = LOGLEVEL_INFO;
-
-  ALWAYS_INLINE bool IsUsingCodeCache() const { return (cpu_execution_mode != CPUExecutionMode::Interpreter); }
-  ALWAYS_INLINE bool IsUsingRecompiler() const { return (cpu_execution_mode == CPUExecutionMode::Recompiler); }
-  ALWAYS_INLINE bool IsUsingSoftwareRenderer() const { return (gpu_renderer == GPURenderer::Software); }
-
-  ALWAYS_INLINE bool UsingPGXPDepthBuffer() const { return gpu_pgxp_enable && gpu_pgxp_depth_buffer; }
-  ALWAYS_INLINE bool UsingPGXPCPUMode() const { return gpu_pgxp_enable && gpu_pgxp_cpu; }
-  ALWAYS_INLINE void SetPGXPDepthClearThreshold(float value) { gpu_pgxp_depth_clear_threshold = value / 4096.0f; }
-
-  ALWAYS_INLINE bool IsUsingFastmem() const
-  {
-    return (cpu_fastmem_mode != CPUFastmemMode::Disabled && cpu_execution_mode == CPUExecutionMode::Recompiler &&
-            !cpu_recompiler_memory_exceptions);
-  }
-
-  float GetDisplayAspectRatioValue() const;
-
-  ALWAYS_INLINE static bool IsPerGameMemoryCardType(MemoryCardType type)
-  {
-    return (type == MemoryCardType::PerGame || type == MemoryCardType::PerGameTitle ||
-            type == MemoryCardType::PerGameFileTitle);
-  }
-  bool HasAnyPerGameMemoryCards() const;
-
-  static void CPUOverclockPercentToFraction(uint32_t percent, uint32_t* numerator, uint32_t* denominator);
-
-  void UpdateOverclockActive();
-
-  void Load(LibretroSettingsInterface& si);
-
-  static std::optional<LogLevel> ParseLogLevelName(const char* str);
-  static const char* GetLogLevelName(LogLevel level);
-
-  static std::optional<ConsoleRegion> ParseConsoleRegionName(const char* str);
-  static const char* GetConsoleRegionName(ConsoleRegion region);
-  static const char* GetConsoleRegionDisplayName(ConsoleRegion region);
-
-  static const char* GetDiscRegionName(DiscRegion region);
-  static const char* GetDiscRegionDisplayName(DiscRegion region);
-
-  static std::optional<CPUExecutionMode> ParseCPUExecutionMode(const char* str);
-  static const char* GetCPUExecutionModeName(CPUExecutionMode mode);
-
-  static std::optional<CPUFastmemMode> ParseCPUFastmemMode(const char* str);
-  static const char* GetCPUFastmemModeName(CPUFastmemMode mode);
-
-  static std::optional<GPURenderer> ParseRendererName(const char* str);
-  static const char* GetRendererName(GPURenderer renderer);
-
-  static std::optional<GPUTextureFilter> ParseTextureFilterName(const char* str);
-  static const char* GetTextureFilterName(GPUTextureFilter filter);
-
-  static std::optional<GPUDownsampleMode> ParseDownsampleModeName(const char* str);
-  static const char* GetDownsampleModeName(GPUDownsampleMode mode);
-
-  static std::optional<GPUShaderPrecompileMode> ParseShaderPrecompileMode(const char* str);
-  static const char* GetShaderPrecompileModeName(GPUShaderPrecompileMode mode);
-
-  static std::optional<DisplayCropMode> ParseDisplayCropMode(const char* str);
-  static const char* GetDisplayCropModeName(DisplayCropMode crop_mode);
-
-  static std::optional<DisplayAspectRatio> ParseDisplayAspectRatio(const char* str);
-  static const char* GetDisplayAspectRatioName(DisplayAspectRatio ar);
-
-  static std::optional<MemoryCardType> ParseMemoryCardTypeName(const char* str);
-  static const char* GetMemoryCardTypeName(MemoryCardType type);
-
-  static std::optional<MultitapMode> ParseMultitapModeName(const char* str);
-  static const char* GetMultitapModeName(MultitapMode mode);
-
-  // Default to D3D11 on Windows as it's more performant and at this point, less buggy.
+/* Direct3D 11 is the faster one on Windows. */
 #ifdef _WIN32
-  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareD3D11;
+#define DEFAULT_GPU_RENDERER       GPU_RENDERER_HARDWARE_D3D11
 #elif defined(__SWITCH__)
-  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareDeko3D;
+#define DEFAULT_GPU_RENDERER       GPU_RENDERER_HARDWARE_DEKO3D
 #else
-  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareOpenGL;
+#define DEFAULT_GPU_RENDERER       GPU_RENDERER_HARDWARE_OPENGL
 #endif
-  static constexpr GPUTextureFilter DEFAULT_GPU_TEXTURE_FILTER = GPUTextureFilter::Nearest;
-  static constexpr GPUDownsampleMode DEFAULT_GPU_DOWNSAMPLE_MODE = GPUDownsampleMode::Disabled;
-  static constexpr ConsoleRegion DEFAULT_CONSOLE_REGION = ConsoleRegion::Auto;
-  static constexpr float DEFAULT_GPU_PGXP_DEPTH_THRESHOLD = 300.0f;
 
 #ifdef WITH_RECOMPILER
-  static constexpr CPUExecutionMode DEFAULT_CPU_EXECUTION_MODE = CPUExecutionMode::Recompiler;
+#define DEFAULT_CPU_EXECUTION_MODE CPU_EXECUTION_MODE_RECOMPILER
 #ifdef WITH_MMAP_FASTMEM
-  static constexpr CPUFastmemMode DEFAULT_CPU_FASTMEM_MODE = CPUFastmemMode::MMap;
+#define DEFAULT_CPU_FASTMEM_MODE   CPU_FASTMEM_MODE_MMAP
 #else
-  static constexpr CPUFastmemMode DEFAULT_CPU_FASTMEM_MODE = CPUFastmemMode::LUT;
+#define DEFAULT_CPU_FASTMEM_MODE   CPU_FASTMEM_MODE_LUT
 #endif
 #else
-  static constexpr CPUExecutionMode DEFAULT_CPU_EXECUTION_MODE = CPUExecutionMode::CachedInterpreter;
-  static constexpr CPUFastmemMode DEFAULT_CPU_FASTMEM_MODE = CPUFastmemMode::Disabled;
+#define DEFAULT_CPU_EXECUTION_MODE CPU_EXECUTION_MODE_CACHED_INTERPRETER
+#define DEFAULT_CPU_FASTMEM_MODE   CPU_FASTMEM_MODE_DISABLED
 #endif
 
-  static constexpr DisplayCropMode DEFAULT_DISPLAY_CROP_MODE = DisplayCropMode::Overscan;
-  static constexpr DisplayAspectRatio DEFAULT_DISPLAY_ASPECT_RATIO = DisplayAspectRatio::Auto;
+#define DEFAULT_DISPLAY_ASPECT_RATIO DISPLAY_ASPECT_RATIO_AUTO
+#define DEFAULT_MULTITAP_MODE        MULTITAP_MODE_DISABLED
 
-  static constexpr uint8_t DEFAULT_CDROM_READAHEAD_SECTORS = 8;
+typedef struct settings
+{
+   /* These have values from the start. The first four only change for games
+    * that need it, not with an option. */
+   TickCount dma_max_slice_ticks;
+   TickCount dma_halt_ticks;
+   uint32_t  gpu_fifo_size;
+   TickCount gpu_max_run_ahead;
+   uint32_t  cpu_overclock_numerator;
+   uint32_t  cpu_overclock_denominator;
+   uint32_t  gpu_resolution_scale;
+   uint32_t  gpu_multisamples;
+   uint32_t  cdrom_read_speedup;
+   uint32_t  cdrom_seek_speedup;
+   uint32_t  cdrom_readahead_sectors;
+   uint32_t  controller_analog_combo;
+   GPURenderer   gpu_renderer;
+   enum LogLevel log_level;
 
-  static constexpr ControllerType DEFAULT_CONTROLLER_1_TYPE = ControllerType::DigitalController;
-  static constexpr ControllerType DEFAULT_CONTROLLER_2_TYPE = ControllerType::None;
-  static constexpr MemoryCardType DEFAULT_MEMORY_CARD_1_TYPE = MemoryCardType::Libretro;
-  static constexpr MemoryCardType DEFAULT_MEMORY_CARD_2_TYPE = MemoryCardType::None;
-  static constexpr MultitapMode DEFAULT_MULTITAP_MODE = MultitapMode::Disabled;
+   ConsoleRegion           region;
+   CPUExecutionMode        cpu_execution_mode;
+   CPUFastmemMode          cpu_fastmem_mode;
+   GPUTextureFilter        gpu_texture_filter;
+   GPUDownsampleMode       gpu_downsample_mode;
+   GPUShaderPrecompileMode gpu_shader_precompile_mode;
+   DisplayCropMode         display_crop_mode;
+   DisplayAspectRatio      display_aspect_ratio;
+   MultitapMode            multitap_mode;
+   ControllerType          controller_types[NUM_CONTROLLER_AND_CARD_PORTS];
+   MemoryCardType          memory_card_types[NUM_CONTROLLER_AND_CARD_PORTS];
 
-  static constexpr LogLevel DEFAULT_LOG_LEVEL = LOGLEVEL_INFO;
+   uint32_t runahead_frames;
+   float    gpu_pgxp_tolerance;
+   float    gpu_pgxp_depth_clear_threshold;
+   uint16_t display_aspect_ratio_custom_numerator;
+   uint16_t display_aspect_ratio_custom_denominator;
+   int16_t  display_active_start_offset;
+   int16_t  display_active_end_offset;
+   int8_t   display_line_start_offset;
+   int8_t   display_line_end_offset;
 
-  // Android doesn't create settings until they're first opened, so we have to override the defaults here.
-#ifndef __ANDROID__
-  static constexpr bool DEFAULT_FAST_BOOT_VALUE = false;
-#else
-  static constexpr bool DEFAULT_FAST_BOOT_VALUE = true;
-#endif
-};
+   bool apply_game_settings;
+   bool enable_8mb_ram;
+   bool bios_patch_fast_boot;
+   bool audio_fast_hook;
+   bool use_old_mdec_routines;
+
+   bool cpu_overclock_enable;
+   bool cpu_overclock_active;
+   bool cpu_recompiler_memory_exceptions;
+   bool cpu_recompiler_block_linking;
+   bool cpu_recompiler_icache;
+   bool cpu_fastmem_rewrite;
+
+   bool gpu_use_thread;
+   bool gpu_use_software_renderer_for_readbacks;
+   bool gpu_per_sample_shading;
+   bool gpu_true_color;
+   bool gpu_scaled_dithering;
+   bool gpu_disable_interlacing;
+   bool gpu_force_ntsc_timings;
+   bool gpu_widescreen_hack;
+   bool gpu_24bit_chroma_smoothing;
+   bool gpu_pgxp_enable;
+   bool gpu_pgxp_culling;
+   bool gpu_pgxp_texture_correction;
+   bool gpu_pgxp_color_correction;
+   bool gpu_pgxp_vertex_cache;
+   bool gpu_pgxp_cpu;
+   bool gpu_pgxp_preserve_proj_fp;
+   bool gpu_pgxp_depth_buffer;
+   bool display_force_4_3_for_24bit;
+   bool display_show_osd_messages;
+
+   bool cdrom_region_check;
+   bool cdrom_load_image_to_ram;
+   bool cdrom_precache_chd;
+   bool cdrom_mute_cd_audio;
+
+   bool controller_enable_rumble;
+   bool controller_show_crosshair;
+   bool memory_card_use_playlist_title;
+
+   bool enable_vram_write_replacements;
+   bool preload_textures;
+} Settings;
 
 extern Settings g_settings;
+
+#define SETTINGS_USING_CODE_CACHE() (g_settings.cpu_execution_mode != CPU_EXECUTION_MODE_INTERPRETER)
+#define SETTINGS_USING_RECOMPILER() (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER)
+#define SETTINGS_USING_FASTMEM() \
+   (g_settings.cpu_fastmem_mode != CPU_FASTMEM_MODE_DISABLED && SETTINGS_USING_RECOMPILER() && \
+    !g_settings.cpu_recompiler_memory_exceptions)
+#define SETTINGS_USING_PGXP_DEPTH_BUFFER() (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_depth_buffer)
+#define SETTINGS_USING_PGXP_CPU_MODE()     (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_cpu)
+#define SETTINGS_SET_PGXP_DEPTH_CLEAR_THRESHOLD(value) \
+   (g_settings.gpu_pgxp_depth_clear_threshold = (value) / 4096.0f)
+
+#define MEMORY_CARD_TYPE_IS_PER_GAME(type) \
+   ((type) == MEMORY_CARD_TYPE_PER_GAME || (type) == MEMORY_CARD_TYPE_PER_GAME_TITLE || \
+    (type) == MEMORY_CARD_TYPE_PER_GAME_FILE_TITLE)
+
+/* Takes the frontend's options over. The overclock is left to the caller. */
+void settings_load(void);
+
+void settings_overclock_percent_to_fraction(uint32_t percent, uint32_t *numerator, uint32_t *denominator);
+/* After any of the overclock settings was changed. */
+void settings_update_overclock_active(void);
+bool settings_has_any_per_game_memory_cards(void);
+/* Width by height, -1 if it is up to the game. */
+float settings_display_aspect_ratio_value(void);
+
+/* What an option is set to now, whatever the settings are. */
+CPUExecutionMode   settings_option_cpu_execution_mode(void);
+CPUFastmemMode     settings_option_cpu_fastmem_mode(void);
+GPURenderer        settings_option_renderer(void);
+DisplayAspectRatio settings_option_display_aspect_ratio(void);
+MultitapMode       settings_option_multitap_mode(void);
+
+const char *settings_renderer_name(GPURenderer renderer);
+const char *settings_console_region_name(ConsoleRegion region);
+const char *settings_console_region_display_name(ConsoleRegion region);
+const char *settings_disc_region_name(DiscRegion region);
+const char *settings_disc_region_display_name(DiscRegion region);
+
+RETRO_END_DECLS
+
+#endif

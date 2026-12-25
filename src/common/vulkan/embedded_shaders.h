@@ -235,7 +235,7 @@ const EmbeddedShaderBlob& GetBatchUntexturedFragmentShaderBlob(bool msaa,
                                                                bool dual_source);
 
 // Batch FS, textured-with-Nearest-filter slice. Three SPIR-V-structural
-// axes (m_texture_filter == GPUTextureFilter::Nearest sessions only;
+// axes (m_texture_filter == GPU_TEXTURE_FILTER_NEAREST sessions only;
 // the four other filters land in subsequent patches with their own
 // blob arrays):
 //

@@ -273,7 +273,7 @@ private:
   // constants and each combination needs a distinct VkPipeline;
   // D3D12 doesn't because they're cbuffer fields now).
   //
-  // GPUTextureFilter::Count = 7 -> the outermost dim size.
+  // GPU_TEXTURE_FILTER_COUNT = 7 -> the outermost dim size.
   //
   // [filter][depth_test][render_mode][texture_mode][transparency_mode]
   // The [dithering] dim was dropped at the matrix-collapse commit

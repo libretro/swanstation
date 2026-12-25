@@ -1066,7 +1066,7 @@ bool GPU_HW_OpenGL::CreateFramebuffer()
   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_vram_depth_texture.GetGLTarget(),
                          m_vram_depth_texture.GetGLId(), 0);
 
-  if (m_downsample_mode == GPUDownsampleMode::Box)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
     if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE) ||
         !m_downsample_texture.CreateFramebuffer())
@@ -1336,7 +1336,7 @@ bool GPU_HW_OpenGL::CompileDownsampleProgram()
   // is a no-op. m_shader_cache / m_shadergen / m_use_binding_layout were
   // set up by the initial CompilePrograms and stay valid here (a
   // downsample-only change does not move any shadergen input).
-  if (m_downsample_mode != GPUDownsampleMode::Box)
+  if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_BOX)
     return true;
 
   GL::ShaderCache& shader_cache = m_shader_cache;
@@ -1446,7 +1446,7 @@ bool GPU_HW_OpenGL::PrecompileBatchPrograms()
   // source on hardware that lacks it) are skipped via
   // IsBatchShaderReachable.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-  if (precompile_mode != GPUShaderPrecompileMode::Enabled)
+  if (precompile_mode != GPU_SHADER_PRECOMPILE_MODE_ENABLED)
     return true;
 
   const bool dual_source = m_supports_dual_source_blend;

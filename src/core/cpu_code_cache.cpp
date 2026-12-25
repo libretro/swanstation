@@ -224,7 +224,7 @@ static bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool i
 void Initialize()
 {
 #ifdef WITH_RECOMPILER
-  if (g_settings.IsUsingRecompiler())
+  if (SETTINGS_USING_RECOMPILER())
   {
 #ifdef USE_STATIC_CODE_BUFFER
     const bool has_buffer = jit_code_buffer_initialize(&s_code_buffer, s_code_storage, sizeof(s_code_storage),
@@ -236,7 +236,7 @@ void Initialize()
 
     AllocateFastMap();
 
-    if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
+    if (SETTINGS_USING_FASTMEM() && !InitializeFastmem()) { }
 
     CompileDispatcher();
     ResetFastMap();
@@ -364,13 +364,13 @@ void Execute()
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
-      ExecuteImpl<PGXPMode::CPU>();
+      ExecuteImpl<PGXP_MODE_CPU>();
     else
-      ExecuteImpl<PGXPMode::Memory>();
+      ExecuteImpl<PGXP_MODE_MEMORY>();
   }
   else
   {
-    ExecuteImpl<PGXPMode::Disabled>();
+    ExecuteImpl<PGXP_MODE_DISABLED>();
   }
 }
 
@@ -419,7 +419,7 @@ void Reinitialize()
   ShutdownFastmem();
   jit_code_buffer_destroy(&s_code_buffer);
 
-  if (g_settings.IsUsingRecompiler())
+  if (SETTINGS_USING_RECOMPILER())
   {
 
 #ifdef USE_STATIC_CODE_BUFFER
@@ -428,7 +428,7 @@ void Reinitialize()
     jit_code_buffer_allocate(&s_code_buffer, RECOMPILER_CODE_CACHE_SIZE, RECOMPILER_FAR_CODE_CACHE_SIZE);
 #endif
 
-    if (g_settings.IsUsingFastmem() && !InitializeFastmem()) { }
+    if (SETTINGS_USING_FASTMEM() && !InitializeFastmem()) { }
 
     AllocateFastMap();
     CompileDispatcher();
@@ -441,7 +441,7 @@ void Flush()
 {
   ClearState();
 #ifdef WITH_RECOMPILER
-  if (g_settings.IsUsingRecompiler())
+  if (SETTINGS_USING_RECOMPILER())
     CompileDispatcher();
 #endif
 }
@@ -665,7 +665,7 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
     return false;
 
 #ifdef WITH_RECOMPILER
-  if (g_settings.IsUsingRecompiler())
+  if (SETTINGS_USING_RECOMPILER())
   {
     // Ensure we're not going to run out of space while compiling this block.
     if (JIT_CODE_BUFFER_FREE_CODE_SPACE(&s_code_buffer) <
@@ -715,13 +715,13 @@ void FastCompileBlockFunction()
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
-      InterpretUncachedBlock<PGXPMode::CPU>();
+      InterpretUncachedBlock<PGXP_MODE_CPU>();
     else
-      InterpretUncachedBlock<PGXPMode::Memory>();
+      InterpretUncachedBlock<PGXP_MODE_MEMORY>();
   }
   else
   {
-    InterpretUncachedBlock<PGXPMode::Disabled>();
+    InterpretUncachedBlock<PGXP_MODE_DISABLED>();
   }
 }
 
@@ -731,13 +731,13 @@ void InvalidCodeFunction()
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
-      InterpretUncachedBlock<PGXPMode::CPU>();
+      InterpretUncachedBlock<PGXP_MODE_CPU>();
     else
-      InterpretUncachedBlock<PGXPMode::Memory>();
+      InterpretUncachedBlock<PGXP_MODE_MEMORY>();
   }
   else
   {
-    InterpretUncachedBlock<PGXPMode::Disabled>();
+    InterpretUncachedBlock<PGXP_MODE_DISABLED>();
   }
 }
 
@@ -880,7 +880,7 @@ void UnlinkBlock(CodeBlock* block)
     return;
 
 #ifdef WITH_RECOMPILER
-  if (g_settings.IsUsingRecompiler() && g_settings.cpu_recompiler_block_linking)
+  if (SETTINGS_USING_RECOMPILER() && g_settings.cpu_recompiler_block_linking)
     jit_code_buffer_write_protect(false);
 #endif
 
@@ -917,7 +917,7 @@ void UnlinkBlock(CodeBlock* block)
   block->link_successors.clear();
 
 #ifdef WITH_RECOMPILER
-  if (g_settings.IsUsingRecompiler() && g_settings.cpu_recompiler_block_linking)
+  if (SETTINGS_USING_RECOMPILER() && g_settings.cpu_recompiler_block_linking)
     jit_code_buffer_write_protect(true);
 #endif
 }
@@ -926,7 +926,7 @@ void UnlinkBlock(CodeBlock* block)
 
 void AddBlockToHostCodeMap(CodeBlock* block)
 {
-  if (!g_settings.IsUsingRecompiler())
+  if (!SETTINGS_USING_RECOMPILER())
     return;
 
   s_host_code_map.emplace(block->host_code, block);
@@ -934,7 +934,7 @@ void AddBlockToHostCodeMap(CodeBlock* block)
 
 void RemoveBlockFromHostCodeMap(CodeBlock* block)
 {
-  if (!g_settings.IsUsingRecompiler())
+  if (!SETTINGS_USING_RECOMPILER())
     return;
 
   HostCodeMap::iterator hc_iter = s_host_code_map.find(block->host_code);
@@ -947,7 +947,7 @@ bool InitializeFastmem()
 
 #ifdef WITH_MMAP_FASTMEM
   const page_fault_callback_t handler =
-    (mode == CPUFastmemMode::MMap) ? MMapPageFaultHandler : LUTPageFaultHandler;
+    (mode == CPU_FASTMEM_MODE_MMAP) ? MMapPageFaultHandler : LUTPageFaultHandler;
 #else
   const page_fault_callback_t handler = LUTPageFaultHandler;
 #endif
@@ -966,7 +966,7 @@ bool InitializeFastmem()
 void ShutdownFastmem()
 {
   page_fault_handler_remove();
-  Bus::UpdateFastmemViews(CPUFastmemMode::Disabled);
+  Bus::UpdateFastmemViews(CPU_FASTMEM_MODE_DISABLED);
   CPU::UpdateFastmemBase();
 }
 

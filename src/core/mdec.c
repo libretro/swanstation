@@ -6,6 +6,7 @@
 #include "common/fifo.h"
 #include "cpu_core.h"
 #include "dma.h"
+#include "settings.h"
 #include "timing_event.h"
 
 #define DATA_IN_FIFO_SIZE  1024
@@ -434,7 +435,7 @@ static bool decode_mono_macroblock(void)
    if (!FIFO_IS_EMPTY(s_data_out_fifo))
       return false;
 
-   if (settings_use_old_mdec_routines())
+   if (g_settings.use_old_mdec_routines)
    {
       if (!decode_rle_old(s_blocks[0], s_iq_y))
          return false;
@@ -460,7 +461,7 @@ static bool decode_mono_macroblock(void)
 
 static bool decode_colored_macroblock(void)
 {
-   const bool old_routines = settings_use_old_mdec_routines();
+   const bool old_routines = g_settings.use_old_mdec_routines;
 
    for (; s_current_block < NUM_BLOCKS; s_current_block++)
    {
@@ -559,7 +560,7 @@ static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
           * mask bit once the pixel is in VRAM. */
          const uint32_t a = (uint32_t)s_status.data_output_bit15 << 15;
 
-         if (!settings_use_old_mdec_routines())
+         if (!g_settings.use_old_mdec_routines)
          {
 #define E8TO5(color) (((((color) + 4) >> 3) < 0x1F) ? (((color) + 4) >> 3) : 0x1Fu)
 #define RGB8TO15(color) \

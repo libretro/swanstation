@@ -653,7 +653,7 @@ extern const size_t k_batch_untextured_ps_d1_sample_p1_size_bytes;
 // Batch fragment shader, textured + Nearest-filter slice. Equivalent
 // to GPU_HW_ShaderGen::GenerateBatchFragmentShader invoked with
 // texture_mode != GPUTextureMode::Disabled AND m_texture_filter ==
-// GPUTextureFilter::Nearest. Used by GPU_HW_D3D12::GetBatchPipeline's
+// GPU_TEXTURE_FILTER_NEAREST. Used by GPU_HW_D3D12::GetBatchPipeline's
 // textured-Nearest branch in place of the runtime shadergen +
 // D3DCompile path for the same slice. Second batch FS template
 // pre-baked, after batch_untextured. The remaining three textured

@@ -17,7 +17,7 @@
 #include "libretro_host_display.h"
 #include "libretro_input.h"
 #include "core/gpu_hw_opengl.h"
-#include "libretro_settings_interface.h"
+#include "libretro_options.h"
 #include "core/gpu_hw_vulkan.h"
 #include "version.h"
 #include <array>
@@ -625,7 +625,7 @@ void HostInterface::AddOSDMessage(std::string message, float duration /*= 2.0f*/
 
 void HostInterface::retro_get_system_av_info(struct retro_system_av_info* info)
 {
-  const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
+  const bool use_resolution_scale = (g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE);
   GetSystemAVInfo(info, use_resolution_scale);
   m_last_aspect_ratio        = info->geometry.aspect_ratio;
   m_last_vertical_frequency  = static_cast<float>(info->timing.fps);
@@ -663,7 +663,7 @@ void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_
 
   info->geometry.base_width = (m_display ? m_display->GetDisplayWidth() : GPU_MAX_DISPLAY_WIDTH) * base_scale;
   info->geometry.base_height = (m_display ? m_display->GetDisplayHeight() : GPU_MAX_DISPLAY_HEIGHT) * base_scale;
-  info->geometry.aspect_ratio = (m_display ? m_display->GetDisplayAspectRatio() : (g_gpu ? g_gpu->GetDisplayAspectRatio() : g_settings.GetDisplayAspectRatioValue()));
+  info->geometry.aspect_ratio = (m_display ? m_display->GetDisplayAspectRatio() : (g_gpu ? g_gpu->GetDisplayAspectRatio() : settings_display_aspect_ratio_value()));
   info->geometry.max_width = VRAM_WIDTH * max_scale;
   info->geometry.max_height = VRAM_HEIGHT * max_scale;
 
@@ -687,7 +687,7 @@ bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
 void HostInterface::UpdateGeometry()
 {
   struct retro_system_av_info avi;
-  const bool use_resolution_scale = (g_settings.gpu_renderer != GPURenderer::Software);
+  const bool use_resolution_scale = (g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE);
   GetSystemAVInfo(&avi, use_resolution_scale);
 
   g_retro_environment_callback(RETRO_ENVIRONMENT_SET_GEOMETRY, &avi.geometry);
@@ -772,7 +772,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
   if (!BootSystem(std::move(bp)))
     return false;
 
-  if (g_settings.gpu_renderer != GPURenderer::Software)
+  if (g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE)
   {
     if (!m_hw_render_callback_valid)
       RequestHardwareRendererContext();
@@ -848,7 +848,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
   option_display.visible = false;
   switch (System::GetRegion())
   {
-      case  ConsoleRegion::NTSC_J:
+      case  CONSOLE_REGION_NTSC_J:
       {
          option_display.key = "swanstation_BIOS_PathNTSCU";
          g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
@@ -858,7 +858,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
          break;
       }
 
-      case  ConsoleRegion::NTSC_U:
+      case  CONSOLE_REGION_NTSC_U:
       {
          option_display.key = "swanstation_BIOS_PathNTSCJ";
          g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
@@ -868,7 +868,7 @@ bool HostInterface::retro_load_game(const struct retro_game_info* game)
          break;
       }
 
-      case  ConsoleRegion::PAL:
+      case  CONSOLE_REGION_PAL:
       {
          option_display.key = "swanstation_BIOS_PathNTSCU";
          g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
@@ -938,7 +938,7 @@ void HostInterface::retro_run_frame()
 
   if (vertical_frequency != m_last_vertical_frequency)
   {
-    UpdateSystemAVInfo(g_settings.gpu_renderer != GPURenderer::Software);
+    UpdateSystemAVInfo(g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE);
   }
   else if (aspect_ratio != m_last_aspect_ratio)
   {
@@ -1119,7 +1119,7 @@ void* HostInterface::retro_get_memory_data(unsigned id)
     case RETRO_MEMORY_SAVE_RAM:
     {
       const MemoryCardType type = g_settings.memory_card_types[0];
-      if (System::IsShutdown()  || type != MemoryCardType::Libretro)
+      if (System::IsShutdown()  || type != MEMORY_CARD_TYPE_LIBRETRO)
         break;
       memory_card_t* const card = pad_get_memory_card(0);
       return card ? card->data : nullptr;
@@ -1142,7 +1142,7 @@ size_t HostInterface::retro_get_memory_size(unsigned id)
     case RETRO_MEMORY_SAVE_RAM:
     {
       const MemoryCardType type = g_settings.memory_card_types[0];
-      if (System::IsShutdown()  || type != MemoryCardType::Libretro)
+      if (System::IsShutdown()  || type != MEMORY_CARD_TYPE_LIBRETRO)
         break;
       return MEMORY_CARD_DATA_SIZE;
     }
@@ -1206,7 +1206,6 @@ void HostInterface::OnControllerTypeChanged(uint32_t slot) {}
 
 bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
 {
-  LibretroSettingsInterface si;
 
   static CPUExecutionMode cpu_execution_mode_prev;
   static CPUFastmemMode cpu_fastmem_mode_prev;
@@ -1219,39 +1218,25 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
   static DisplayAspectRatio aspect_ratio_prev;
   static bool pgxp_depth_buffer_enable_prev;
 
-  const CPUExecutionMode cpu_execution_mode =
-    Settings::ParseCPUExecutionMode(
-      si.GetStringValue("CPU", "ExecutionMode", Settings::GetCPUExecutionModeName(Settings::DEFAULT_CPU_EXECUTION_MODE)).c_str())
-      .value_or(Settings::DEFAULT_CPU_EXECUTION_MODE);
-  const CPUFastmemMode cpu_fastmem_mode =
-    Settings::ParseCPUFastmemMode(
-      si.GetStringValue("CPU", "FastmemMode", Settings::GetCPUFastmemModeName(Settings::DEFAULT_CPU_FASTMEM_MODE)).c_str())
-      .value_or(Settings::DEFAULT_CPU_FASTMEM_MODE);
-  const bool cpu_recompiler = (cpu_execution_mode == CPUExecutionMode::Recompiler);
-  const bool cpu_fastmem_rewrite = (cpu_recompiler && cpu_fastmem_mode == CPUFastmemMode::MMap);
+  const CPUExecutionMode cpu_execution_mode = settings_option_cpu_execution_mode();
+  const CPUFastmemMode cpu_fastmem_mode = settings_option_cpu_fastmem_mode();
+  const bool cpu_recompiler = (cpu_execution_mode == CPU_EXECUTION_MODE_RECOMPILER);
+  const bool cpu_fastmem_rewrite = (cpu_recompiler && cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP);
 
-  const GPURenderer gpu_renderer =
-    Settings::ParseRendererName(
-      si.GetStringValue("GPU", "Renderer", Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER)).c_str())
-      .value_or(Settings::DEFAULT_GPU_RENDERER);
-  const bool hardware_renderer = (gpu_renderer != GPURenderer::Software);
-  const bool pgxp_enable = (hardware_renderer && si.GetBoolValue("GPU", "PGXPEnable", false));
-  const bool support_perspective = (pgxp_enable && gpu_renderer != GPURenderer::HardwareOpenGL);
+  const GPURenderer gpu_renderer = settings_option_renderer();
+  const bool hardware_renderer = (gpu_renderer != GPU_RENDERER_SOFTWARE);
+  const bool pgxp_enable = (hardware_renderer && libretro_option_bool("GPU", "PGXPEnable", false));
+  const bool support_perspective = (pgxp_enable && gpu_renderer != GPU_RENDERER_HARDWARE_OPENGL);
 
-  const MultitapMode multitap_mode =
-    Settings::ParseMultitapModeName(si.GetStringValue("ControllerPorts", "MultitapMode", Settings::GetMultitapModeName(Settings::DEFAULT_MULTITAP_MODE)).c_str())
-      .value_or(Settings::DEFAULT_MULTITAP_MODE);
+  const MultitapMode multitap_mode = settings_option_multitap_mode();
 
-  const bool vram_rewrite_replacements = (hardware_renderer && si.GetBoolValue("TextureReplacements", "EnableVRAMWriteReplacements", false));
-  const bool cdrom_preload_enable = si.GetBoolValue("CDROM", "LoadImageToRAM", false);
+  const bool vram_rewrite_replacements = (hardware_renderer && libretro_option_bool("TextureReplacements", "EnableVRAMWriteReplacements", false));
+  const bool cdrom_preload_enable = libretro_option_bool("CDROM", "LoadImageToRAM", false);
 
-  const DisplayAspectRatio aspect_ratio =
-    Settings::ParseDisplayAspectRatio(
-      si.GetStringValue("Display", "AspectRatio", Settings::GetDisplayAspectRatioName(Settings::DEFAULT_DISPLAY_ASPECT_RATIO)).c_str())
-      .value_or(Settings::DEFAULT_DISPLAY_ASPECT_RATIO);
-  const bool custom_aspect_ratio = (aspect_ratio == DisplayAspectRatio::Custom);
+  const DisplayAspectRatio aspect_ratio = settings_option_display_aspect_ratio();
+  const bool custom_aspect_ratio = (aspect_ratio == DISPLAY_ASPECT_RATIO_CUSTOM);
 
-  const bool pgxp_depth_buffer_enable = (pgxp_enable && si.GetBoolValue("GPU", "PGXPDepthBuffer", false));
+  const bool pgxp_depth_buffer_enable = (pgxp_enable && libretro_option_bool("GPU", "PGXPDepthBuffer", false));
 
   if (!controller)
   {
@@ -1350,9 +1335,9 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    if (multitap_mode == MultitapMode::Port1Only || multitap_mode == MultitapMode::Port2Only)
+    if (multitap_mode == MULTITAP_MODE_PORT1_ONLY || multitap_mode == MULTITAP_MODE_PORT2_ONLY)
       port_allowed = (i < 5);
-    else if (multitap_mode == MultitapMode::BothPorts)
+    else if (multitap_mode == MULTITAP_MODE_BOTH_PORTS)
       port_allowed = true;
     else
       port_allowed = (i < 2);
@@ -1425,20 +1410,18 @@ std::string HostInterface::GetBIOSDirectory()
 
 void HostInterface::LoadSettings()
 {
-  LibretroSettingsInterface si;
-  g_settings.Load(si);
+  settings_load();
 
   // turn percentage into fraction for overclock
-  const uint32_t overclock_percent = static_cast<uint32_t>(std::max(si.GetIntValue("CPU", "Overclock", 100), 1));
-  Settings::CPUOverclockPercentToFraction(overclock_percent, &g_settings.cpu_overclock_numerator,
+  const uint32_t overclock_percent = static_cast<uint32_t>(std::max(libretro_option_int("CPU", "Overclock", 100), 1));
+  settings_overclock_percent_to_fraction(overclock_percent, &g_settings.cpu_overclock_numerator,
                                           &g_settings.cpu_overclock_denominator);
   g_settings.cpu_overclock_enable = (overclock_percent != 100);
-  g_settings.UpdateOverclockActive();
+  settings_update_overclock_active();
 
   // convert msaa settings
-  const std::string msaa = si.GetStringValue("GPU", "MSAA", "1");
-  g_settings.gpu_multisamples = StringUtil::FromChars<uint32_t>(msaa).value_or(1);
-  g_settings.gpu_per_sample_shading = StringUtil::EndsWith(msaa, "-ssaa");
+  g_settings.gpu_multisamples = static_cast<uint32_t>(std::max(libretro_option_int("GPU", "MSAA", 1), 1));
+  g_settings.gpu_per_sample_shading = StringUtil::EndsWith(libretro_option_string("GPU", "MSAA", ""), "-ssaa");
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
@@ -1447,46 +1430,44 @@ void HostInterface::LoadSettings()
     {
       case RETRO_DEVICE_JOYPAD:
       case RETRO_DEVICE_PS_CONTROLLER:
-        g_settings.controller_types[i] = ControllerType::DigitalController;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_DIGITAL_CONTROLLER;
         break;
 
       case RETRO_DEVICE_PS_DUALSHOCK:
-        g_settings.controller_types[i] = ControllerType::AnalogController;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_ANALOG_CONTROLLER;
         break;
 
       case RETRO_DEVICE_PS_ANALOG_JOYSTICK:
-        g_settings.controller_types[i] = ControllerType::AnalogJoystick;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_ANALOG_JOYSTICK;
         break;
 
       case RETRO_DEVICE_PS_NEGCON:
-        g_settings.controller_types[i] = ControllerType::NeGcon;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_NEGCON;
         break;
 
       case RETRO_DEVICE_PS_NEGCON_RUMBLE:
-        g_settings.controller_types[i] = ControllerType::NeGconRumble;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_NEGCON_RUMBLE;
         break;
 
       case RETRO_DEVICE_PS_GUNCON:
-        g_settings.controller_types[i] = ControllerType::NamcoGunCon;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_NAMCO_GUNCON;
         break;
 
       case RETRO_DEVICE_PS_MOUSE:
-        g_settings.controller_types[i] = ControllerType::PlayStationMouse;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_PLAYSTATION_MOUSE;
         break;
 
       case RETRO_DEVICE_NONE:
       default:
-        g_settings.controller_types[i] = ControllerType::None;
+        g_settings.controller_types[i] = CONTROLLER_TYPE_NONE;
         break;
     }
-    // Ensure we don't use the standalone memcard directory in shared mode.
-    g_settings.memory_card_paths[i] = GetSharedMemoryCardPath(i);
   }
 }
 
 void HostInterface::UpdateSettings()
 {
-  Settings old_settings(std::move(g_settings));
+  Settings old_settings = g_settings;
   LoadSettings();
   ApplyGameSettings();
 
@@ -1509,7 +1490,7 @@ void HostInterface::UpdateSettings()
       (g_settings.gpu_downsample_mode != old_settings.gpu_downsample_mode);
 
     if ((resolution_scale_changed || downsample_mode_changed) &&
-        g_settings.gpu_renderer != GPURenderer::Software)
+        g_settings.gpu_renderer != GPU_RENDERER_SOFTWARE)
     {
       // RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO is heavy: most libretro
       // frontends respond to it by tearing down the hardware
@@ -1536,7 +1517,7 @@ void HostInterface::UpdateSettings()
         ReportMessage("Resolution changed, updating system AV info...");
         UpdateSystemAVInfo(true);
 
-        if (!g_settings.IsUsingSoftwareRenderer())
+        if (!(g_settings.gpu_renderer == GPU_RENDERER_SOFTWARE))
         {
           if (!m_hw_render_callback_valid)
             RequestHardwareRendererContext();
@@ -1604,22 +1585,22 @@ static std::optional<GPURenderer> RetroHwContextToRenderer(retro_hw_context_type
     case RETRO_HW_CONTEXT_OPENGL_CORE:
     case RETRO_HW_CONTEXT_OPENGLES3:
     case RETRO_HW_CONTEXT_OPENGLES_VERSION:
-      return GPURenderer::HardwareOpenGL;
+      return GPU_RENDERER_HARDWARE_OPENGL;
 
     case RETRO_HW_CONTEXT_VULKAN:
-      return GPURenderer::HardwareVulkan;
+      return GPU_RENDERER_HARDWARE_VULKAN;
 
 #ifdef __SWITCH__
     case RETRO_HW_CONTEXT_DEKO3D:
-      return GPURenderer::HardwareDeko3D;
+      return GPU_RENDERER_HARDWARE_DEKO3D;
 #endif
 
 #ifdef WIN32
     case RETRO_HW_CONTEXT_D3D11:
-      return GPURenderer::HardwareD3D11;
+      return GPU_RENDERER_HARDWARE_D3D11;
 #ifdef USE_D3D12
     case RETRO_HW_CONTEXT_D3D12:
-      return GPURenderer::HardwareD3D12;
+      return GPU_RENDERER_HARDWARE_D3D12;
 #endif
 #endif
 
@@ -1634,22 +1615,22 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
   {
     case HostDisplay::RenderAPI::OpenGL:
     case HostDisplay::RenderAPI::OpenGLES:
-      return GPURenderer::HardwareOpenGL;
+      return GPU_RENDERER_HARDWARE_OPENGL;
 
     case HostDisplay::RenderAPI::Vulkan:
-      return GPURenderer::HardwareVulkan;
+      return GPU_RENDERER_HARDWARE_VULKAN;
 
 #ifdef __SWITCH__
     case HostDisplay::RenderAPI::Deko3D:
-      return GPURenderer::HardwareDeko3D;
+      return GPU_RENDERER_HARDWARE_DEKO3D;
 #endif
 
 #ifdef WIN32
     case HostDisplay::RenderAPI::D3D11:
-      return GPURenderer::HardwareD3D11;
+      return GPU_RENDERER_HARDWARE_D3D11;
 #ifdef USE_D3D12
     case HostDisplay::RenderAPI::D3D12:
-      return GPURenderer::HardwareD3D12;
+      return GPU_RENDERER_HARDWARE_D3D12;
 #endif
 #endif
 
@@ -1660,15 +1641,10 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
 
 bool HostInterface::RequestHardwareRendererContext()
 {
-  retro_variable renderer_variable{"swanstation_GPU_Renderer",
-                                   Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER)};
-  if (!g_retro_environment_callback(RETRO_ENVIRONMENT_GET_VARIABLE, &renderer_variable) || !renderer_variable.value)
-    renderer_variable.value = Settings::GetRendererName(Settings::DEFAULT_GPU_RENDERER);
-
-  GPURenderer renderer = Settings::ParseRendererName(renderer_variable.value).value_or(Settings::DEFAULT_GPU_RENDERER);
+  GPURenderer renderer = settings_option_renderer();
   unsigned preferred_renderer = 0;
   g_retro_environment_callback(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred_renderer);
-  if (std::strcmp(renderer_variable.value, "Auto") == 0)
+  if (std::strcmp(libretro_option_string("GPU", "Renderer", ""), "Auto") == 0)
   {
     std::optional<GPURenderer> preferred_gpu_renderer =
       RetroHwContextToRenderer(static_cast<retro_hw_context_type>(preferred_renderer));
@@ -1676,14 +1652,14 @@ bool HostInterface::RequestHardwareRendererContext()
       renderer = preferred_gpu_renderer.value();
   }
 
-  Log_InfoPrintf("Renderer = %s", Settings::GetRendererName(renderer));
-  if (renderer == GPURenderer::Software)
+  Log_InfoPrintf("Renderer = %s", settings_renderer_name(renderer));
+  if (renderer == GPU_RENDERER_SOFTWARE)
   {
     m_hw_render_callback_valid = false;
     return false;
   }
 
-  Log_InfoPrintf("Requesting hardware renderer context for %s", Settings::GetRendererName(renderer));
+  Log_InfoPrintf("Requesting hardware renderer context for %s", settings_renderer_name(renderer));
 
   m_hw_render_callback = {};
   m_hw_render_callback.context_reset = HardwareRendererContextReset;
@@ -1692,27 +1668,27 @@ bool HostInterface::RequestHardwareRendererContext()
   switch (renderer)
   {
 #ifdef WIN32
-    case GPURenderer::HardwareD3D11:
+    case GPU_RENDERER_HARDWARE_D3D11:
       m_hw_render_callback_valid = LibretroD3D11HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
 #ifdef USE_D3D12
-    case GPURenderer::HardwareD3D12:
+    case GPU_RENDERER_HARDWARE_D3D12:
       m_hw_render_callback_valid = LibretroD3D12HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
 #endif
 #endif
 
-    case GPURenderer::HardwareVulkan:
+    case GPU_RENDERER_HARDWARE_VULKAN:
       m_hw_render_callback_valid = LibretroVulkanHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
 
 #ifdef __SWITCH__
-    case GPURenderer::HardwareDeko3D:
+    case GPU_RENDERER_HARDWARE_DEKO3D:
       m_hw_render_callback_valid = LibretroDeko3DHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
 #endif
 
-    case GPURenderer::HardwareOpenGL:
+    case GPU_RENDERER_HARDWARE_OPENGL:
     {
       const bool prefer_gles =
         (preferred_renderer == RETRO_HW_CONTEXT_OPENGLES2 || preferred_renderer == RETRO_HW_CONTEXT_OPENGLES_VERSION);
@@ -1722,7 +1698,7 @@ bool HostInterface::RequestHardwareRendererContext()
     break;
 
     default:
-      Log_ErrorPrintf("Unhandled renderer %s", Settings::GetRendererName(renderer));
+      Log_ErrorPrintf("Unhandled renderer %s", settings_renderer_name(renderer));
       m_hw_render_callback_valid = false;
       break;
   }
@@ -1775,33 +1751,33 @@ void HostInterface::SwitchToHardwareRenderer()
 
     switch (renderer.value())
     {
-      case GPURenderer::HardwareOpenGL:
+      case GPU_RENDERER_HARDWARE_OPENGL:
         display = std::make_unique<LibretroOpenGLHostDisplay>();
         break;
 
-      case GPURenderer::HardwareVulkan:
+      case GPU_RENDERER_HARDWARE_VULKAN:
         display = std::make_unique<LibretroVulkanHostDisplay>();
         break;
 
 #ifdef __SWITCH__
-      case GPURenderer::HardwareDeko3D:
+      case GPU_RENDERER_HARDWARE_DEKO3D:
         display = std::make_unique<LibretroDeko3DHostDisplay>();
         break;
 #endif
 
 #ifdef WIN32
-      case GPURenderer::HardwareD3D11:
+      case GPU_RENDERER_HARDWARE_D3D11:
         display = std::make_unique<LibretroD3D11HostDisplay>();
         break;
 #ifdef USE_D3D12
-      case GPURenderer::HardwareD3D12:
+      case GPU_RENDERER_HARDWARE_D3D12:
         display = std::make_unique<LibretroD3D12HostDisplay>();
         break;
 #endif
 #endif
 
       default:
-        Log_ErrorPrintf("Unhandled renderer '%s'", Settings::GetRendererName(renderer.value()));
+        Log_ErrorPrintf("Unhandled renderer '%s'", settings_renderer_name(renderer.value()));
         return;
     }
     if (!display || !display->CreateRenderDevice(wi, {}, false, false) ||
@@ -1858,7 +1834,7 @@ void HostInterface::SwitchToSoftwareRenderer()
   m_display = std::make_unique<LibretroHostDisplay>();
   m_display->CreateRenderDevice(wi, {}, false, false);
   m_display->InitializeRenderDevice({}, false, false);
-  System::RecreateGPU(GPURenderer::Software, false);
+  System::RecreateGPU(GPU_RENDERER_SOFTWARE, false);
 
   if (save_display)
   {

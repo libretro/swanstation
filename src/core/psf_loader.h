@@ -43,7 +43,7 @@ private:
 
   ProgramData m_program_data;
   TagMap m_tags;
-  DiscRegion m_region = DiscRegion::Other;
+  DiscRegion m_region = DISC_REGION_OTHER;
 };
 
 bool Load(const char* path);

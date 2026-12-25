@@ -531,8 +531,8 @@ float GPU::GetDisplayAspectRatio() const
   {
     return 4.0f / 3.0f;
   }
-  else if (g_settings.display_aspect_ratio == DisplayAspectRatio::Native || g_settings.display_aspect_ratio == DisplayAspectRatio::Auto ||
-           g_settings.controller_types[0] == ControllerType::NamcoGunCon || g_settings.controller_types[1] == ControllerType::NamcoGunCon)
+  else if (g_settings.display_aspect_ratio == DISPLAY_ASPECT_RATIO_NATIVE || g_settings.display_aspect_ratio == DISPLAY_ASPECT_RATIO_AUTO ||
+           g_settings.controller_types[0] == CONTROLLER_TYPE_NAMCO_GUNCON || g_settings.controller_types[1] == CONTROLLER_TYPE_NAMCO_GUNCON)
   {
     const CRTCState& cs = m_crtc_state;
     float relative_width = static_cast<float>(cs.horizontal_visible_end - cs.horizontal_visible_start);
@@ -541,7 +541,7 @@ float GPU::GetDisplayAspectRatio() const
     if (relative_width <= 0 || relative_height <= 0)
       return 4.0f / 3.0f;
 
-    if (m_GPUSTAT.pal_mode && g_settings.display_aspect_ratio == DisplayAspectRatio::Native)
+    if (m_GPUSTAT.pal_mode && g_settings.display_aspect_ratio == DISPLAY_ASPECT_RATIO_NATIVE)
     {
       relative_width /= static_cast<float>(PAL_HORIZONTAL_ACTIVE_END - PAL_HORIZONTAL_ACTIVE_START);
       relative_height /= static_cast<float>(PAL_VERTICAL_ACTIVE_END - PAL_VERTICAL_ACTIVE_START);
@@ -553,7 +553,7 @@ float GPU::GetDisplayAspectRatio() const
     }
     return (relative_width / relative_height) * (4.0f / 3.0f);
   }
-  else if (g_settings.display_aspect_ratio == DisplayAspectRatio::PAR1_1)
+  else if (g_settings.display_aspect_ratio == DISPLAY_ASPECT_RATIO_PAR1_1)
   {
     if (m_crtc_state.display_width == 0 || m_crtc_state.display_height == 0)
       return 4.0f / 3.0f;
@@ -562,7 +562,7 @@ float GPU::GetDisplayAspectRatio() const
   }
   else
   {
-    return g_settings.GetDisplayAspectRatioValue();
+    return settings_display_aspect_ratio_value();
   }
 }
 
@@ -649,14 +649,14 @@ void GPU::UpdateCRTCDisplayParameters()
     // TODO: Verify PAL numbers.
     switch (crop_mode)
     {
-      case DisplayCropMode::None:
+      case DISPLAY_CROP_MODE_NONE:
         cs.horizontal_visible_start = PAL_HORIZONTAL_ACTIVE_START;
         cs.horizontal_visible_end = PAL_HORIZONTAL_ACTIVE_END;
         cs.vertical_visible_start = PAL_VERTICAL_ACTIVE_START;
         cs.vertical_visible_end = PAL_VERTICAL_ACTIVE_END;
         break;
 
-      case DisplayCropMode::Overscan:
+      case DISPLAY_CROP_MODE_OVERSCAN:
         cs.horizontal_visible_start = static_cast<uint16_t>(std::max<int>(0, 628 + g_settings.display_active_start_offset));
         cs.horizontal_visible_end =
           static_cast<uint16_t>(std::max<int>(cs.horizontal_visible_start, 3188 + g_settings.display_active_end_offset));
@@ -665,7 +665,7 @@ void GPU::UpdateCRTCDisplayParameters()
           static_cast<uint16_t>(std::max<int>(cs.vertical_visible_start, 298 + g_settings.display_line_end_offset));
         break;
 
-      case DisplayCropMode::Borders:
+      case DISPLAY_CROP_MODE_BORDERS:
       default:
         cs.horizontal_visible_start = (horizontal_display_start + g_settings.display_active_start_offset);
         cs.horizontal_visible_end = (horizontal_display_end + g_settings.display_active_end_offset);
@@ -686,14 +686,14 @@ void GPU::UpdateCRTCDisplayParameters()
   {
     switch (crop_mode)
     {
-      case DisplayCropMode::None:
+      case DISPLAY_CROP_MODE_NONE:
         cs.horizontal_visible_start = NTSC_HORIZONTAL_ACTIVE_START;
         cs.horizontal_visible_end = NTSC_HORIZONTAL_ACTIVE_END;
         cs.vertical_visible_start = NTSC_VERTICAL_ACTIVE_START;
         cs.vertical_visible_end = NTSC_VERTICAL_ACTIVE_END;
         break;
 
-      case DisplayCropMode::Overscan:
+      case DISPLAY_CROP_MODE_OVERSCAN:
         cs.horizontal_visible_start = static_cast<uint16_t>(std::max<int>(0, 608 + g_settings.display_active_start_offset));
         cs.horizontal_visible_end =
           static_cast<uint16_t>(std::max<int>(cs.horizontal_visible_start, 3168 + g_settings.display_active_end_offset));
@@ -702,7 +702,7 @@ void GPU::UpdateCRTCDisplayParameters()
           static_cast<uint16_t>(std::max<int>(cs.vertical_visible_start, 248 + g_settings.display_line_end_offset));
         break;
 
-      case DisplayCropMode::Borders:
+      case DISPLAY_CROP_MODE_BORDERS:
       default:
         cs.horizontal_visible_start = (horizontal_display_start + g_settings.display_active_start_offset);
         cs.horizontal_visible_end = (horizontal_display_end + g_settings.display_active_end_offset);

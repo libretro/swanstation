@@ -43,46 +43,6 @@ TickCount system_unscale_ticks_to_overclock(TickCount ticks, TickCount* remainde
   return static_cast<uint32_t>(num / g_settings.cpu_overclock_numerator);
 }
 
-TickCount settings_dma_max_slice_ticks(void)
-{
-  return g_settings.dma_max_slice_ticks;
-}
-
-TickCount settings_dma_halt_ticks(void)
-{
-  return g_settings.dma_halt_ticks;
-}
-
-bool settings_audio_fast_hook(void)
-{
-  return g_settings.audio_fast_hook;
-}
-
-uint32_t settings_cdrom_readahead_sectors(void)
-{
-  return g_settings.cdrom_readahead_sectors;
-}
-
-uint32_t settings_cdrom_read_speedup(void)
-{
-  return g_settings.cdrom_read_speedup;
-}
-
-uint32_t settings_cdrom_seek_speedup(void)
-{
-  return g_settings.cdrom_seek_speedup;
-}
-
-bool settings_cdrom_region_check(void)
-{
-  return g_settings.cdrom_region_check;
-}
-
-bool settings_cdrom_mute_cd_audio(void)
-{
-  return g_settings.cdrom_mute_cd_audio;
-}
-
 int system_region(void)
 {
   return static_cast<int>(System::GetRegion());
@@ -96,18 +56,6 @@ int system_console_region_for_disc_region(int disc_region)
 int system_disc_region_for_image(cd_image_t* image)
 {
   return static_cast<int>(System::GetRegionForImage(image));
-}
-
-void settings_get_cpu_overclock(bool* active, uint32_t* numerator, uint32_t* denominator)
-{
-  *active = g_settings.cpu_overclock_active;
-  *numerator = g_settings.cpu_overclock_numerator;
-  *denominator = g_settings.cpu_overclock_denominator;
-}
-
-bool settings_use_old_mdec_routines(void)
-{
-  return g_settings.use_old_mdec_routines;
 }
 
 bool gpu_is_crtc_scanline_pending(void)
@@ -177,21 +125,11 @@ void host_get_string_setting(const char* section, const char* key, char* value, 
   strlcpy(value, g_host_interface->GetStringSettingValue(section, key).c_str(), size);
 }
 
-uint32_t settings_controller_analog_combo(void)
-{
-  return g_settings.controller_analog_combo;
-}
-
-bool settings_controller_enable_rumble(void)
-{
-  return g_settings.controller_enable_rumble;
-}
-
 void host_display_get_window_size(uint32_t* width, uint32_t* height)
 {
   const HostDisplay* display = g_host_interface->GetDisplay();
-  *width = display->GetWindowWidth();
-  *height = display->GetWindowHeight();
+  *width = display ? display->GetWindowWidth() : 0;
+  *height = display ? display->GetWindowHeight() : 0;
 }
 
 void host_display_get_mouse_position(int32_t* x, int32_t* y)

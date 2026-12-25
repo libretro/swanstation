@@ -1220,7 +1220,7 @@ void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, 
     address_reg = address.host_reg;
   }
 
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     switch (size)
     {
@@ -1289,7 +1289,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   m_register_cache.InhibitAllocation();
 
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     bpi.host_pc = GetCurrentNearCodePointer();
 
@@ -1459,7 +1459,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   }
 
   m_register_cache.InhibitAllocation();
-  if (g_settings.cpu_fastmem_mode == CPUFastmemMode::MMap)
+  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     bpi.host_pc = GetCurrentNearCodePointer();
 

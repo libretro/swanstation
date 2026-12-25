@@ -94,7 +94,7 @@ static uint32_t m_ram_size_reg = 0;
 
 static memory_arena_t m_memory_arena = MEMORY_ARENA_INIT;
 
-static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
+static CPUFastmemMode m_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
 
 #ifdef WITH_MMAP_FASTMEM
 static uint8_t* m_fastmem_base = nullptr;
@@ -138,17 +138,17 @@ static void ReleaseMemory();
 
 static void SetCodePageFastmemProtection(uint32_t page_index, bool writable);
 
-#define FIXUP_HALFWORD_OFFSET(size, offset) ((size >= MemoryAccessSize::HalfWord) ? (offset) : ((offset) & ~1u))
+#define FIXUP_HALFWORD_OFFSET(size, offset) ((size >= MEMORY_ACCESS_SIZE_HALFWORD) ? (offset) : ((offset) & ~1u))
 #define FIXUP_HALFWORD_READ_VALUE(size, offset, value)                                                                 \
-  ((size >= MemoryAccessSize::HalfWord) ? (value) : ((value) >> (((offset)&uint32_t(1)) * 8u)))
+  ((size >= MEMORY_ACCESS_SIZE_HALFWORD) ? (value) : ((value) >> (((offset)&uint32_t(1)) * 8u)))
 #define FIXUP_HALFWORD_WRITE_VALUE(size, offset, value)                                                                \
-  ((size >= MemoryAccessSize::HalfWord) ? (value) : ((value) << (((offset)&uint32_t(1)) * 8u)))
+  ((size >= MEMORY_ACCESS_SIZE_HALFWORD) ? (value) : ((value) << (((offset)&uint32_t(1)) * 8u)))
 
-#define FIXUP_WORD_OFFSET(size, offset) ((size == MemoryAccessSize::Word) ? (offset) : ((offset) & ~3u))
+#define FIXUP_WORD_OFFSET(size, offset) ((size == MEMORY_ACCESS_SIZE_WORD) ? (offset) : ((offset) & ~3u))
 #define FIXUP_WORD_READ_VALUE(size, offset, value)                                                                     \
-  ((size == MemoryAccessSize::Word) ? (value) : ((value) >> (((offset)&3u) * 8)))
+  ((size == MEMORY_ACCESS_SIZE_WORD) ? (value) : ((value) >> (((offset)&3u) * 8)))
 #define FIXUP_WORD_WRITE_VALUE(size, offset, value)                                                                    \
-  ((size == MemoryAccessSize::Word) ? (value) : ((value) << (((offset)&3u) * 8)))
+  ((size == MEMORY_ACCESS_SIZE_WORD) ? (value) : ((value) << (((offset)&3u) * 8)))
 
 bool Initialize()
 {
@@ -173,7 +173,7 @@ void Shutdown()
 #endif
 
   CPU::g_state.fastmem_base = nullptr;
-  m_fastmem_mode = CPUFastmemMode::Disabled;
+  m_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
 
   ReleaseMemory();
 }
@@ -362,10 +362,10 @@ static ALWAYS_INLINE_RELEASE void SetLUTFastmemPage(uint32_t address, uint8_t* p
 uint8_t* GetFastmemBase()
 {
 #ifdef WITH_MMAP_FASTMEM
-  if (m_fastmem_mode == CPUFastmemMode::MMap)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
     return m_fastmem_base;
 #endif
-  if (m_fastmem_mode == CPUFastmemMode::LUT)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_LUT)
     return reinterpret_cast<uint8_t*>(m_fastmem_lut);
 
   return nullptr;
@@ -378,7 +378,7 @@ void UpdateFastmemViews(CPUFastmemMode mode)
 #endif
 
   m_fastmem_mode = mode;
-  if (mode == CPUFastmemMode::Disabled)
+  if (mode == CPU_FASTMEM_MODE_DISABLED)
   {
 #ifdef WITH_MMAP_FASTMEM
     m_fastmem_base = nullptr;
@@ -389,7 +389,7 @@ void UpdateFastmemViews(CPUFastmemMode mode)
   }
 
 #ifdef WITH_MMAP_FASTMEM
-  if (mode == CPUFastmemMode::MMap)
+  if (mode == CPU_FASTMEM_MODE_MMAP)
   {
     std::free(m_fastmem_lut);
     m_fastmem_lut = nullptr;
@@ -463,7 +463,7 @@ void UpdateFastmemViews(CPUFastmemMode mode)
     if (!m_fastmem_lut)
     {
       // fastmem cannot function without its lookup table; fall back to disabled
-      m_fastmem_mode = CPUFastmemMode::Disabled;
+      m_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
       return;
     }
   }
@@ -504,14 +504,14 @@ bool CanUseFastmemForAddress(VirtualMemoryAddress address)
 #ifdef WITH_MMAP_FASTMEM
     // Currently since we don't map the mirrors, don't use fastmem for them.
     // This is because the swapping of page code bits for SMC is too expensive.
-    case CPUFastmemMode::MMap:
+    case CPU_FASTMEM_MODE_MMAP:
       return (paddr < RAM_MIRROR_END);
 #endif
 
-    case CPUFastmemMode::LUT:
+    case CPU_FASTMEM_MODE_LUT:
       return (paddr < g_ram_size);
 
-    case CPUFastmemMode::Disabled:
+    case CPU_FASTMEM_MODE_DISABLED:
     default:
       break;
   }
@@ -547,7 +547,7 @@ void ClearRAMCodePage(uint32_t index)
 void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 {
 #ifdef WITH_MMAP_FASTMEM
-  if (m_fastmem_mode == CPUFastmemMode::MMap)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     // unprotect fastmem pages
     for (uint32_t i = 0; i < m_fastmem_num_ram_views; i++)
@@ -557,7 +557,7 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
   }
 #endif
 
-  if (m_fastmem_mode == CPUFastmemMode::LUT)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_LUT)
   {
     // mirrors...
     const uint32_t ram_address = page_index * HOST_PAGE_SIZE;
@@ -571,7 +571,7 @@ void ClearRAMCodePageFlags()
   m_ram_code_bits.reset();
 
 #ifdef WITH_MMAP_FASTMEM
-  if (m_fastmem_mode == CPUFastmemMode::MMap)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
   {
     // unprotect fastmem pages
     for (uint32_t i = 0; i < m_fastmem_num_ram_views; i++)
@@ -579,7 +579,7 @@ void ClearRAMCodePageFlags()
   }
 #endif
 
-  if (m_fastmem_mode == CPUFastmemMode::LUT)
+  if (m_fastmem_mode == CPU_FASTMEM_MODE_LUT)
   {
     for (uint32_t i = 0; i < m_ram_code_page_count; i++)
     {
@@ -593,28 +593,28 @@ void ClearRAMCodePageFlags()
 static TickCount DoInvalidAccess(MemoryAccessType type, MemoryAccessSize size, PhysicalMemoryAddress address,
                                  uint32_t& value)
 {
-  if (type == MemoryAccessType::Read)
+  if (type == MEMORY_ACCESS_TYPE_READ)
     value = UINT32_C(0xFFFFFFFF);
-  return (type == MemoryAccessType::Read) ? 1 : 0;
+  return (type == MEMORY_ACCESS_TYPE_READ) ? 1 : 0;
 }
 
 template<MemoryAccessType type, MemoryAccessSize size, bool skip_redundant_writes>
 ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
 {
   offset &= g_ram_mask;
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
-    if constexpr (size == MemoryAccessSize::Byte)
+    if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
     {
       value = static_cast<uint32_t>(g_ram[offset]);
     }
-    else if constexpr (size == MemoryAccessSize::HalfWord)
+    else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
     {
       uint16_t temp;
       std::memcpy(&temp, &g_ram[offset], sizeof(uint16_t));
       value = static_cast<uint32_t>(temp);
     }
-    else if constexpr (size == MemoryAccessSize::Word)
+    else if constexpr (size == MEMORY_ACCESS_SIZE_WORD)
     {
       std::memcpy(&value, &g_ram[offset], sizeof(uint32_t));
     }
@@ -624,7 +624,7 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
     const uint32_t page_index = offset / HOST_PAGE_SIZE;
     if constexpr (skip_redundant_writes)
     {
-      if constexpr (size == MemoryAccessSize::Byte)
+      if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
       {
         if (g_ram[offset] != static_cast<uint8_t>(value))
         {
@@ -633,7 +633,7 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
             CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
         }
       }
-      else if constexpr (size == MemoryAccessSize::HalfWord)
+      else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
       {
         const uint16_t new_value = static_cast<uint16_t>(value);
         uint16_t old_value;
@@ -645,7 +645,7 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
             CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
         }
       }
-      else if constexpr (size == MemoryAccessSize::Word)
+      else if constexpr (size == MEMORY_ACCESS_SIZE_WORD)
       {
         uint32_t old_value;
         std::memcpy(&old_value, &g_ram[offset], sizeof(uint32_t));
@@ -662,35 +662,35 @@ ALWAYS_INLINE static TickCount DoRAMAccess(uint32_t offset, uint32_t& value)
       if (m_ram_code_bits[page_index])
         CPU::CodeCache::InvalidateBlocksWithPageIndex(page_index);
 
-      if constexpr (size == MemoryAccessSize::Byte)
+      if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
       {
         g_ram[offset] = static_cast<uint8_t>(value);
       }
-      else if constexpr (size == MemoryAccessSize::HalfWord)
+      else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
       {
         const uint16_t temp = static_cast<uint16_t>(value);
         std::memcpy(&g_ram[offset], &temp, sizeof(uint16_t));
       }
-      else if constexpr (size == MemoryAccessSize::Word)
+      else if constexpr (size == MEMORY_ACCESS_SIZE_WORD)
       {
         std::memcpy(&g_ram[offset], &value, sizeof(uint32_t));
       }
     }
   }
 
-  return (type == MemoryAccessType::Read) ? RAM_READ_TICKS : 0;
+  return (type == MEMORY_ACCESS_TYPE_READ) ? RAM_READ_TICKS : 0;
 }
 
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoBIOSAccess(uint32_t offset, uint32_t& value)
 {
   // TODO: Configurable mirroring.
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     offset &= UINT32_C(0x7FFFF);
-    if constexpr (size == MemoryAccessSize::Byte)
+    if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
       value = static_cast<uint32_t>(g_bios[offset]);
-    else if constexpr (size == MemoryAccessSize::HalfWord)
+    else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
     {
       uint16_t temp;
       std::memcpy(&temp, &g_bios[offset], sizeof(uint16_t));
@@ -706,7 +706,7 @@ ALWAYS_INLINE static TickCount DoBIOSAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 static TickCount DoEXP1Access(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     // EXP1 not present.
     if (m_exp1_rom.empty())
@@ -721,9 +721,9 @@ static TickCount DoEXP1Access(uint32_t offset, uint32_t& value)
         value = UINT32_C(0);
       else
       {
-        if constexpr (size == MemoryAccessSize::Byte)
+        if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
           value = static_cast<uint32_t>(m_exp1_rom[offset]);
-        else if constexpr (size == MemoryAccessSize::HalfWord)
+        else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
         {
           uint16_t halfword;
           std::memcpy(&halfword, &m_exp1_rom[offset], sizeof(halfword));
@@ -742,7 +742,7 @@ static TickCount DoEXP1Access(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 static TickCount DoEXP2Access(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     // rx/tx buffer empty
     if (offset == 0x21)
@@ -761,7 +761,7 @@ static TickCount DoEXP2Access(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type>
 ALWAYS_INLINE static TickCount DoEXP3Access(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
     value = UINT32_C(0xFFFFFFFF);
   return 0;
 }
@@ -769,7 +769,7 @@ ALWAYS_INLINE static TickCount DoEXP3Access(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type>
 ALWAYS_INLINE static TickCount DoUnknownEXPAccess(uint32_t address, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
     return -1;
   return 0;
 }
@@ -781,7 +781,7 @@ ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& 
   if (offset >= sizeof(m_MEMCTRL.regs))
     return DoInvalidAccess(type, size, MEMCTRL_BASE | offset, value);
 
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = m_MEMCTRL.regs[FIXUP_WORD_OFFSET(size, offset) / 4];
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -806,7 +806,7 @@ ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& 
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoMemoryControl2Access(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     if (offset != 0x00)
       return DoInvalidAccess(type, size, MEMCTRL2_BASE | offset, value);
@@ -822,7 +822,7 @@ ALWAYS_INLINE static TickCount DoMemoryControl2Access(uint32_t offset, uint32_t&
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoPadAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = pad_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
@@ -835,7 +835,7 @@ ALWAYS_INLINE static TickCount DoPadAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoSIOAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = sio_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
@@ -848,11 +848,11 @@ ALWAYS_INLINE static TickCount DoSIOAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     switch (size)
     {
-      case MemoryAccessSize::Word:
+      case MEMORY_ACCESS_SIZE_WORD:
       {
         const uint32_t b0 = static_cast<uint32_t>(cdrom_read_register(offset));
         const uint32_t b1 = static_cast<uint32_t>(cdrom_read_register(offset + 1u));
@@ -862,7 +862,7 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
         break;
       }
 
-      case MemoryAccessSize::HalfWord:
+      case MEMORY_ACCESS_SIZE_HALFWORD:
       {
         const uint32_t lsb = static_cast<uint32_t>(cdrom_read_register(offset));
         const uint32_t msb = static_cast<uint32_t>(cdrom_read_register(offset + 1u));
@@ -870,7 +870,7 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
         break;
       }
 
-      case MemoryAccessSize::Byte:
+      case MEMORY_ACCESS_SIZE_BYTE:
       default:
         value = static_cast<uint32_t>(cdrom_read_register(offset));
     }
@@ -881,19 +881,19 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
   {
     switch (size)
     {
-      case MemoryAccessSize::Word:
+      case MEMORY_ACCESS_SIZE_WORD:
         cdrom_write_register(offset, static_cast<uint8_t>(value));
         cdrom_write_register(offset + 1u, static_cast<uint8_t>((value >> 8)));
         cdrom_write_register(offset + 2u, static_cast<uint8_t>((value >> 16)));
         cdrom_write_register(offset + 3u, static_cast<uint8_t>((value >> 24)));
       break;
 
-      case MemoryAccessSize::HalfWord:
+      case MEMORY_ACCESS_SIZE_HALFWORD:
         cdrom_write_register(offset, static_cast<uint8_t>(value));
         cdrom_write_register(offset + 1u, static_cast<uint8_t>((value >> 8)));
       break;
 
-      case MemoryAccessSize::Byte:
+      case MEMORY_ACCESS_SIZE_BYTE:
       default:
       cdrom_write_register(offset, static_cast<uint8_t>(value));
     }
@@ -904,7 +904,7 @@ ALWAYS_INLINE static TickCount DoCDROMAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoGPUAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = g_gpu->ReadRegister(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -917,7 +917,7 @@ ALWAYS_INLINE static TickCount DoGPUAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoMDECAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = mdec_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -930,7 +930,7 @@ ALWAYS_INLINE static TickCount DoMDECAccess(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoAccessInterruptController(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = interrupt_controller_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -943,7 +943,7 @@ ALWAYS_INLINE static TickCount DoAccessInterruptController(uint32_t offset, uint
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoAccessTimers(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = timers_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -956,11 +956,11 @@ ALWAYS_INLINE static TickCount DoAccessTimers(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     switch (size)
     {
-      case MemoryAccessSize::Word:
+      case MEMORY_ACCESS_SIZE_WORD:
       {
         // 32-bit reads are read as two 16-bit accesses.
         const uint16_t lsb = spu_read_register(offset);
@@ -969,11 +969,11 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
       }
       break;
 
-      case MemoryAccessSize::HalfWord:
+      case MEMORY_ACCESS_SIZE_HALFWORD:
         value = static_cast<uint32_t>(spu_read_register(offset));
       break;
 
-      case MemoryAccessSize::Byte:
+      case MEMORY_ACCESS_SIZE_BYTE:
       default:
       {
         const uint16_t value16 = spu_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
@@ -989,20 +989,20 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
     // TODO: Ignore if address is not aligned.
     switch (size)
     {
-      case MemoryAccessSize::Word:
+      case MEMORY_ACCESS_SIZE_WORD:
       {
         spu_write_register(offset, static_cast<uint16_t>(value));
         spu_write_register(offset + 2, static_cast<uint16_t>(value >> 16));
         break;
       }
 
-      case MemoryAccessSize::HalfWord:
+      case MEMORY_ACCESS_SIZE_HALFWORD:
       {
         spu_write_register(offset, static_cast<uint16_t>(value));
         break;
       }
 
-      case MemoryAccessSize::Byte:
+      case MEMORY_ACCESS_SIZE_BYTE:
       {
         spu_write_register(FIXUP_HALFWORD_OFFSET(size, offset),
                             static_cast<uint16_t>(FIXUP_HALFWORD_READ_VALUE(size, offset, value)));
@@ -1016,7 +1016,7 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoDMAAccess(uint32_t offset, uint32_t& value)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     value = dma_read_register(FIXUP_WORD_OFFSET(size, offset));
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
@@ -1049,7 +1049,7 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(VirtualMemoryAddress pc, void* data
   {
     std::memcpy(data, &g_bios[(address - BIOS_BASE) & BIOS_MASK], sizeof(uint32_t) * word_count);
     if constexpr (add_ticks)
-      g_state.pending_ticks += m_bios_access_time[static_cast<uint32_t>(MemoryAccessSize::Word)] * word_count;
+      g_state.pending_ticks += m_bios_access_time[static_cast<uint32_t>(MEMORY_ACCESS_SIZE_WORD)] * word_count;
 
     return true;
   }
@@ -1073,7 +1073,7 @@ TickCount GetInstructionReadTicks(VirtualMemoryAddress address)
   if (address < RAM_MIRROR_END)
     return RAM_READ_TICKS;
   else if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
-    return m_bios_access_time[static_cast<uint32_t>(MemoryAccessSize::Word)];
+    return m_bios_access_time[static_cast<uint32_t>(MEMORY_ACCESS_SIZE_WORD)];
   return 0;
 }
 
@@ -1086,7 +1086,7 @@ TickCount GetICacheFillTicks(VirtualMemoryAddress address)
   if (address < RAM_MIRROR_END)
     return 1 * ((ICACHE_LINE_SIZE - (address & (ICACHE_LINE_SIZE - 1))) / sizeof(uint32_t));
   else if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
-    return m_bios_access_time[static_cast<uint32_t>(MemoryAccessSize::Word)] *
+    return m_bios_access_time[static_cast<uint32_t>(MEMORY_ACCESS_SIZE_WORD)] *
            ((ICACHE_LINE_SIZE - (address & (ICACHE_LINE_SIZE - 1))) / sizeof(uint32_t));
   return 0;
 }
@@ -1181,16 +1181,16 @@ template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoScratchpadAccess(PhysicalMemoryAddress address, uint32_t& value)
 {
   const PhysicalMemoryAddress cache_offset = address & DCACHE_OFFSET_MASK;
-  if constexpr (size == MemoryAccessSize::Byte)
+  if constexpr (size == MEMORY_ACCESS_SIZE_BYTE)
   {
-    if constexpr (type == MemoryAccessType::Read)
+    if constexpr (type == MEMORY_ACCESS_TYPE_READ)
       value = static_cast<uint32_t>(g_state.dcache[cache_offset]);
     else
       g_state.dcache[cache_offset] = static_cast<uint8_t>(value);
   }
-  else if constexpr (size == MemoryAccessSize::HalfWord)
+  else if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
   {
-    if constexpr (type == MemoryAccessType::Read)
+    if constexpr (type == MEMORY_ACCESS_TYPE_READ)
     {
       uint16_t temp;
       std::memcpy(&temp, &g_state.dcache[cache_offset], sizeof(temp));
@@ -1202,9 +1202,9 @@ ALWAYS_INLINE static TickCount DoScratchpadAccess(PhysicalMemoryAddress address,
       std::memcpy(&g_state.dcache[cache_offset], &temp, sizeof(temp));
     }
   }
-  else if constexpr (size == MemoryAccessSize::Word)
+  else if constexpr (size == MEMORY_ACCESS_SIZE_WORD)
   {
-    if constexpr (type == MemoryAccessType::Read)
+    if constexpr (type == MEMORY_ACCESS_TYPE_READ)
       std::memcpy(&value, &g_state.dcache[cache_offset], sizeof(value));
     else
       std::memcpy(&g_state.dcache[cache_offset], &value, sizeof(value));
@@ -1223,7 +1223,7 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
     case 0x00: // KUSEG 0M-512M
     case 0x04: // KSEG0 - physical memory cached
     {
-      if constexpr (type == MemoryAccessType::Write)
+      if constexpr (type == MEMORY_ACCESS_TYPE_WRITE)
       {
         if (g_state.cop0_regs.sr.Isc)
         {
@@ -1243,7 +1243,7 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
     case 0x03: // KUSEG 1536M-2048M
     {
       // Above 512mb raises an exception.
-      if constexpr (type == MemoryAccessType::Read)
+      if constexpr (type == MEMORY_ACCESS_TYPE_READ)
         value = UINT32_C(0xFFFFFFFF);
 
       return -1;
@@ -1259,14 +1259,14 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
     case 0x07: // KSEG2
       if (address == 0xFFFE0130)
       {
-        if constexpr (type == MemoryAccessType::Read)
+        if constexpr (type == MEMORY_ACCESS_TYPE_READ)
           value = g_state.cache_control.bits;
         else
           WriteCacheControl(value);
 
         return 0;
       }
-      if constexpr (type == MemoryAccessType::Read)
+      if constexpr (type == MEMORY_ACCESS_TYPE_READ)
         value = UINT32_C(0xFFFFFFFF);
       return -1;
   }
@@ -1321,12 +1321,12 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
 template<MemoryAccessType type, MemoryAccessSize size>
 static bool DoAlignmentCheck(VirtualMemoryAddress address)
 {
-  if constexpr (size == MemoryAccessSize::HalfWord)
+  if constexpr (size == MEMORY_ACCESS_SIZE_HALFWORD)
   {
     if (Common::IsAlignedPow2(address, 2))
       return true;
   }
-  else if constexpr (size == MemoryAccessSize::Word)
+  else if constexpr (size == MEMORY_ACCESS_SIZE_WORD)
   {
     if (Common::IsAlignedPow2(address, 4))
       return true;
@@ -1335,7 +1335,7 @@ static bool DoAlignmentCheck(VirtualMemoryAddress address)
     return true;
 
   g_state.cop0_regs.BadVaddr = address;
-  RaiseException(type == MemoryAccessType::Read ? CPU_EXCEPTION_ADEL : CPU_EXCEPTION_ADES);
+  RaiseException(type == MEMORY_ACCESS_TYPE_READ ? CPU_EXCEPTION_ADEL : CPU_EXCEPTION_ADES);
   return false;
 }
 
@@ -1437,7 +1437,7 @@ bool SafeReadInstruction(VirtualMemoryAddress addr, uint32_t* value)
 bool ReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value)
 {
   uint32_t temp = 0;
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(addr, temp);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_BYTE>(addr, temp);
   *value = static_cast<uint8_t>(temp);
   if (cycles < 0)
   {
@@ -1451,11 +1451,11 @@ bool ReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value)
 
 bool ReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value)
 {
-  if (!DoAlignmentCheck<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(addr))
+  if (!DoAlignmentCheck<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_HALFWORD>(addr))
     return false;
 
   uint32_t temp = 0;
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(addr, temp);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_HALFWORD>(addr, temp);
   *value = static_cast<uint16_t>(temp);
   if (cycles < 0)
   {
@@ -1469,10 +1469,10 @@ bool ReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value)
 
 bool ReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value)
 {
-  if (!DoAlignmentCheck<MemoryAccessType::Read, MemoryAccessSize::Word>(addr))
+  if (!DoAlignmentCheck<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_WORD>(addr))
     return false;
 
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(addr, *value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_WORD>(addr, *value);
   if (cycles < 0)
   {
     RaiseException(CPU_EXCEPTION_DBE);
@@ -1485,7 +1485,7 @@ bool ReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value)
 
 bool WriteMemoryByte(VirtualMemoryAddress addr, uint32_t value)
 {
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(addr, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_BYTE>(addr, value);
   if (cycles < 0)
   {
     RaiseException(CPU_EXCEPTION_DBE);
@@ -1497,10 +1497,10 @@ bool WriteMemoryByte(VirtualMemoryAddress addr, uint32_t value)
 
 bool WriteMemoryHalfWord(VirtualMemoryAddress addr, uint32_t value)
 {
-  if (!DoAlignmentCheck<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(addr))
+  if (!DoAlignmentCheck<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_HALFWORD>(addr))
     return false;
 
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(addr, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_HALFWORD>(addr, value);
   if (cycles < 0)
   {
     RaiseException(CPU_EXCEPTION_DBE);
@@ -1512,10 +1512,10 @@ bool WriteMemoryHalfWord(VirtualMemoryAddress addr, uint32_t value)
 
 bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
 {
-  if (!DoAlignmentCheck<MemoryAccessType::Write, MemoryAccessSize::Word>(addr))
+  if (!DoAlignmentCheck<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_WORD>(addr))
     return false;
 
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_WORD>(addr, value);
   if (cycles < 0)
   {
     RaiseException(CPU_EXCEPTION_DBE);
@@ -1566,7 +1566,7 @@ static ALWAYS_INLINE bool DoSafeMemoryAccess(VirtualMemoryAddress address, uint3
     DoRAMAccess<type, size, true>(address, value);
     return true;
   }
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     if (address >= BIOS_BASE && address < (BIOS_BASE + BIOS_SIZE))
     {
@@ -1580,7 +1580,7 @@ static ALWAYS_INLINE bool DoSafeMemoryAccess(VirtualMemoryAddress address, uint3
 bool SafeReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value)
 {
   uint32_t temp = 0;
-  if (!DoSafeMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(addr, temp))
+  if (!DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_BYTE>(addr, temp))
     return false;
 
   *value = static_cast<uint8_t>(temp);
@@ -1592,7 +1592,7 @@ bool SafeReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value)
   if ((addr & 1) == 0)
   {
     uint32_t temp = 0;
-    if (!DoSafeMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(addr, temp))
+    if (!DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_HALFWORD>(addr, temp))
       return false;
 
     *value = static_cast<uint16_t>(temp);
@@ -1610,7 +1610,7 @@ bool SafeReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value)
 bool SafeReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value)
 {
   if ((addr & 3) == 0)
-    return DoSafeMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(addr, *value);
+    return DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_WORD>(addr, *value);
 
   uint16_t low, high;
   if (!SafeReadMemoryHalfWord(addr, &low) || !SafeReadMemoryHalfWord(addr + 2, &high))
@@ -1623,7 +1623,7 @@ bool SafeReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value)
 bool SafeWriteMemoryByte(VirtualMemoryAddress addr, uint8_t value)
 {
   uint32_t temp = static_cast<uint32_t>(value);
-  return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(addr, temp);
+  return DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_BYTE>(addr, temp);
 }
 
 bool SafeWriteMemoryHalfWord(VirtualMemoryAddress addr, uint16_t value)
@@ -1631,7 +1631,7 @@ bool SafeWriteMemoryHalfWord(VirtualMemoryAddress addr, uint16_t value)
   if ((addr & 1) == 0)
   {
     uint32_t temp = static_cast<uint32_t>(value);
-    return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(addr, temp);
+    return DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_HALFWORD>(addr, temp);
   }
 
   return SafeWriteMemoryByte(addr, static_cast<uint8_t>(value)) && SafeWriteMemoryByte(addr + 1, static_cast<uint8_t>(value >> 8));
@@ -1640,7 +1640,7 @@ bool SafeWriteMemoryHalfWord(VirtualMemoryAddress addr, uint16_t value)
 bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
 {
   if ((addr & 3) == 0)
-    return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
+    return DoSafeMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_WORD>(addr, value);
 
   return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value)) &&
          SafeWriteMemoryHalfWord(addr + 2, static_cast<uint16_t>(value >> 16));
@@ -1702,7 +1702,7 @@ namespace Recompiler::Thunks {
 uint64_t ReadMemoryByte(uint32_t address)
 {
   uint32_t temp;
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(address, temp);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_BYTE>(address, temp);
   if (cycles < 0)
     return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
@@ -1719,7 +1719,7 @@ uint64_t ReadMemoryHalfWord(uint32_t address)
   }
 
   uint32_t temp;
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(address, temp);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_HALFWORD>(address, temp);
   if (cycles < 0)
     return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
@@ -1736,7 +1736,7 @@ uint64_t ReadMemoryWord(uint32_t address)
   }
 
   uint32_t temp;
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(address, temp);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_WORD>(address, temp);
   if (cycles < 0)
     return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
@@ -1746,7 +1746,7 @@ uint64_t ReadMemoryWord(uint32_t address)
 
 uint32_t WriteMemoryByte(uint32_t address, uint32_t value)
 {
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(address, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_BYTE>(address, value);
   if (cycles < 0)
     return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
@@ -1761,7 +1761,7 @@ uint32_t WriteMemoryHalfWord(uint32_t address, uint32_t value)
     return static_cast<uint32_t>(CPU_EXCEPTION_ADES);
   }
 
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(address, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_HALFWORD>(address, value);
   if (cycles < 0)
     return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
@@ -1776,7 +1776,7 @@ uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
     return static_cast<uint32_t>(CPU_EXCEPTION_ADES);
   }
 
-  const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(address, value);
+  const TickCount cycles = DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_WORD>(address, value);
   if (cycles < 0)
     return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
@@ -1786,37 +1786,37 @@ uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
 uint32_t UncheckedReadMemoryByte(uint32_t address)
 {
   uint32_t temp = 0;
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(address, temp);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_BYTE>(address, temp);
   return temp;
 }
 
 uint32_t UncheckedReadMemoryHalfWord(uint32_t address)
 {
   uint32_t temp = 0;
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(address, temp);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_HALFWORD>(address, temp);
   return temp;
 }
 
 uint32_t UncheckedReadMemoryWord(uint32_t address)
 {
   uint32_t temp = 0;
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(address, temp);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_READ, MEMORY_ACCESS_SIZE_WORD>(address, temp);
   return temp;
 }
 
 void UncheckedWriteMemoryByte(uint32_t address, uint32_t value)
 {
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(address, value);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_BYTE>(address, value);
 }
 
 void UncheckedWriteMemoryHalfWord(uint32_t address, uint32_t value)
 {
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(address, value);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_HALFWORD>(address, value);
 }
 
 void UncheckedWriteMemoryWord(uint32_t address, uint32_t value)
 {
-  g_state.pending_ticks += DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(address, value);
+  g_state.pending_ticks += DoMemoryAccess<MEMORY_ACCESS_TYPE_WRITE, MEMORY_ACCESS_SIZE_WORD>(address, value);
 }
 
 } // namespace Recompiler::Thunks

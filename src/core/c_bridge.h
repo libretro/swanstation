@@ -21,31 +21,19 @@ extern uint32_t g_ram_mask; /* the address bits in use */
 /* Marks the code compiled from word_count words at address as stale. */
 void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count);
 
-/* System and settings */
+/* System */
 /* The longest the CPU runs before the events do, with overclocking applied. */
 TickCount system_max_slice_ticks(void);
 TickCount system_ticks_per_second(void);
 TickCount system_scale_ticks_to_overclock(TickCount ticks);
 /* Without overclocking this is ticks, and remainder is left alone. */
 TickCount system_unscale_ticks_to_overclock(TickCount ticks, TickCount *remainder);
-TickCount settings_dma_max_slice_ticks(void);
-TickCount settings_dma_halt_ticks(void);
-bool settings_use_old_mdec_routines(void);
-bool settings_audio_fast_hook(void);
-uint32_t settings_cdrom_readahead_sectors(void);
-/* 1 is the console's speed, for seeks 0 is none at all. */
-uint32_t settings_cdrom_read_speedup(void);
-uint32_t settings_cdrom_seek_speedup(void);
-bool settings_cdrom_region_check(void);
-bool settings_cdrom_mute_cd_audio(void);
 /* The console's own region, CONSOLE_REGION_*, and the one discs of a region
  * (DISC_REGION_*) are for. */
 int system_region(void);
 int system_console_region_for_disc_region(int disc_region);
 /* DISC_REGION_*, read from the disc's system area. */
 int system_disc_region_for_image(cd_image_t *image);
-/* The CPU runs at numerator / denominator of its speed; 1 / 1 if not active. */
-void settings_get_cpu_overclock(bool *active, uint32_t *numerator, uint32_t *denominator);
 
 /* GPU */
 bool gpu_is_crtc_scanline_pending(void);
@@ -68,8 +56,6 @@ int32_t host_get_int_setting(const char *section, const char *key, int32_t defau
 float host_get_float_setting(const char *section, const char *key, float default_value);
 /* Empty if it is not set; cut off if it does not fit. */
 void host_get_string_setting(const char *section, const char *key, char *value, size_t size);
-uint32_t settings_controller_analog_combo(void);
-bool settings_controller_enable_rumble(void);
 void host_display_get_window_size(uint32_t *width, uint32_t *height);
 void host_display_get_mouse_position(int32_t *x, int32_t *y);
 /* What controllers see of the mouse, so runahead is told if it moved. */

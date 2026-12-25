@@ -10,6 +10,7 @@
 #include "common/platform.h"
 #include "dma.h"
 #include "interrupt_controller.h"
+#include "settings.h"
 #include "spu.h"
 #include "timing_event.h"
 
@@ -515,7 +516,7 @@ static TickCount ticks_for_read(void)
    {
       if (!(s_mode & (MODE_CDDA | MODE_XA_ENABLE)))
       {
-         const uint32_t speedup = settings_cdrom_read_speedup();
+         const uint32_t speedup = g_settings.cdrom_read_speedup;
          if (speedup > 1)
             return (TickCount)((uint32_t)ticks_per_second / (150 * speedup));
       }
@@ -608,7 +609,7 @@ static void update_physical_position(bool update_logical)
 
 static TickCount ticks_for_seek(cd_lba_t new_lba, bool ignore_speed_change)
 {
-   const uint32_t speedup = settings_cdrom_seek_speedup();
+   const uint32_t speedup = g_settings.cdrom_seek_speedup;
    uint32_t ticks         = MIN_SEEK_TICKS;
    cd_lba_t current_lba, distance;
 
@@ -940,7 +941,7 @@ static void soft_reset(TickCount ticks_late)
 
 void cdrom_initialize(void)
 {
-   const uint32_t readahead_sectors = settings_cdrom_readahead_sectors();
+   const uint32_t readahead_sectors = g_settings.cdrom_readahead_sectors;
 
    timing_event_init(&s_command_event, "CDROM Command Event", 1, 1, execute_command, NULL, false);
    timing_event_init(&s_second_response_event, "CDROM Command Second Response Event", 1, 1,
@@ -1222,7 +1223,7 @@ static bool is_media_ps1_disc(void)
 
 static bool does_media_region_match_console(void)
 {
-   return !settings_cdrom_region_check() ||
+   return !g_settings.cdrom_region_check ||
       system_region() == system_console_region_for_disc_region(s_disc_region);
 }
 
@@ -2075,7 +2076,7 @@ static void process_xa_sector(const uint8_t *raw_sector)
 
    cd_xa_decode_adpcm_sector(raw_sector, samples, s_xa_last_samples);
 
-   if (s_muted || s_adpcm_muted || settings_cdrom_mute_cd_audio())
+   if (s_muted || s_adpcm_muted || g_settings.cdrom_mute_cd_audio)
       return;
 
    spu_generate_pending_samples();
@@ -2152,7 +2153,7 @@ static void process_cdda_sector(const cdrom_sector_t *sector)
       }
    }
 
-   if (s_muted || settings_cdrom_mute_cd_audio())
+   if (s_muted || g_settings.cdrom_mute_cd_audio)
       return;
 
    spu_generate_pending_samples();

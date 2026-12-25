@@ -260,9 +260,9 @@ std::string GPU_HW_ShaderGen::GenerateBatchVertexShader(bool textured)
 void GPU_HW_ShaderGen::WriteBatchTextureFilter(std::stringstream& ss, GPUTextureFilter texture_filter)
 {
   // JINC2 and xBRZ shaders originally from beetle-psx, modified to support filtering mask channel.
-  if (texture_filter == GPUTextureFilter::Bilinear || texture_filter == GPUTextureFilter::BilinearBinAlpha)
+  if (texture_filter == GPU_TEXTURE_FILTER_BILINEAR || texture_filter == GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA)
   {
-    DefineMacro(ss, "BINALPHA", texture_filter == GPUTextureFilter::BilinearBinAlpha);
+    DefineMacro(ss, "BINALPHA", texture_filter == GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA);
     ss << R"(
 void FilteredSampleFromVRAM(uint4 texpage, float2 coords, float4 uv_limits,
                             out float4 texcol, out float ialpha)
@@ -301,9 +301,9 @@ void FilteredSampleFromVRAM(uint4 texpage, float2 coords, float4 uv_limits,
 }
 )";
   }
-  else if (texture_filter == GPUTextureFilter::JINC2 || texture_filter == GPUTextureFilter::JINC2BinAlpha)
+  else if (texture_filter == GPU_TEXTURE_FILTER_JINC2 || texture_filter == GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA)
   {
-    DefineMacro(ss, "BINALPHA", texture_filter == GPUTextureFilter::JINC2BinAlpha);
+    DefineMacro(ss, "BINALPHA", texture_filter == GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA);
     ss << R"(
 CONSTANT float JINC2_WINDOW_SINC = 0.44;
 CONSTANT float JINC2_SINC = 0.82;
@@ -453,9 +453,9 @@ void FilteredSampleFromVRAM(uint4 texpage, float2 coords, float4 uv_limits,
 }
 )";
   }
-  else if (texture_filter == GPUTextureFilter::xBR || texture_filter == GPUTextureFilter::xBRBinAlpha)
+  else if (texture_filter == GPU_TEXTURE_FILTER_XBR || texture_filter == GPU_TEXTURE_FILTER_XBR_BIN_ALPHA)
   {
-    DefineMacro(ss, "BINALPHA", texture_filter == GPUTextureFilter::xBRBinAlpha);
+    DefineMacro(ss, "BINALPHA", texture_filter == GPU_TEXTURE_FILTER_XBR_BIN_ALPHA);
     ss << R"(
 CONSTANT int BLEND_NONE = 0;
 CONSTANT int BLEND_NORMAL = 1;
@@ -751,7 +751,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   const bool use_dual_source =
     m_supports_dual_source_blend && ((transparency != GPU_HW::BatchRenderMode::TransparencyDisabled &&
                                       transparency != GPU_HW::BatchRenderMode::OnlyOpaque) ||
-                                     m_texture_filter != GPUTextureFilter::Nearest);
+                                     m_texture_filter != GPU_TEXTURE_FILTER_NEAREST);
 
   std::stringstream ss;
   WriteHeader(ss);
@@ -808,7 +808,7 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   // are kept as separate fields so each can be updated independently
   // - the field LSB changes per frame, the interlacing on/off bit
   // changes on display-mode changes.
-  DefineMacro(ss, "TEXTURE_FILTERING", m_texture_filter != GPUTextureFilter::Nearest);
+  DefineMacro(ss, "TEXTURE_FILTERING", m_texture_filter != GPU_TEXTURE_FILTER_NEAREST);
   // UV_LIMITS: routed to the batch UBO (u_uv_limits) alongside the
   // VS-side routing - see the GenerateBatchVertexShader prelude
   // comment for the full reasoning. The FS body has two former
@@ -946,7 +946,7 @@ float4 SampleFromVRAM(uint4 texpage, float2 coords)
 
   if (textured)
   {
-    if (m_texture_filter != GPUTextureFilter::Nearest)
+    if (m_texture_filter != GPU_TEXTURE_FILTER_NEAREST)
       WriteBatchTextureFilter(ss, m_texture_filter);
 
     // v_uv_limits emitted unconditionally now; runtime branch on

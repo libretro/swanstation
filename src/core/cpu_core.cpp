@@ -225,7 +225,7 @@ void cpu_set_external_interrupt(uint8_t bit)
 {
   g_state.cop0_regs.cause.Ip |= static_cast<uint8_t>(1u << bit);
 
-  if (g_settings.cpu_execution_mode == CPUExecutionMode::Interpreter)
+  if (g_settings.cpu_execution_mode == CPU_EXECUTION_MODE_INTERPRETER)
   {
     g_state.interrupt_delay = 1;
   }
@@ -426,7 +426,7 @@ ALWAYS_INLINE_RELEASE void Cop0ExecutionBreakpointCheck()
 template<MemoryAccessType type>
 ALWAYS_INLINE_RELEASE void Cop0DataBreakpointCheck(VirtualMemoryAddress address)
 {
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
   {
     if (!CPU_COP0_DCIC_DATA_READ_BREAKPOINTS_ENABLED(g_state.cop0_regs.dcic))
       return;
@@ -445,7 +445,7 @@ ALWAYS_INLINE_RELEASE void Cop0DataBreakpointCheck(VirtualMemoryAddress address)
 
   g_state.cop0_regs.dcic.status_any_break = true;
   g_state.cop0_regs.dcic.status_bda_data_break = true;
-  if constexpr (type == MemoryAccessType::Read)
+  if constexpr (type == MEMORY_ACCESS_TYPE_READ)
     g_state.cop0_regs.dcic.status_bda_data_read_break = true;
   else
     g_state.cop0_regs.dcic.status_bda_data_write_break = true;
@@ -482,7 +482,7 @@ restart_instruction:
         case CPU_FUNCT_SLL:
         {
           const uint32_t new_value = ReadReg(inst.r.rt) << inst.r.shamt;
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SLL(inst.bits, ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -492,7 +492,7 @@ restart_instruction:
         case CPU_FUNCT_SRL:
         {
           const uint32_t new_value = ReadReg(inst.r.rt) >> inst.r.shamt;
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SRL(inst.bits, ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -502,7 +502,7 @@ restart_instruction:
         case CPU_FUNCT_SRA:
         {
           const uint32_t new_value = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rt)) >> inst.r.shamt);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SRA(inst.bits, ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -513,7 +513,7 @@ restart_instruction:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = ReadReg(inst.r.rt) << shift_amount;
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SLLV(inst.bits, ReadReg(inst.r.rt), shift_amount);
 
           WriteReg(inst.r.rd, new_value);
@@ -524,7 +524,7 @@ restart_instruction:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = ReadReg(inst.r.rt) >> shift_amount;
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SRLV(inst.bits, ReadReg(inst.r.rt), shift_amount);
 
           WriteReg(inst.r.rd, new_value);
@@ -535,7 +535,7 @@ restart_instruction:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rt)) >> shift_amount);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SRAV(inst.bits, ReadReg(inst.r.rt), shift_amount);
 
           WriteReg(inst.r.rd, new_value);
@@ -545,7 +545,7 @@ restart_instruction:
         case CPU_FUNCT_AND:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) & ReadReg(inst.r.rt);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_AND_(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -555,7 +555,7 @@ restart_instruction:
         case CPU_FUNCT_OR:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) | ReadReg(inst.r.rt);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_OR_(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -565,7 +565,7 @@ restart_instruction:
         case CPU_FUNCT_XOR:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) ^ ReadReg(inst.r.rt);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_XOR_(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -575,7 +575,7 @@ restart_instruction:
         case CPU_FUNCT_NOR:
         {
           const uint32_t new_value = ~(ReadReg(inst.r.rs) | ReadReg(inst.r.rt));
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_NOR(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -593,9 +593,9 @@ restart_instruction:
             return;
           }
 
-          if constexpr (pgxp_mode == PGXPMode::CPU)
+          if constexpr (pgxp_mode == PGXP_MODE_CPU)
             PGXP::CPU_ADD(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
-          else if constexpr (pgxp_mode >= PGXPMode::Memory)
+          else if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
           {
             if (add_value == 0)
             {
@@ -613,9 +613,9 @@ restart_instruction:
           const uint32_t old_value = ReadReg(inst.r.rs);
           const uint32_t add_value = ReadReg(inst.r.rt);
           const uint32_t new_value = old_value + add_value;
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_ADD(inst.bits, old_value, add_value);
-          else if constexpr (pgxp_mode >= PGXPMode::Memory)
+          else if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
           {
             if (add_value == 0)
             {
@@ -639,7 +639,7 @@ restart_instruction:
             return;
           }
 
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SUB(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -649,7 +649,7 @@ restart_instruction:
         case CPU_FUNCT_SUBU:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) - ReadReg(inst.r.rt);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SUB(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, new_value);
@@ -659,7 +659,7 @@ restart_instruction:
         case CPU_FUNCT_SLT:
         {
           const uint32_t result = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rs)) < static_cast<int32_t>(ReadReg(inst.r.rt)));
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SLT(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, result);
@@ -669,7 +669,7 @@ restart_instruction:
         case CPU_FUNCT_SLTU:
         {
           const uint32_t result = static_cast<uint32_t>(ReadReg(inst.r.rs) < ReadReg(inst.r.rt));
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_SLTU(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
 
           WriteReg(inst.r.rd, result);
@@ -678,7 +678,7 @@ restart_instruction:
 
         case CPU_FUNCT_MFHI:
         {
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_MFHI(inst.bits, g_state.regs.hi);
 
           WriteReg(inst.r.rd, g_state.regs.hi);
@@ -688,7 +688,7 @@ restart_instruction:
         case CPU_FUNCT_MTHI:
         {
           const uint32_t value = ReadReg(inst.r.rs);
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_MTHI(inst.bits, value);
 
           g_state.regs.hi = value;
@@ -697,7 +697,7 @@ restart_instruction:
 
         case CPU_FUNCT_MFLO:
         {
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_MFLO(inst.bits, g_state.regs.lo);
 
           WriteReg(inst.r.rd, g_state.regs.lo);
@@ -707,7 +707,7 @@ restart_instruction:
         case CPU_FUNCT_MTLO:
         {
           const uint32_t value = ReadReg(inst.r.rs);
-          if constexpr (pgxp_mode == PGXPMode::CPU)
+          if constexpr (pgxp_mode == PGXP_MODE_CPU)
             PGXP::CPU_MTLO(inst.bits, value);
 
           g_state.regs.lo = value;
@@ -724,7 +724,7 @@ restart_instruction:
           g_state.regs.hi = static_cast<uint32_t>(result >> 32);
           g_state.regs.lo = static_cast<uint32_t>(result);
 
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_MULT(inst.bits, lhs, rhs);
         }
         break;
@@ -735,7 +735,7 @@ restart_instruction:
           const uint32_t rhs = ReadReg(inst.r.rt);
           const uint64_t result = static_cast<uint64_t>(lhs) * static_cast<uint64_t>(rhs);
 
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_MULTU(inst.bits, lhs, rhs);
 
           g_state.regs.hi = static_cast<uint32_t>(result >> 32);
@@ -766,7 +766,7 @@ restart_instruction:
             g_state.regs.hi = static_cast<uint32_t>(num % denom);
           }
 
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_DIV(inst.bits, num, denom);
         }
         break;
@@ -788,7 +788,7 @@ restart_instruction:
             g_state.regs.hi = num % denom;
           }
 
-          if constexpr (pgxp_mode >= PGXPMode::CPU)
+          if constexpr (pgxp_mode >= PGXP_MODE_CPU)
             PGXP::CPU_DIVU(inst.bits, num, denom);
         }
         break;
@@ -836,7 +836,7 @@ restart_instruction:
       const uint32_t value = CPU_INSTRUCTION_IMM_ZEXT32(inst) << 16;
       WriteReg(inst.i.rt, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_LUI(inst.bits);
     }
     break;
@@ -845,7 +845,7 @@ restart_instruction:
     {
       const uint32_t new_value = ReadReg(inst.i.rs) & CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_ANDI(inst.bits, ReadReg(inst.i.rs));
 
       WriteReg(inst.i.rt, new_value);
@@ -856,7 +856,7 @@ restart_instruction:
     {
       const uint32_t new_value = ReadReg(inst.i.rs) | CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_ORI(inst.bits, ReadReg(inst.i.rs));
 
       WriteReg(inst.i.rt, new_value);
@@ -867,7 +867,7 @@ restart_instruction:
     {
       const uint32_t new_value = ReadReg(inst.i.rs) ^ CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_XORI(inst.bits, ReadReg(inst.i.rs));
 
       WriteReg(inst.i.rt, new_value);
@@ -885,9 +885,9 @@ restart_instruction:
         return;
       }
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_ADDI(inst.bits, ReadReg(inst.i.rs));
-      else if constexpr (pgxp_mode >= PGXPMode::Memory)
+      else if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
       {
         if (add_value == 0)
         {
@@ -906,9 +906,9 @@ restart_instruction:
       const uint32_t add_value = CPU_INSTRUCTION_IMM_SEXT32(inst);
       const uint32_t new_value = old_value + add_value;
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_ADDI(inst.bits, ReadReg(inst.i.rs));
-      else if constexpr (pgxp_mode >= PGXPMode::Memory)
+      else if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
       {
         if (add_value == 0)
         {
@@ -925,7 +925,7 @@ restart_instruction:
     {
       const uint32_t result = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.i.rs)) < static_cast<int32_t>(CPU_INSTRUCTION_IMM_SEXT32(inst)));
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_SLTI(inst.bits, ReadReg(inst.i.rs));
 
       WriteReg(inst.i.rt, result);
@@ -936,7 +936,7 @@ restart_instruction:
     {
       const uint32_t result = static_cast<uint32_t>(ReadReg(inst.i.rs) < CPU_INSTRUCTION_IMM_SEXT32(inst));
 
-      if constexpr (pgxp_mode >= PGXPMode::CPU)
+      if constexpr (pgxp_mode >= PGXP_MODE_CPU)
         PGXP::CPU_SLTIU(inst.bits, ReadReg(inst.i.rs));
 
       WriteReg(inst.i.rt, result);
@@ -947,7 +947,7 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint8_t value;
       if (!ReadMemoryByte(addr, &value))
@@ -957,7 +957,7 @@ restart_instruction:
 
       WriteRegDelayed(inst.i.rt, sxvalue);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LBx(inst.bits, sxvalue, addr);
     }
     break;
@@ -966,7 +966,7 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint16_t value;
       if (!ReadMemoryHalfWord(addr, &value))
@@ -975,7 +975,7 @@ restart_instruction:
       const uint32_t sxvalue = static_cast<uint32_t>(static_cast<int16_t>(value));
       WriteRegDelayed(inst.i.rt, sxvalue);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LHx(inst.bits, sxvalue, addr);
     }
     break;
@@ -984,7 +984,7 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint32_t value;
       if (!ReadMemoryWord(addr, &value))
@@ -992,7 +992,7 @@ restart_instruction:
 
       WriteRegDelayed(inst.i.rt, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LW(inst.bits, value, addr);
     }
     break;
@@ -1001,7 +1001,7 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint8_t value;
       if (!ReadMemoryByte(addr, &value))
@@ -1010,7 +1010,7 @@ restart_instruction:
       const uint32_t zxvalue = static_cast<uint32_t>(value);
       WriteRegDelayed(inst.i.rt, zxvalue);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LBx(inst.bits, zxvalue, addr);
     }
     break;
@@ -1019,7 +1019,7 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint16_t value;
       if (!ReadMemoryHalfWord(addr, &value))
@@ -1028,7 +1028,7 @@ restart_instruction:
       const uint32_t zxvalue = static_cast<uint32_t>(value);
       WriteRegDelayed(inst.i.rt, zxvalue);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LHx(inst.bits, zxvalue, addr);
     }
     break;
@@ -1039,7 +1039,7 @@ restart_instruction:
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       const VirtualMemoryAddress aligned_addr = addr & ~UINT32_C(3);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_READ>(addr);
 
       uint32_t aligned_value;
       if (!ReadMemoryWord(aligned_addr, &aligned_value))
@@ -1062,7 +1062,7 @@ restart_instruction:
 
       WriteRegDelayed(inst.i.rt, new_value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LW(inst.bits, new_value, addr);
     }
     break;
@@ -1071,12 +1071,12 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
       WriteMemoryByte(addr, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SB(inst.bits, static_cast<uint8_t>(value), addr);
     }
     break;
@@ -1085,12 +1085,12 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
       WriteMemoryHalfWord(addr, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SH(inst.bits, static_cast<uint16_t>(value), addr);
     }
     break;
@@ -1099,12 +1099,12 @@ restart_instruction:
     {
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(addr);
 
       const uint32_t value = ReadReg(inst.i.rt);
       WriteMemoryWord(addr, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SW(inst.bits, value, addr);
     }
     break;
@@ -1115,7 +1115,7 @@ restart_instruction:
       const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       const VirtualMemoryAddress aligned_addr = addr & ~UINT32_C(3);
       if constexpr (debug)
-        Cop0DataBreakpointCheck<MemoryAccessType::Write>(aligned_addr);
+        Cop0DataBreakpointCheck<MEMORY_ACCESS_TYPE_WRITE>(aligned_addr);
 
       const uint32_t reg_value = ReadReg(inst.i.rt);
       const uint8_t shift = (static_cast<uint8_t>(addr) & uint8_t(3)) * uint8_t(8);
@@ -1137,7 +1137,7 @@ restart_instruction:
 
       WriteMemoryWord(aligned_addr, new_value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SW(inst.bits, new_value, addr);
     }
     break;
@@ -1229,7 +1229,7 @@ restart_instruction:
           {
             const uint32_t value = ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd));
 
-            if constexpr (pgxp_mode == PGXPMode::CPU)
+            if constexpr (pgxp_mode == PGXP_MODE_CPU)
               PGXP::CPU_MFC0(inst.bits, value);
 
             WriteRegDelayed(inst.r.rt, value);
@@ -1240,7 +1240,7 @@ restart_instruction:
           {
             WriteCop0Reg(static_cast<Cop0Reg>(inst.r.rd), ReadReg(inst.r.rt));
 
-            if constexpr (pgxp_mode == PGXPMode::CPU)
+            if constexpr (pgxp_mode == PGXP_MODE_CPU)
               PGXP::CPU_MTC0(inst.bits, ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd)), ReadReg(inst.i.rt));
           }
           break;
@@ -1296,7 +1296,7 @@ restart_instruction:
             const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd) + 32);
             WriteRegDelayed(inst.r.rt, value);
 
-            if constexpr (pgxp_mode >= PGXPMode::Memory)
+            if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
               PGXP::CPU_CFC2(inst.bits, value, value);
           }
           break;
@@ -1306,7 +1306,7 @@ restart_instruction:
             const uint32_t value = ReadReg(inst.r.rt);
             GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd) + 32, value);
 
-            if constexpr (pgxp_mode >= PGXPMode::Memory)
+            if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
               PGXP::CPU_CTC2(inst.bits, value, value);
           }
           break;
@@ -1316,7 +1316,7 @@ restart_instruction:
             const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd));
             WriteRegDelayed(inst.r.rt, value);
 
-            if constexpr (pgxp_mode >= PGXPMode::Memory)
+            if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
               PGXP::CPU_MFC2(inst.bits, value, value);
           }
           break;
@@ -1326,7 +1326,7 @@ restart_instruction:
             const uint32_t value = ReadReg(inst.r.rt);
             GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd), value);
 
-            if constexpr (pgxp_mode >= PGXPMode::Memory)
+            if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
               PGXP::CPU_MTC2(inst.bits, value, value);
           }
           break;
@@ -1358,7 +1358,7 @@ restart_instruction:
       StallUntilGTEComplete();
       GTE::WriteRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt)), value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_LWC2(inst.bits, value, addr);
     }
     break;
@@ -1377,7 +1377,7 @@ restart_instruction:
       const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt)));
       WriteMemoryWord(addr, value);
 
-      if constexpr (pgxp_mode >= PGXPMode::Memory)
+      if constexpr (pgxp_mode >= PGXP_MODE_MEMORY)
         PGXP::CPU_SWC2(inst.bits, value, addr);
     }
     break;
@@ -1522,13 +1522,13 @@ void Execute()
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
-      ExecuteImpl<PGXPMode::CPU, false>();
+      ExecuteImpl<PGXP_MODE_CPU, false>();
     else
-      ExecuteImpl<PGXPMode::Memory, false>();
+      ExecuteImpl<PGXP_MODE_MEMORY, false>();
   }
   else
   {
-    ExecuteImpl<PGXPMode::Disabled, false>();
+    ExecuteImpl<PGXP_MODE_DISABLED, false>();
   }
 }
 
@@ -1537,13 +1537,13 @@ void ExecuteDebug()
   if (g_settings.gpu_pgxp_enable)
   {
     if (g_settings.gpu_pgxp_cpu)
-      ExecuteImpl<PGXPMode::CPU, true>();
+      ExecuteImpl<PGXP_MODE_CPU, true>();
     else
-      ExecuteImpl<PGXPMode::Memory, true>();
+      ExecuteImpl<PGXP_MODE_MEMORY, true>();
   }
   else
   {
-    ExecuteImpl<PGXPMode::Disabled, true>();
+    ExecuteImpl<PGXP_MODE_DISABLED, true>();
   }
 }
 
@@ -1585,9 +1585,9 @@ void InterpretCachedBlock(const CodeBlock& block)
   g_state.next_instruction_is_branch_delay_slot = false;
 }
 
-template void InterpretCachedBlock<PGXPMode::Disabled>(const CodeBlock& block);
-template void InterpretCachedBlock<PGXPMode::Memory>(const CodeBlock& block);
-template void InterpretCachedBlock<PGXPMode::CPU>(const CodeBlock& block);
+template void InterpretCachedBlock<PGXP_MODE_DISABLED>(const CodeBlock& block);
+template void InterpretCachedBlock<PGXP_MODE_MEMORY>(const CodeBlock& block);
+template void InterpretCachedBlock<PGXP_MODE_CPU>(const CodeBlock& block);
 
 template<PGXPMode pgxp_mode>
 void InterpretUncachedBlock()
@@ -1640,9 +1640,9 @@ void InterpretUncachedBlock()
   }
 }
 
-template void InterpretUncachedBlock<PGXPMode::Disabled>();
-template void InterpretUncachedBlock<PGXPMode::Memory>();
-template void InterpretUncachedBlock<PGXPMode::CPU>();
+template void InterpretUncachedBlock<PGXP_MODE_DISABLED>();
+template void InterpretUncachedBlock<PGXP_MODE_MEMORY>();
+template void InterpretUncachedBlock<PGXP_MODE_CPU>();
 
 } // namespace CodeCache
 
@@ -1650,13 +1650,13 @@ namespace Recompiler::Thunks {
 
 bool InterpretInstruction()
 {
-  ExecuteInstruction<PGXPMode::Disabled, false>();
+  ExecuteInstruction<PGXP_MODE_DISABLED, false>();
   return g_state.exception_raised;
 }
 
 bool InterpretInstructionPGXP()
 {
-  ExecuteInstruction<PGXPMode::Memory, false>();
+  ExecuteInstruction<PGXP_MODE_MEMORY, false>();
   return g_state.exception_raised;
 }
 

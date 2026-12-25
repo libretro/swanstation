@@ -63,7 +63,7 @@ public:
 
   ALWAYS_INLINE uint32_t GetResolutionScale() const
   {
-    return (g_settings.gpu_downsample_mode == GPUDownsampleMode::Box) ? 1u : g_settings.gpu_resolution_scale;
+    return (g_settings.gpu_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX) ? 1u : g_settings.gpu_resolution_scale;
   }
 
   /// Initializes the emulator frontend.

@@ -91,7 +91,7 @@ static bool CheckForSBIFile(cd_image_t* image);
 
 static State s_state = State::Shutdown;
 
-static ConsoleRegion s_region = ConsoleRegion::NTSC_U;
+static ConsoleRegion s_region = CONSOLE_REGION_NTSC_U;
 TickCount g_ticks_per_second = MASTER_CLOCK;
 static TickCount s_max_slice_ticks = MASTER_CLOCK / 10;
 static uint32_t s_frame_number = 1;
@@ -131,7 +131,7 @@ ConsoleRegion GetRegion()
 
 bool IsPALRegion()
 {
-  return s_region == ConsoleRegion::PAL;
+  return s_region == CONSOLE_REGION_PAL;
 }
 
 TickCount GetMaxSliceTicks(void)
@@ -191,18 +191,18 @@ ConsoleRegion GetConsoleRegionForDiscRegion(DiscRegion region)
 {
   switch (region)
   {
-    case DiscRegion::NTSC_J:
-      return ConsoleRegion::NTSC_J;
-    case DiscRegion::PAL:
-      return ConsoleRegion::PAL;
-    case DiscRegion::NTSC_U:
-    case DiscRegion::Other:
+    case DISC_REGION_NTSC_J:
+      return CONSOLE_REGION_NTSC_J;
+    case DISC_REGION_PAL:
+      return CONSOLE_REGION_PAL;
+    case DISC_REGION_NTSC_U:
+    case DISC_REGION_OTHER:
     default:
       break;
 
   }
 
-  return ConsoleRegion::NTSC_U;
+  return CONSOLE_REGION_NTSC_U;
 }
 
 std::string GetGameCodeForImage(cd_image_t* cdi, bool fallback_to_hash)
@@ -405,13 +405,13 @@ DiscRegion GetRegionForCode(std::string_view code)
   }
 
   if (prefix == "sces" || prefix == "sced" || prefix == "sles" || prefix == "sled")
-    return DiscRegion::PAL;
+    return DISC_REGION_PAL;
   else if (prefix == "scps" || prefix == "slps" || prefix == "slpm" || prefix == "sczs" || prefix == "papx")
-    return DiscRegion::NTSC_J;
+    return DISC_REGION_NTSC_J;
   else if (prefix == "scus" || prefix == "slus")
-    return DiscRegion::NTSC_U;
+    return DISC_REGION_NTSC_U;
   else
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
 }
 
 DiscRegion GetRegionFromSystemArea(cd_image_t* cdi)
@@ -419,7 +419,7 @@ DiscRegion GetRegionFromSystemArea(cd_image_t* cdi)
   // The license code is on sector 4 of the disc.
   uint8_t sector[CD_DATA_SECTOR_SIZE];
   if (!cd_image_seek_track(cdi, 1, 4) || cd_image_read(cdi, CD_READ_DATA_ONLY, 1, sector) != 1)
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
 
   static constexpr char ntsc_u_string[] = "          Licensed  by          Sony Computer Entertainment Amer  ica ";
   static constexpr char ntsc_j_string[] = "          Licensed  by          Sony Computer Entertainment Inc.";
@@ -427,24 +427,24 @@ DiscRegion GetRegionFromSystemArea(cd_image_t* cdi)
 
   // subtract one for the terminating null
   if (std::equal(ntsc_u_string, ntsc_u_string + countof(ntsc_u_string) - 1, sector))
-    return DiscRegion::NTSC_U;
+    return DISC_REGION_NTSC_U;
   else if (std::equal(ntsc_j_string, ntsc_j_string + countof(ntsc_j_string) - 1, sector))
-    return DiscRegion::NTSC_J;
+    return DISC_REGION_NTSC_J;
   else if (std::equal(pal_string, pal_string + countof(pal_string) - 1, sector))
-    return DiscRegion::PAL;
+    return DISC_REGION_PAL;
   else
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
 }
 
 DiscRegion GetRegionForImage(cd_image_t* cdi)
 {
   DiscRegion system_area_region = GetRegionFromSystemArea(cdi);
-  if (system_area_region != DiscRegion::Other)
+  if (system_area_region != DISC_REGION_OTHER)
     return system_area_region;
 
   std::string code = GetGameCodeForImage(cdi, false);
   if (code.empty())
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
 
   return GetRegionForCode(code);
 }
@@ -454,11 +454,11 @@ DiscRegion GetRegionForExe(const char* path)
   BIOS::PSEXEHeader header;
   RFILE *fp = FileSystem::OpenRFile(path, "rb");
   if (!fp)
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
   if (rfread(&header, sizeof(header), 1, fp) != 1)
   {
     filestream_close(fp);
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
   }
 
   filestream_close(fp);
@@ -469,7 +469,7 @@ DiscRegion GetRegionForPsf(const char* path)
 {
   PSFLoader::File psf;
   if (!psf.Load(path))
-    return DiscRegion::Other;
+    return DISC_REGION_OTHER;
 
   return psf.GetRegion();
 }
@@ -613,11 +613,11 @@ bool Boot(const SystemBootParameters& params)
     psf_boot = (!exe_boot && IsPsfFileName(params.filename.c_str()));
     if (exe_boot || psf_boot)
     {
-      if (s_region == ConsoleRegion::Auto)
+      if (s_region == CONSOLE_REGION_AUTO)
       {
         const DiscRegion file_region =
           (exe_boot ? GetRegionForExe(params.filename.c_str()) : GetRegionForPsf(params.filename.c_str()));
-        Log_InfoPrintf("EXE/PSF Region: %s", Settings::GetDiscRegionDisplayName(file_region));
+        Log_InfoPrintf("EXE/PSF Region: %s", settings_disc_region_display_name(file_region));
         s_region = GetConsoleRegionForDiscRegion(file_region);
       }
     }
@@ -633,24 +633,24 @@ bool Boot(const SystemBootParameters& params)
         // The failure is still surfaced as a warning so it isn't silent.
         Log_WarningPrintf("Failed to load CD image '%s': %s. Booting BIOS with no disc.",
                           params.filename.c_str(), error);
-        if (s_region == ConsoleRegion::Auto)
-          s_region = ConsoleRegion::NTSC_U;
+        if (s_region == CONSOLE_REGION_AUTO)
+          s_region = CONSOLE_REGION_NTSC_U;
       }
-      else if (s_region == ConsoleRegion::Auto)
+      else if (s_region == CONSOLE_REGION_AUTO)
       {
         const DiscRegion disc_region = GetRegionForImage(media.get());
-        if (disc_region != DiscRegion::Other)
+        if (disc_region != DISC_REGION_OTHER)
         {
           s_region = GetConsoleRegionForDiscRegion(disc_region);
           Log_InfoPrintf("Auto-detected console %s region for '%s' (region %s)",
-                         Settings::GetConsoleRegionName(s_region), params.filename.c_str(),
-                         Settings::GetDiscRegionName(disc_region));
+                         settings_console_region_name(s_region), params.filename.c_str(),
+                         settings_disc_region_name(disc_region));
         }
         else
         {
-          s_region = ConsoleRegion::NTSC_U;
+          s_region = CONSOLE_REGION_NTSC_U;
           Log_WarningPrintf("Could not determine console region for disc region %s. Defaulting to %s.",
-                            Settings::GetDiscRegionName(disc_region), Settings::GetConsoleRegionName(s_region));
+                            settings_disc_region_name(disc_region), settings_console_region_name(s_region));
         }
       }
     }
@@ -658,11 +658,11 @@ bool Boot(const SystemBootParameters& params)
   else
   {
     // Default to NTSC for BIOS boot.
-    if (s_region == ConsoleRegion::Auto)
-      s_region = ConsoleRegion::NTSC_U;
+    if (s_region == CONSOLE_REGION_AUTO)
+      s_region = CONSOLE_REGION_NTSC_U;
   }
 
-  Log_InfoPrintf("Console Region: %s", Settings::GetConsoleRegionDisplayName(s_region));
+  Log_InfoPrintf("Console Region: %s", settings_console_region_display_name(s_region));
 
   // Load BIOS image.
   std::optional<BIOS::Image> bios_image = g_host_interface->GetBIOSImage(s_region);
@@ -752,7 +752,7 @@ bool Initialize(bool force_software_renderer)
     return false;
   }
 
-  if (!CreateGPU(force_software_renderer ? GPURenderer::Software : g_settings.gpu_renderer))
+  if (!CreateGPU(force_software_renderer ? GPU_RENDERER_SOFTWARE : g_settings.gpu_renderer))
   {
     Bus::Shutdown();
     CPU::Shutdown();
@@ -818,32 +818,32 @@ bool CreateGPU(GPURenderer renderer)
 {
   switch (renderer)
   {
-    case GPURenderer::HardwareOpenGL:
+    case GPU_RENDERER_HARDWARE_OPENGL:
       g_gpu = GPU::CreateHardwareOpenGLRenderer();
       break;
 
-    case GPURenderer::HardwareVulkan:
+    case GPU_RENDERER_HARDWARE_VULKAN:
       g_gpu = GPU::CreateHardwareVulkanRenderer();
       break;
 
 #ifdef __SWITCH__
-    case GPURenderer::HardwareDeko3D:
+    case GPU_RENDERER_HARDWARE_DEKO3D:
       g_gpu = GPU::CreateHardwareDeko3DRenderer();
       break;
 #endif
 
 #ifdef _WIN32
-    case GPURenderer::HardwareD3D11:
+    case GPU_RENDERER_HARDWARE_D3D11:
       g_gpu = GPU::CreateHardwareD3D11Renderer();
       break;
 #ifdef USE_D3D12
-    case GPURenderer::HardwareD3D12:
+    case GPU_RENDERER_HARDWARE_D3D12:
       g_gpu = GPU::CreateHardwareD3D12Renderer();
       break;
 #endif
 #endif
 
-    case GPURenderer::Software:
+    case GPU_RENDERER_SOFTWARE:
     default:
       g_gpu = GPU::CreateSoftwareRenderer();
       break;
@@ -852,12 +852,12 @@ bool CreateGPU(GPURenderer renderer)
   if (!g_gpu || !g_gpu->Initialize(g_host_interface->GetDisplay()))
   {
     Log_ErrorPrintf("Failed to initialize %s renderer, falling back to software renderer",
-                    Settings::GetRendererName(renderer));
+                    settings_renderer_name(renderer));
     g_host_interface->AddFormattedOSDMessage(
       30.0f,
       g_host_interface->TranslateString("OSDMessage",
                                         "Failed to initialize %s renderer, falling back to software renderer."),
-      Settings::GetRendererName(renderer));
+      settings_renderer_name(renderer));
     g_gpu.reset();
     g_gpu = GPU::CreateSoftwareRenderer();
     if (!g_gpu->Initialize(g_host_interface->GetDisplay()))
@@ -1130,7 +1130,7 @@ bool DoLoadState(state_stream_t* state, bool force_software_renderer, bool updat
       cd_image_destroy(cdrom_remove_media(false));
 
     // ensure the correct card is loaded
-    if (g_settings.HasAnyPerGameMemoryCards())
+    if (settings_has_any_per_game_memory_cards())
       UpdatePerGameMemoryCards();
   }
 
@@ -1225,7 +1225,7 @@ void DoRunFrame()
   {
     switch (g_settings.cpu_execution_mode)
     {
-      case CPUExecutionMode::Recompiler:
+      case CPU_EXECUTION_MODE_RECOMPILER:
 #ifdef WITH_RECOMPILER
         CPU::CodeCache::ExecuteRecompiler();
 #else
@@ -1233,11 +1233,11 @@ void DoRunFrame()
 #endif
         break;
 
-      case CPUExecutionMode::CachedInterpreter:
+      case CPU_EXECUTION_MODE_CACHED_INTERPRETER:
         CPU::CodeCache::Execute();
         break;
 
-      case CPUExecutionMode::Interpreter:
+      case CPU_EXECUTION_MODE_INTERPRETER:
       default:
         CPU::Execute();
         break;
@@ -1468,7 +1468,7 @@ static memory_card_t* GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
 
   switch (type)
   {
-    case MemoryCardType::PerGame:
+    case MEMORY_CARD_TYPE_PER_GAME:
     {
       if (s_running_game_code.empty())
       {
@@ -1482,7 +1482,7 @@ static memory_card_t* GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
       }
     }
 
-    case MemoryCardType::PerGameTitle:
+    case MEMORY_CARD_TYPE_PER_GAME_TITLE:
     {
       if (s_running_game_title.empty())
       {
@@ -1498,7 +1498,7 @@ static memory_card_t* GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
       }
     }
 
-    case MemoryCardType::PerGameFileTitle:
+    case MEMORY_CARD_TYPE_PER_GAME_FILE_TITLE:
     {
       const std::string display_name(FileSystem::GetDisplayNameFromPath(s_running_game_path));
       const std::string_view file_title(FileSystem::GetFileTitleFromPath(display_name));
@@ -1516,21 +1516,16 @@ static memory_card_t* GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
       }
     }
 
-    case MemoryCardType::Shared:
-    {
-      if (g_settings.memory_card_paths[slot].empty())
-        return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
-      else
-        return memory_card_open(g_settings.memory_card_paths[slot].c_str());
-    }
+    case MEMORY_CARD_TYPE_SHARED:
+      return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
 
-    case MemoryCardType::NonPersistent:
+    case MEMORY_CARD_TYPE_NON_PERSISTENT:
       return memory_card_create();
 
-    case MemoryCardType::Libretro:
+    case MEMORY_CARD_TYPE_LIBRETRO:
       return memory_card_create();
 
-    case MemoryCardType::None:
+    case MEMORY_CARD_TYPE_NONE:
     default:
       return nullptr;
   }
@@ -1554,7 +1549,7 @@ static void UpdatePerGameMemoryCards()
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     const MemoryCardType type = g_settings.memory_card_types[i];
-    if (!Settings::IsPerGameMemoryCardType(type))
+    if (!MEMORY_CARD_TYPE_IS_PER_GAME(type))
       continue;
 
     pad_set_memory_card(i, nullptr);
@@ -1569,28 +1564,28 @@ void UpdateMultitaps(void)
 {
   switch (g_settings.multitap_mode)
   {
-    case MultitapMode::Disabled:
+    case MULTITAP_MODE_DISABLED:
     {
       pad_set_multitap_enable(0, false, 0);
       pad_set_multitap_enable(1, false, 0);
     }
     break;
 
-    case MultitapMode::Port1Only:
+    case MULTITAP_MODE_PORT1_ONLY:
     {
       pad_set_multitap_enable(0, true, 0);
       pad_set_multitap_enable(1, false, 0);
     }
     break;
 
-    case MultitapMode::Port2Only:
+    case MULTITAP_MODE_PORT2_ONLY:
     {
       pad_set_multitap_enable(0, false, 0);
       pad_set_multitap_enable(1, true, 1);
     }
     break;
 
-    case MultitapMode::BothPorts:
+    case MULTITAP_MODE_BOTH_PORTS:
     {
       pad_set_multitap_enable(0, true, 0);
       pad_set_multitap_enable(1, true, 4);
@@ -1633,7 +1628,7 @@ bool InsertMedia(const char* path)
                                            g_host_interface->TranslateString("OSDMessage", "Inserted disc '%s' (%s)."),
                                            s_running_game_title.c_str(), s_running_game_code.c_str());
 
-  if (g_settings.HasAnyPerGameMemoryCards())
+  if (settings_has_any_per_game_memory_cards())
   {
     UpdatePerGameMemoryCards();
   }

@@ -9,6 +9,7 @@
 #include "interrupt_controller.h"
 #include "mdec.h"
 #include "pad.h"
+#include "settings.h"
 #include "spu.h"
 #include "timing_event.h"
 
@@ -449,8 +450,8 @@ static bool transfer_channel(uint32_t channel)
 
 void dma_initialize(void)
 {
-   s_max_slice_ticks = settings_dma_max_slice_ticks();
-   s_halt_ticks      = settings_dma_halt_ticks();
+   s_max_slice_ticks = g_settings.dma_max_slice_ticks;
+   s_halt_ticks      = g_settings.dma_halt_ticks;
 
    timing_event_init(&s_unhalt_event, "DMA Transfer Unhalt", 1, s_max_slice_ticks, unhalt_transfer, NULL, false);
 

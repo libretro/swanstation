@@ -884,7 +884,7 @@ void GPU_HW_Vulkan::UpdateSettings()
   {
     DestroyDownsamplePipelines();
     DestroyDownsampleResources();
-    if (m_downsample_mode != GPUDownsampleMode::Disabled)
+    if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED)
     {
       const uint32_t texture_width = VRAM_WIDTH * m_resolution_scale;
       const uint32_t texture_height = VRAM_HEIGHT * m_resolution_scale;
@@ -942,8 +942,8 @@ void GPU_HW_Vulkan::UpdateSettings()
       // six sub-cubes; that asymmetry is intentional and unrelated
       // to chroma_smoothing).
       const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-      if (precompile_mode == GPUShaderPrecompileMode::Lazy ||
-          precompile_mode == GPUShaderPrecompileMode::Enabled)
+      if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY ||
+          precompile_mode == GPU_SHADER_PRECOMPILE_MODE_ENABLED)
       {
         StartShaderCompileThread();
       }
@@ -985,17 +985,17 @@ void GPU_HW_Vulkan::UpdateSettings()
     // Lazy modes so the next display call doesn't pay the lazy-
     // fault stutter. Disabled stays truly lazy by contract.
     const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-    if (precompile_mode == GPUShaderPrecompileMode::Enabled ||
-        precompile_mode == GPUShaderPrecompileMode::Lazy)
+    if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_ENABLED ||
+        precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY)
     {
-      if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+      if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
       {
         (void)GetDownsampleFirstPassPipeline();
         (void)GetDownsampleMidPassPipeline();
         (void)GetDownsampleBlurPassPipeline();
         (void)GetDownsampleCompositePassPipeline();
       }
-      else if (m_downsample_mode == GPUDownsampleMode::Box)
+      else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
       {
         (void)GetDownsampleFirstPassPipeline();
       }
@@ -1315,7 +1315,7 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
                                   VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
       !m_display_texture.Create(
-        ((m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
+        ((m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
         GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
         VK_IMAGE_TILING_OPTIMAL,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -1396,7 +1396,7 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
                                                     m_point_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   dsubuilder.Update(g_vulkan_context->GetDevice());
 
-  if (m_downsample_mode != GPUDownsampleMode::Disabled)
+  if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED)
   {
     if (!CreateDownsampleResources(texture_width, texture_height, texture_format))
       return false;
@@ -1413,7 +1413,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
   Vulkan::DescriptorSetUpdateBuilder dsubuilder;
   Vulkan::FramebufferBuilder fbb;
 
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
     const uint32_t levels = GetAdaptiveDownsamplingMipLevels();
 
@@ -1492,7 +1492,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
 
     dsubuilder.Update(g_vulkan_context->GetDevice());
   }
-  else if (m_downsample_mode == GPUDownsampleMode::Box)
+  else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
     if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
                                      VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
@@ -1658,7 +1658,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // why this can't be deferred to the worker). On 'Enabled' we
   // still build everything upfront here.
   const GPUShaderPrecompileMode precompile_mode = g_settings.gpu_shader_precompile_mode;
-  const bool precompile_sync = (precompile_mode == GPUShaderPrecompileMode::Enabled);
+  const bool precompile_sync = (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_ENABLED);
 
   // Pre-baked batch VS: 18 blobs cover the structural axes (attribute
   // layout x interpolation x perspective). The per-session state
@@ -1824,7 +1824,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
       }
     }
 
-    if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+    if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     {
       if (GetDownsampleFirstPassPipeline() == VK_NULL_HANDLE ||
           GetDownsampleMidPassPipeline() == VK_NULL_HANDLE ||
@@ -1832,7 +1832,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
           GetDownsampleCompositePassPipeline() == VK_NULL_HANDLE)
         return false;
     }
-    else if (m_downsample_mode == GPUDownsampleMode::Box)
+    else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
     {
       if (GetDownsampleFirstPassPipeline() == VK_NULL_HANDLE)
         return false;
@@ -1841,7 +1841,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
 
 #undef UPDATE_PROGRESS
 
-  if (precompile_mode == GPUShaderPrecompileMode::Lazy)
+  if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY)
   {
     // Pre-fill the non-batch pipelines on the main thread BEFORE
     // launching the worker, as the D3D12 backend does, so the
@@ -1884,7 +1884,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
           return false;
       }
     }
-    if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+    if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     {
       if (GetDownsampleFirstPassPipeline() == VK_NULL_HANDLE ||
           GetDownsampleMidPassPipeline() == VK_NULL_HANDLE ||
@@ -1892,13 +1892,13 @@ bool GPU_HW_Vulkan::CompilePipelines()
           GetDownsampleCompositePassPipeline() == VK_NULL_HANDLE)
         return false;
     }
-    else if (m_downsample_mode == GPUDownsampleMode::Box)
+    else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
     {
       if (GetDownsampleFirstPassPipeline() == VK_NULL_HANDLE)
         return false;
     }
   }
-  else if (precompile_mode == GPUShaderPrecompileMode::Disabled)
+  else if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_DISABLED)
   {
     // Targeted hot-path pre-build, even in Disabled mode. Three
     // utility pipelines are exercised inside UpdateSettings when a
@@ -1976,8 +1976,8 @@ bool GPU_HW_Vulkan::CompilePipelines()
   // StopShaderCompileThread we added in Option B) signals
   // m_shader_compile_thread_quit and joins; the worker checks the
   // flag between cells and can exit within ~one PSO compile.
-  if (precompile_mode == GPUShaderPrecompileMode::Lazy ||
-      precompile_mode == GPUShaderPrecompileMode::Enabled)
+  if (precompile_mode == GPU_SHADER_PRECOMPILE_MODE_LAZY ||
+      precompile_mode == GPU_SHADER_PRECOMPILE_MODE_ENABLED)
   {
     StartShaderCompileThread();
   }
@@ -2031,7 +2031,7 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
   // cell - effectively a free walk that just verifies the cache and
   // then moves on to populate the other six.
   //
-  // GPUTextureFilter::Count is 7 (Nearest, Bilinear, BilinearBinAlpha,
+  // GPU_TEXTURE_FILTER_COUNT is 7 (Nearest, Bilinear, BilinearBinAlpha,
   // JINC2, JINC2BinAlpha, xBR, xBRBinAlpha). On hardware that lacks
   // dual-source blend the *BinAlpha and non-Nearest filters cannot
   // actually be used at runtime (UpdateHWSettings forces
@@ -2064,10 +2064,10 @@ void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
   const uint8_t current_filter = static_cast<uint8_t>(m_texture_filtering);
   const bool true_color = m_true_color;
   const bool scaled_dithering = m_scaled_dithering;
-  for (uint8_t f_offset = 0; f_offset < static_cast<uint8_t>(GPUTextureFilter::Count); f_offset++)
+  for (uint8_t f_offset = 0; f_offset < static_cast<uint8_t>(GPU_TEXTURE_FILTER_COUNT); f_offset++)
   {
     const uint8_t filter_idx =
-      (current_filter + f_offset) % static_cast<uint8_t>(GPUTextureFilter::Count);
+      (current_filter + f_offset) % static_cast<uint8_t>(GPU_TEXTURE_FILTER_COUNT);
     const GPUTextureFilter filter = static_cast<GPUTextureFilter>(filter_idx);
 
     if (!dual_source && TextureFilterRequiresDualSourceBlend(filter))
@@ -2145,7 +2145,7 @@ VkShaderModule GPU_HW_Vulkan::GetBatchFragmentShader(GPUTextureFilter filter, ui
   const bool dual_source = m_supports_dual_source_blend &&
     ((render_mode == static_cast<uint8_t>(BatchRenderMode::TransparentAndOpaque) ||
       render_mode == static_cast<uint8_t>(BatchRenderMode::OnlyTransparent)) ||
-     (filter != GPUTextureFilter::Nearest));
+     (filter != GPU_TEXTURE_FILTER_NEAREST));
   const Vulkan::EmbeddedShaders::EmbeddedShaderBlob* blob_ptr;
   if (!is_textured)
   {
@@ -2157,25 +2157,25 @@ VkShaderModule GPU_HW_Vulkan::GetBatchFragmentShader(GPUTextureFilter filter, ui
   {
     switch (filter)
     {
-      case GPUTextureFilter::Nearest:
+      case GPU_TEXTURE_FILTER_NEAREST:
         blob_ptr = &Vulkan::EmbeddedShaders::GetBatchTexturedNearestFragmentShaderBlob(
           m_multisamples > 1, m_per_sample_shading, m_disable_color_perspective,
           dual_source);
         break;
-      case GPUTextureFilter::Bilinear:
-      case GPUTextureFilter::BilinearBinAlpha:
+      case GPU_TEXTURE_FILTER_BILINEAR:
+      case GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA:
         blob_ptr = &Vulkan::EmbeddedShaders::GetBatchTexturedBilinearFragmentShaderBlob(
           m_multisamples > 1, m_per_sample_shading, m_disable_color_perspective,
           dual_source);
         break;
-      case GPUTextureFilter::JINC2:
-      case GPUTextureFilter::JINC2BinAlpha:
+      case GPU_TEXTURE_FILTER_JINC2:
+      case GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA:
         blob_ptr = &Vulkan::EmbeddedShaders::GetBatchTexturedJINC2FragmentShaderBlob(
           m_multisamples > 1, m_per_sample_shading, m_disable_color_perspective,
           dual_source);
         break;
-      case GPUTextureFilter::xBR:
-      case GPUTextureFilter::xBRBinAlpha:
+      case GPU_TEXTURE_FILTER_XBR:
+      case GPU_TEXTURE_FILTER_XBR_BIN_ALPHA:
         blob_ptr = &Vulkan::EmbeddedShaders::GetBatchTexturedXBRFragmentShaderBlob(
           m_multisamples > 1, m_per_sample_shading, m_disable_color_perspective,
           dual_source);
@@ -2341,9 +2341,9 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   const bool palette_8_bit = (actual_tex_mode == static_cast<uint8_t>(GPUTextureMode::Palette8Bit));
   const bool raw_texture   = (static_cast<uint8_t>(lookup_mode) &
                               static_cast<uint8_t>(GPUTextureMode::RawTextureBit)) != 0;
-  const bool binalpha = (filter == GPUTextureFilter::BilinearBinAlpha ||
-                         filter == GPUTextureFilter::JINC2BinAlpha ||
-                         filter == GPUTextureFilter::xBRBinAlpha);
+  const bool binalpha = (filter == GPU_TEXTURE_FILTER_BILINEAR_BIN_ALPHA ||
+                         filter == GPU_TEXTURE_FILTER_JINC2_BIN_ALPHA ||
+                         filter == GPU_TEXTURE_FILTER_XBR_BIN_ALPHA);
   Vulkan::SpecConstants fs_spec;
   fs_spec.AddUInt(  0, static_cast<uint32_t>(m_resolution_scale));
   fs_spec.AddBool(103, dithering);
@@ -2364,7 +2364,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   if ((static_cast<GPUTransparencyMode>(transparency_mode) != GPUTransparencyMode::Disabled &&
        (static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::TransparencyDisabled &&
         static_cast<BatchRenderMode>(render_mode) != BatchRenderMode::OnlyOpaque)) ||
-      filter != GPUTextureFilter::Nearest)
+      filter != GPU_TEXTURE_FILTER_NEAREST)
   {
     if (m_supports_dual_source_blend)
     {
@@ -2775,7 +2775,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
   VkDevice device = g_vulkan_context->GetDevice();
   VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
 
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
   {
     VkShaderModule vs = GetUVQuadVertexShader();
     if (vs == VK_NULL_HANDLE)
@@ -2803,7 +2803,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
     m_downsample_first_pass_pipeline = gpbuilder.Create(device, pipeline_cache, false);
     vkDestroyShaderModule(device, fs, nullptr);
   }
-  else if (m_downsample_mode == GPUDownsampleMode::Box)
+  else if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX)
   {
     // Pre-baked path. RESOLUTION_SCALE is supplied as a spec constant
     // at constant_id=0.
@@ -2841,7 +2841,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleMidPassPipeline()
 {
   if (m_downsample_mid_pass_pipeline != VK_NULL_HANDLE)
     return m_downsample_mid_pass_pipeline;
-  if (m_downsample_mode != GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     return VK_NULL_HANDLE;
 
   // Pre-baked path: same SPIR-V blob as the Adaptive first-pass, but with
@@ -2882,7 +2882,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleBlurPassPipeline()
 {
   if (m_downsample_blur_pass_pipeline != VK_NULL_HANDLE)
     return m_downsample_blur_pass_pipeline;
-  if (m_downsample_mode != GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     return VK_NULL_HANDLE;
 
   // Pre-baked path: no m_shadergen needed.
@@ -2918,7 +2918,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleCompositePassPipeline()
 {
   if (m_downsample_composite_pass_pipeline != VK_NULL_HANDLE)
     return m_downsample_composite_pass_pipeline;
-  if (m_downsample_mode != GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode != GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     return VK_NULL_HANDLE;
 
   // Pre-baked path. No m_shadergen needed; RESOLUTION_SCALE is supplied
@@ -3494,7 +3494,7 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
 
 void GPU_HW_Vulkan::DownsampleFramebuffer(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height)
 {
-  if (m_downsample_mode == GPUDownsampleMode::Adaptive)
+  if (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE)
     DownsampleFramebufferAdaptive(source, left, top, width, height);
   else
     DownsampleFramebufferBoxFilter(source, left, top, width, height);

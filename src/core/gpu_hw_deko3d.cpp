@@ -390,7 +390,7 @@ void GPU_HW_Deko3D::UpdateDisplay()
   // into it. Downsampling brings it down to native resolution.
   const bool depth_24 = m_GPUSTAT.display_area_color_depth_24;
   const uint32_t resolution_scale = depth_24 ? 1 : m_resolution_scale;
-  const uint32_t frame_scale = (m_downsample_mode != GPUDownsampleMode::Disabled) ? 1 : m_resolution_scale;
+  const uint32_t frame_scale = (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED) ? 1 : m_resolution_scale;
   const uint32_t frame_width = m_crtc_state.display_width * frame_scale;
   const uint32_t frame_height = m_crtc_state.display_height * frame_scale;
   const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
