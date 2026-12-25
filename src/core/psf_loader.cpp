@@ -42,13 +42,20 @@ int File::GetTagInt(const char* tag_name, int default_value) const
 
 bool File::Load(const char* path)
 {
-  std::optional<std::vector<uint8_t>> file_data(FileSystem::ReadBinaryFile(path));
-  if (!file_data.has_value() || file_data->empty())
+  // Parsed where the file is, and returned once the program and its tags
+  // have been taken out of it.
+  FileSystem::BorrowedFile file;
+  if (!FileSystem::BorrowFile(&file, path))
     return false;
 
-  const uint8_t* file_pointer = file_data->data();
-  const uint8_t* file_pointer_end = file_data->data() + file_data->size();
-  const uint32_t file_size = static_cast<uint32_t>(file_data->size());
+  const bool result = (file.size > 0 && file.size <= UINT32_MAX) && Parse(file.data, static_cast<uint32_t>(file.size));
+  FileSystem::ReturnFile(&file);
+  return result;
+}
+
+bool File::Parse(const uint8_t* file_pointer, uint32_t file_size)
+{
+  const uint8_t* const file_pointer_end = file_pointer + file_size;
 
   PSFHeader header;
   std::memcpy(&header, file_pointer, sizeof(header));

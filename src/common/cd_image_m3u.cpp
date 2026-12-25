@@ -4,7 +4,8 @@
 #include "file_system.h"
 #include "log.h"
 #include <cerrno>
-#include <sstream>
+#include <cctype>
+#include <cstring>
 #include <map>
 Log_SetChannel(CDImageMemory);
 
@@ -47,45 +48,48 @@ CDImageM3u::~CDImageM3u() = default;
 
 bool CDImageM3u::Open(const char* path, Common::Error* error)
 {
-  RFILE* fp = FileSystem::OpenRFile(path, "rb");
-  if (!fp)
-    return false;
-
-  std::optional<std::string> m3u_file(FileSystem::ReadFileToString(fp));
-  rfclose(fp);
-  if (!m3u_file.has_value() || m3u_file->empty())
+  // The playlist is read line by line where the file is; only the entries
+  // are copied out of it.
+  FileSystem::BorrowedFile file;
+  if (!FileSystem::BorrowFile(&file, path) || file.size == 0)
   {
+    FileSystem::ReturnFile(&file);
     if (error)
       error->SetMessage("Failed to read M3u file");
     return false;
   }
 
-  std::istringstream ifs(m3u_file.value());
   m_filename = path;
 
-  std::vector<std::string> entries;
-  std::string line;
-  while (std::getline(ifs, line))
+  const char* line = reinterpret_cast<const char*>(file.data);
+  const char* const file_end = line + file.size;
+  while (line < file_end)
   {
-    uint32_t start_offset = 0;
-    while (start_offset < line.size() && std::isspace(line[start_offset]))
-      start_offset++;
+    const char* line_end = static_cast<const char*>(std::memchr(line, '\n', static_cast<size_t>(file_end - line)));
+    if (!line_end)
+      line_end = file_end;
+
+    const char* start = line;
+    line = (line_end < file_end) ? (line_end + 1) : file_end;
+
+    while (start < line_end && std::isspace(static_cast<unsigned char>(*start)))
+      start++;
 
     // skip comments
-    if (start_offset == line.size() || line[start_offset] == '#')
+    if (start == line_end || *start == '#')
       continue;
 
     // strip ending whitespace
-    uint32_t end_offset = static_cast<uint32_t>(line.size()) - 1;
-    while (std::isspace(line[end_offset]) && end_offset > start_offset)
-      end_offset--;
+    const char* last = line_end - 1;
+    while (std::isspace(static_cast<unsigned char>(*last)) && last > start)
+      last--;
 
     // anything?
-    if (start_offset == end_offset)
+    if (start == last)
       continue;
 
     Entry entry;
-    std::string entry_filename(line.begin() + start_offset, line.begin() + end_offset + 1);
+    std::string entry_filename(start, static_cast<size_t>(last - start) + 1);
     entry.title = FileSystem::GetFileTitleFromPath(entry_filename);
     if (!FileSystem::IsAbsolutePath(entry_filename))
       entry.filename = FileSystem::BuildRelativePath(path, entry_filename);
@@ -94,6 +98,8 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
 
     m_entries.push_back(std::move(entry));
   }
+
+  FileSystem::ReturnFile(&file);
 
   Log_InfoPrintf("Loaded %zu paths from m3u '%s'", m_entries.size(), path);
   return !m_entries.empty() && SwitchSubImage(0, error);

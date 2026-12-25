@@ -251,58 +251,45 @@ std::unique_ptr<ByteStream> OpenFile(const char* FileName, uint32_t Flags)
 }
 
 
-std::optional<std::vector<uint8_t>> ReadBinaryFile(const char* filename)
+bool BorrowFile(BorrowedFile* file, const char* filename)
 {
-  RFILE *fp = OpenRFile(filename, "rb");
-  if (!fp)
-    return std::nullopt;
+  void* data = nullptr;
+  int64_t size = 0;
 
-  rfseek(fp, 0, SEEK_END);
-  int64_t size = rftell(fp);
-  rfseek(fp, 0, SEEK_SET);
-  if (size < 0)
+  file->data = nullptr;
+  file->size = 0;
+  file->mapping = nullptr;
+  file->buffer = nullptr;
+
+  if (!filestream_read_file_or_map(filename, &data, &size, RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS,
+                                   &file->mapping))
+    return false;
+
+  if (!file->mapping)
+    file->buffer = data;
+
+  if (size < 0 || static_cast<uint64_t>(size) > SIZE_MAX)
   {
-    rfclose(fp);
-    return std::nullopt;
+    ReturnFile(file);
+    return false;
   }
 
-  std::vector<uint8_t> res(static_cast<size_t>(size));
-  if (size > 0 && rfread(res.data(), 1u, static_cast<size_t>(size), fp) != static_cast<int64_t>(size))
-  {
-    rfclose(fp);
-    return std::nullopt;
-  }
-  rfclose(fp);
-  return res;
+  file->data = static_cast<const uint8_t*>(data);
+  file->size = static_cast<size_t>(size);
+  return true;
 }
 
-std::optional<std::vector<uint8_t>> ReadBinaryFile(RFILE* fp)
+void ReturnFile(BorrowedFile* file)
 {
-  rfseek(fp, 0, SEEK_END);
-  int64_t size = rftell(fp);
-  rfseek(fp, 0, SEEK_SET);
-  if (size < 0)
-    return std::nullopt;
+  if (file->mapping)
+    filestream_close(file->mapping);
+  else
+    std::free(file->buffer);
 
-  std::vector<uint8_t> res(static_cast<size_t>(size));
-  if (size > 0 && rfread(res.data(), 1u, static_cast<size_t>(size), fp) != static_cast<int64_t>(size))
-    return std::nullopt;
-
-  return res;
-}
-
-std::optional<std::string> ReadFileToString(RFILE* fp)
-{
-  rfseek(fp, 0, SEEK_END);
-  int64_t size = rftell(fp);
-  rfseek(fp, 0, SEEK_SET);
-  if (size < 0)
-    return std::nullopt;
-  std::string res;
-  res.resize(static_cast<size_t>(size));
-  if (size > 0 && rfread(res.data(), 1u, static_cast<size_t>(size), fp) != static_cast<int64_t>(size))
-    return std::nullopt;
-  return res;
+  file->data = nullptr;
+  file->size = 0;
+  file->mapping = nullptr;
+  file->buffer = nullptr;
 }
 
 bool WriteBinaryFile(const char* filename, const void* data, size_t data_length)

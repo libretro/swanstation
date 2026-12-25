@@ -2,7 +2,6 @@
 #include "cd_subchannel_replacement.h"
 #include "file_system.h"
 #include "log.h"
-#include <streams/file_stream.h>
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -55,28 +54,22 @@ bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_imag
   // patch is borrowed from the file's mapping where the VFS has one,
   // so nothing is read or copied ahead of the parse; otherwise it is
   // read whole into a buffer owned here.
-  void* file_data = nullptr;
-  int64_t file_len = 0;
-  RFILE* mapped = nullptr;
-  if (!filestream_read_file_or_map(filename, &file_data, &file_len, RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS,
-                                   &mapped))
+  FileSystem::BorrowedFile file;
+  if (!FileSystem::BorrowFile(&file, filename))
   {
     Log_ErrorPrintf("Failed to read '%s'", filename);
     return false;
   }
 
-  const uint8_t* data = static_cast<const uint8_t*>(file_data);
-  if (!data || file_len < static_cast<int64_t>(sizeof(uint32_t)) || file_len > static_cast<int64_t>(UINT32_MAX))
+  const uint8_t* data = file.data;
+  if (!data || file.size < sizeof(uint32_t) || file.size > UINT32_MAX)
   {
     Log_ErrorPrintf("Invalid ppf file '%s'", filename);
-    if (mapped)
-      filestream_close(mapped);
-    else
-      std::free(file_data);
+    FileSystem::ReturnFile(&file);
     return false;
   }
 
-  const uint32_t data_len = static_cast<uint32_t>(file_len);
+  const uint32_t data_len = static_cast<uint32_t>(file.size);
 
   uint32_t magic;
   std::memcpy(&magic, data, sizeof(magic));
@@ -102,10 +95,7 @@ bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_imag
   else
     Log_ErrorPrintf("Unknown PPF magic %08X", magic);
 
-  if (mapped)
-    filestream_close(mapped);
-  else
-    std::free(file_data);
+  FileSystem::ReturnFile(&file);
   return result;
 }
 

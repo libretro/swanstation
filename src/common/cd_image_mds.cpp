@@ -34,6 +34,7 @@ public:
   ~CDImageMds() override;
 
   bool OpenAndParse(const char* filename, Common::Error* error);
+  bool Parse(const uint8_t* mds, size_t mds_size, const char* filename, Common::Error* error);
 
   bool ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index) override;
   bool HasNonStandardSubchannel() const override;
@@ -57,23 +58,32 @@ CDImageMds::~CDImageMds()
 
 bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
 {
-  RFILE* mds_fp = FileSystem::OpenRFile(filename, "rb");
-  if (!mds_fp)
+  // The descriptor is parsed where the file is and returned afterwards.
+  FileSystem::BorrowedFile file;
+  if (!FileSystem::BorrowFile(&file, filename))
   {
     Log_ErrorPrintf("Failed to open mds '%s': errno %d", filename, errno);
     return false;
   }
 
-  std::optional<std::vector<uint8_t>> mds_data_opt(FileSystem::ReadBinaryFile(mds_fp));
-  rfclose(mds_fp);
-  if (!mds_data_opt.has_value() || mds_data_opt->size() < 0x54)
+  bool result = false;
+  if (file.size < 0x54)
   {
     Log_ErrorPrintf("Failed to read mds file '%s'", filename);
     if (error)
       error->SetFormattedMessage("Failed to read mds file '%s'", filename);
-
-    return false;
   }
+  else
+  {
+    result = Parse(file.data, file.size, filename, error);
+  }
+
+  FileSystem::ReturnFile(&file);
+  return result;
+}
+
+bool CDImageMds::Parse(const uint8_t* mds, size_t mds_size, const char* filename, Common::Error* error)
+{
 
   std::string mdf_filename(FileSystem::ReplaceExtension(filename, "mdf"));
   m_mdf_file = FileSystem::OpenRFile(mdf_filename.c_str(), "rb");
@@ -86,7 +96,6 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
     return false;
   }
 
-  const std::vector<uint8_t>& mds = mds_data_opt.value();
   static constexpr char expected_signature[] = "MEDIA DESCRIPTOR";
   if (std::memcmp(&mds[0], expected_signature, sizeof(expected_signature) - 1) != 0)
   {
@@ -99,7 +108,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
 
   uint32_t session_offset;
   std::memcpy(&session_offset, &mds[0x50], sizeof(session_offset));
-  if ((session_offset + 24) > mds.size())
+  if ((session_offset + 24) > mds_size)
   {
     Log_ErrorPrintf("Invalid session offset in '%s'", filename);
     if (error)
@@ -112,7 +121,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
   uint32_t track_offset;
   std::memcpy(&track_count, &mds[session_offset + 14], sizeof(track_count));
   std::memcpy(&track_offset, &mds[session_offset + 20], sizeof(track_offset));
-  if (track_count > 99 || track_offset >= mds.size())
+  if (track_count > 99 || track_offset >= mds_size)
   {
     Log_ErrorPrintf("Invalid track count/block offset %u/%u in '%s'", track_count, track_offset, filename);
     if (error)
@@ -121,7 +130,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
     return false;
   }
 
-  while ((track_offset + sizeof(TrackEntry)) <= mds.size())
+  while ((track_offset + sizeof(TrackEntry)) <= mds_size)
   {
     TrackEntry track;
     std::memcpy(&track, &mds[track_offset], sizeof(track));
@@ -133,7 +142,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
 
   for (uint32_t track_number = 1; track_number <= track_count; track_number++)
   {
-    if ((track_offset + sizeof(TrackEntry)) > mds.size())
+    if ((track_offset + sizeof(TrackEntry)) > mds_size)
     {
       Log_ErrorPrintf("End of file in '%s' at track %u", filename, track_number);
       if (error)
@@ -159,7 +168,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
     const uint32_t track_sector_size = (contains_subchannel ? 2448 : RAW_SECTOR_SIZE);
     const TrackMode mode = (track.track_type == 0xA9) ? TrackMode::Audio : TrackMode::Mode2Raw;
 
-    if ((track.extra_offset + sizeof(uint32_t) + sizeof(uint32_t)) > mds.size())
+    if ((track.extra_offset + sizeof(uint32_t) + sizeof(uint32_t)) > mds_size)
     {
       Log_ErrorPrintf("Invalid extra offset %u in track %u", track.extra_offset, track_number);
       if (error)

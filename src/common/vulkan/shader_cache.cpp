@@ -161,31 +161,33 @@ bool ShaderCache::CreateNewPipelineCache()
 
 bool ShaderCache::ReadExistingPipelineCache()
 {
-  std::optional<std::vector<uint8_t>> data = FileSystem::ReadBinaryFile(m_pipeline_cache_filename.c_str());
-  if (!data.has_value())
+  // The driver copies what it keeps, so the file is lent to it for the call.
+  FileSystem::BorrowedFile file;
+  if (!FileSystem::BorrowFile(&file, m_pipeline_cache_filename.c_str()))
     return false;
 
-  if (data->size() < sizeof(VK_PIPELINE_CACHE_HEADER))
+  bool result = false;
+  if (file.size < sizeof(VK_PIPELINE_CACHE_HEADER))
   {
     Log_ErrorPrintf("Pipeline cache at '%s' is too small", m_pipeline_cache_filename.c_str());
-    return false;
   }
-
-  VK_PIPELINE_CACHE_HEADER header;
-  std::memcpy(&header, data->data(), sizeof(header));
-  if (!ValidatePipelineCacheHeader(header))
-    return false;
-
-  const VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, nullptr, 0, data->size(),
-                                     data->data()};
-  VkResult res = vkCreatePipelineCache(g_vulkan_context->GetDevice(), &ci, nullptr, &m_pipeline_cache);
-  if (res != VK_SUCCESS)
+  else
   {
-    LOG_VULKAN_ERROR(res, "vkCreatePipelineCache() failed: ");
-    return false;
+    VK_PIPELINE_CACHE_HEADER header;
+    std::memcpy(&header, file.data, sizeof(header));
+    if (ValidatePipelineCacheHeader(header))
+    {
+      const VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, nullptr, 0, file.size, file.data};
+      const VkResult res = vkCreatePipelineCache(g_vulkan_context->GetDevice(), &ci, nullptr, &m_pipeline_cache);
+      if (res != VK_SUCCESS)
+        LOG_VULKAN_ERROR(res, "vkCreatePipelineCache() failed: ");
+      else
+        result = true;
+    }
   }
 
-  return true;
+  FileSystem::ReturnFile(&file);
+  return result;
 }
 
 bool ShaderCache::FlushPipelineCache()

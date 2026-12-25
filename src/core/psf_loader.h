@@ -37,6 +37,8 @@ public:
   bool Load(const char* path);
 
 private:
+  bool Parse(const uint8_t* file_pointer, uint32_t file_size);
+
   static constexpr uint32_t MAX_PROGRAM_SIZE = 2 * 1024 * 1024;
 
   ProgramData m_program_data;
