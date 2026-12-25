@@ -83,6 +83,8 @@
 #                                     buffer and into one the frontend lends: both must show the same
 #   runahead                          a console running ahead of its input reset while the input changes:
 #                                     it must stay reset
+#   gamesettings                      what games change of the settings, and that nothing of it is left
+#                                     for the next one
 #   gamecode                          the code and region of discs that name their program in different
 #                                     ways or not at all, and a disc that needs an SBI file without one
 #   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
@@ -555,6 +557,15 @@ case "$SUITE" in
       fi
       cat "$WORK/run.log"
     done
+    ;;
+
+  gamesettings)
+    lrc="$TESTS/../dep/libretro-common"
+    src="$TESTS/../src"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$src" -I"$lrc/include" "$TESTS/harness/game_settings.c" \
+      "$src/core/settings.c" "$src/libretro/libretro_game_settings.c" "$src/common/log.c" \
+      "$lrc/compat/compat_strl.c" -o "$WORK/game_settings"
+    timeout "$TIMEOUT" "$WORK/game_settings"
     ;;
 
   gamecode)

@@ -703,11 +703,11 @@ void HostInterface::UpdateLogging()
 
 bool HostInterface::UpdateGameSettings()
 {
-  std::unique_ptr<GameSettings::Entry> new_game_settings;
+  const game_settings_t* new_game_settings = nullptr;
 
-  if (!System::IsShutdown() && !System::GetRunningCode().empty())
+  if (!System::IsShutdown())
   {
-    new_game_settings = GetSettingsForGame(System::GetRunningCode());
+    new_game_settings = game_settings_find(System::GetRunningCode().c_str());
     if (new_game_settings)
       Log_InfoPrintf("Game settings found for %s", System::GetRunningCode().c_str());
   }
@@ -715,16 +715,20 @@ bool HostInterface::UpdateGameSettings()
   if (new_game_settings == m_game_settings)
     return false;
 
-  m_game_settings = std::move(new_game_settings);
+  m_game_settings = new_game_settings;
   return true;
 }
 
 void HostInterface::ApplyGameSettings()
 {
+  char message[GAME_SETTINGS_MESSAGE_SIZE];
+
   if (!g_settings.apply_game_settings || !m_game_settings)
     return;
 
-  m_game_settings->ApplySettings(System::GetState() == System::State::Starting);
+  game_settings_apply(m_game_settings, message, sizeof(message));
+  if (System::GetState() == System::State::Starting && message[0] != '\0')
+    AddOSDMessage(message, 5.0f);
 }
 
 bool HostInterface::retro_load_game(const struct retro_game_info* game)

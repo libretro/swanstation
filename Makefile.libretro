@@ -454,12 +454,12 @@ endif
 # ---------------------------------------------------------------------
 LIBRETRO_SRC_DIR := $(SRC_DIR)/libretro
 SOURCES_CXX += \
-   $(LIBRETRO_SRC_DIR)/libretro_game_settings.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_host_display.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_host_interface.cpp
 
 SOURCES_C += \
    $(LIBRETRO_SRC_DIR)/libretro_audio_stream.c \
+   $(LIBRETRO_SRC_DIR)/libretro_game_settings.c \
    $(LIBRETRO_SRC_DIR)/libretro_input.c \
    $(LIBRETRO_SRC_DIR)/libretro_options.c
 

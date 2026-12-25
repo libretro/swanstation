@@ -21,9 +21,7 @@ namespace BIOS {
 struct ImageInfo;
 }
 
-namespace GameSettings {
-struct Entry;
-}
+struct game_settings;
 
 // HostInterface used to be an abstract base class with a single concrete
 // subclass (LibretroHostInterface). The two-class layering predates the
@@ -213,7 +211,7 @@ private:
   std::unique_ptr<HostDisplay> m_display;
   std::string m_user_directory;
 
-  std::unique_ptr<GameSettings::Entry> m_game_settings;
+  const game_settings* m_game_settings = nullptr;
   float m_last_aspect_ratio = 4.0f / 3.0f;
   // Tracks the most recently advertised vertical refresh so retro_run_frame
   // can re-issue RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO when the PSX changes

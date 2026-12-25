@@ -54,11 +54,16 @@ static const char *const s_log_level_names[] = {
    "None", "Error", "Warning", "Perf", "Info", "Verbose", "Dev", "Profile", "Debug", "Trace"
 };
 
+#define DEFAULT_DMA_MAX_SLICE_TICKS 1000
+#define DEFAULT_DMA_HALT_TICKS      100
+#define DEFAULT_GPU_FIFO_SIZE       128
+#define DEFAULT_GPU_MAX_RUN_AHEAD   128
+
 Settings g_settings = {
-   1000, /* dma_max_slice_ticks */
-   100,  /* dma_halt_ticks */
-   128,  /* gpu_fifo_size */
-   128,  /* gpu_max_run_ahead */
+   DEFAULT_DMA_MAX_SLICE_TICKS,
+   DEFAULT_DMA_HALT_TICKS,
+   DEFAULT_GPU_FIFO_SIZE,
+   DEFAULT_GPU_MAX_RUN_AHEAD,
    1,    /* cpu_overclock_numerator */
    1,    /* cpu_overclock_denominator */
    1,    /* gpu_resolution_scale */
@@ -117,6 +122,13 @@ void settings_load(void)
 {
    Settings *s = &g_settings;
    int value;
+
+   /* No option says these, but the game before may have. */
+   s->dma_max_slice_ticks              = DEFAULT_DMA_MAX_SLICE_TICKS;
+   s->dma_halt_ticks                   = DEFAULT_DMA_HALT_TICKS;
+   s->gpu_fifo_size                    = DEFAULT_GPU_FIFO_SIZE;
+   s->gpu_max_run_ahead                = DEFAULT_GPU_MAX_RUN_AHEAD;
+   s->cpu_recompiler_memory_exceptions = false;
 
    s->region              = NAMED_OPTION(ConsoleRegion, "Console", "Region", s_console_region_names,
          CONSOLE_REGION_AUTO);
