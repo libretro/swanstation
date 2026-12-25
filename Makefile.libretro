@@ -396,7 +396,6 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/psf_loader.cpp \
    $(CORE_SRC_DIR)/settings.cpp \
    $(CORE_SRC_DIR)/shadergen.cpp \
-   $(CORE_SRC_DIR)/spu.cpp \
    $(CORE_SRC_DIR)/system.cpp \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
 
@@ -409,6 +408,7 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/pad.c \
    $(CORE_SRC_DIR)/resources.c \
    $(CORE_SRC_DIR)/sio.c \
+   $(CORE_SRC_DIR)/spu.c \
    $(CORE_SRC_DIR)/timers.c \
    $(CORE_SRC_DIR)/timing_event.c
 
@@ -453,13 +453,14 @@ endif
 # ---------------------------------------------------------------------
 LIBRETRO_SRC_DIR := $(SRC_DIR)/libretro
 SOURCES_CXX += \
-   $(LIBRETRO_SRC_DIR)/libretro_audio_stream.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_game_settings.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_host_display.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_host_interface.cpp \
    $(LIBRETRO_SRC_DIR)/libretro_settings_interface.cpp
 
-SOURCES_C += $(LIBRETRO_SRC_DIR)/libretro_input.c
+SOURCES_C += \
+   $(LIBRETRO_SRC_DIR)/libretro_audio_stream.c \
+   $(LIBRETRO_SRC_DIR)/libretro_input.c
 
 # ---------------------------------------------------------------------
 # dep/libretro-common

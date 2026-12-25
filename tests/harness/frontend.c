@@ -38,6 +38,8 @@
  *                         changes are summed up at the end; FE_INPUT_VARY=1
  *                         changes them every frame, and FE_BITMASKS=1 hands
  *                         the buttons over as one mask
+ * FE_AUDIO=1 prints how many stereo frames of sound there were and their
+ *                         checksum.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
@@ -222,15 +224,22 @@ static void video_cb(const void* data, unsigned w, unsigned h, size_t pitch)
   (void)h;
   (void)pitch;
 }
-static void audio_cb(int16_t l, int16_t r)
-{
-  (void)l;
-  (void)r;
-}
+/* The sound, as a checksum that does not depend on how it is split into calls. */
+static uint32_t audio_hash;
+static uint32_t audio_frames;
+
 static size_t audio_batch_cb(const int16_t* d, size_t f)
 {
-  (void)d;
+  size_t i;
+  for (i = 0; i < f * 2; i++)
+    audio_hash = audio_hash * 16777619u + (uint16_t)d[i];
+  audio_frames += (uint32_t)f;
   return f;
+}
+static void audio_cb(int16_t l, int16_t r)
+{
+  const int16_t frame[2] = {l, r};
+  audio_batch_cb(frame, 1);
 }
 /* Port 1 holds L1 + R1 + L3 + R3, the analog combo the core uses with no option set, while this is set. */
 static int press_analog_combo = 0;
@@ -982,6 +991,8 @@ int main(int argc, char** argv)
   if (!rc && getenv("STATEFUZZ"))
     rc = state_fuzz(h, (unsigned)atoi(getenv("STATEFUZZ")), getenv("SEED") ? (uint32_t)atoi(getenv("SEED")) : 1u);
 
+  if (getenv("FE_AUDIO"))
+    printf("audio: %u frames, sum %08x\n", (unsigned)audio_frames, (unsigned)audio_hash);
   if (input_seed)
     printf("rumble: %u changes, sum %08x\n", (unsigned)rumble_changes, (unsigned)rumble_hash);
 

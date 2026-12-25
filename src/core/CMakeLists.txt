@@ -72,7 +72,7 @@ add_library(core
     shadergen.h
     sio.c
     sio.h
-    spu.cpp
+    spu.c
     spu.h
     system.cpp
     system.h

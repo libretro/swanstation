@@ -143,7 +143,7 @@ void UpdateOverclock(void)
 {
   g_ticks_per_second = ScaleTicksToOverclock(MASTER_CLOCK);
   s_max_slice_ticks = ScaleTicksToOverclock(MASTER_CLOCK / 10);
-  g_spu.CPUClockChanged();
+  spu_cpu_clock_changed();
   g_cdrom.CPUClockChanged();
   g_gpu->CPUClockChanged();
   timers_cpu_clocks_changed();
@@ -771,7 +771,7 @@ bool Initialize(bool force_software_renderer)
   g_cdrom.Initialize();
   pad_initialize();
   timers_initialize();
-  g_spu.Initialize();
+  spu_initialize();
   mdec_initialize();
   sio_initialize();
 
@@ -789,7 +789,7 @@ void Shutdown()
   g_texture_replacements.Shutdown();
 
   mdec_shutdown();
-  g_spu.Shutdown();
+  spu_shutdown();
   timers_shutdown();
   pad_shutdown();
   g_cdrom.Shutdown();
@@ -916,7 +916,7 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!state_do_marker(sw, "Timers") || !timers_do_state(sw))
     return false;
 
-  if (!state_do_marker(sw, "SPU") || !g_spu.DoState(sw))
+  if (!state_do_marker(sw, "SPU") || !spu_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "MDEC") || !mdec_do_state(sw))
@@ -967,7 +967,7 @@ void Reset()
   g_cdrom.Reset();
   pad_reset();
   timers_reset();
-  g_spu.Reset();
+  spu_reset();
   mdec_reset();
   sio_reset();
   s_frame_number = 1;
@@ -1245,7 +1245,7 @@ void DoRunFrame()
   }
 
   // Generate any pending samples from the SPU before sleeping, this way we reduce the chances of underruns.
-  g_spu.GeneratePendingSamples();
+  spu_generate_pending_samples();
 
   if (s_cheat_list)
     s_cheat_list->Apply();
@@ -1911,13 +1911,8 @@ void DoRunahead()
   int32_t frames_to_run = static_cast<int32_t>(s_runahead_frames) - static_cast<int32_t>(s_runahead_states.size());
   if (frames_to_run > 0)
   {
-    // Switch the host audio stream into silent mode for the replay
-    // window: the SPU keeps producing samples for state correctness,
-    // but the FIFO is drained inside EndWrite so nothing reaches the
-    // libretro frontend and back-pressure does not build up. This
-    // replaces the previous pointer-swap-to-NullAudioStream pattern.
-    LibretroAudioStream* const audio_stream = g_host_interface->GetAudioStream();
-    audio_stream->SetSilentMode(true);
+    // The SPU runs on for the sake of its state; the frontend already has the sound of these frames.
+    audio_stream_set_silent(true);
 
     while (frames_to_run > 0)
     {
@@ -1926,7 +1921,7 @@ void DoRunahead()
       frames_to_run--;
     }
 
-    audio_stream->SetSilentMode(false);
+    audio_stream_set_silent(false);
   }
   else
   {

@@ -552,7 +552,7 @@ void CDROM::WriteRegister(uint32_t offset, uint8_t value)
       {
         if (HasPendingDiscEvent())
           timing_event_invoke_early(&m_drive_event, false);
-        g_spu.GeneratePendingSamples();
+        spu_generate_pending_samples();
       }
 
       m_adpcm_muted = adpcm_muted;
@@ -2296,7 +2296,7 @@ void CDROM::ProcessXAADPCMSector(const uint8_t* raw_sector, const cd_subchannel_
   if (m_muted || m_adpcm_muted || g_settings.cdrom_mute_cd_audio)
     return;
 
-  g_spu.GeneratePendingSamples();
+  spu_generate_pending_samples();
 
   if (XA_CODING_IS_STEREO(m_last_sector_subheader.codinginfo))
   {
@@ -2395,7 +2395,7 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const cd_subchannel_q_t
   if (m_muted || g_settings.cdrom_mute_cd_audio)
     return;
 
-  g_spu.GeneratePendingSamples();
+  spu_generate_pending_samples();
 
   constexpr bool is_stereo = true;
   constexpr uint32_t num_samples = CD_RAW_SECTOR_SIZE / sizeof(int16_t) / (is_stereo ? 2 : 1);

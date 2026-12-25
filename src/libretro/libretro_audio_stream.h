@@ -1,77 +1,41 @@
-#pragma once
-#include "common/fifo_queue.h"
-#include "core/types.h"
+#ifndef SWANSTATION_LIBRETRO_AUDIO_STREAM_H
+#define SWANSTATION_LIBRETRO_AUDIO_STREAM_H
 
-// 16-bit signed audio for the libretro core.
-//
-// Threading: the libretro core is single-threaded by design - the SPU
-// runs on the same thread as retro_run() driven by TimingEvents that
-// eventually calls UploadToFrontend() at end-of-frame. No
-// synchronisation primitive is needed around the FIFO. The previously
-// present mutex was always uncontended and only added per-write
-// atomic-CAS overhead (~50ns x ~300 SPU updates per frame).
-//
-// Inheritance: this class used to derive from a generic AudioStream
-// base. There has only ever been one runtime audio stream in the
-// libretro core - this one - and the second subclass (NullAudioStream)
-// was only used to discard audio during internal-runahead replay. The
-// "discard" behaviour is folded in here behind SetSilentMode() instead,
-// dropping the vtable dispatch from FramesAvailable / EndWrite hot
-// paths.
-//
-// Configuration: the libretro frontend does its own resampling, the
-// PSX is structurally 44.1 kHz stereo, and the FIFO drain is paced by
-// retro_run() rather than by buffer fill, so the historical Reconfigure
-// (input rate / output rate / channels / buffer size) signature carried
-// no information the core would ever vary. The constants below are
-// therefore baked in at compile time.
-class LibretroAudioStream
-{
-public:
-  using SampleType = int16_t;
+#include <stdint.h>
 
-  // PSX audio is 44.1 kHz stereo. These values are referenced by the
-  // libretro retro_get_system_av_info path and by the FIFO sizing
-  // below; they are not configurable.
-  static constexpr uint32_t SAMPLE_RATE = 44100;
-  static constexpr uint32_t CHANNELS = 2;
+#include <boolean.h>
+#include <libretro.h>
+#include <retro_common_api.h>
 
-  // Per-frame draining batch size (in stereo frames). The SPU's
-  // UpdateEventInterval() schedules tick events to produce no more
-  // than this many frames per slice, which both bounds the worst-case
-  // SPU work per timing event and ensures BeginWrite never has to clip
-  // a request that would have fit.
-  static constexpr uint32_t BUFFER_SIZE = 2048;
+RETRO_BEGIN_DECLS
 
-  // FIFO backing storage size in samples (= stereo frames * channels).
-  // Sized generously above BUFFER_SIZE so the wrap-tolerant
-  // GetContiguousSpace() query in BeginWrite is never the limiting
-  // factor on a normally-drained frame, and so transient bursts (e.g.
-  // skip-audio frames during fast-forward where UploadToFrontend
-  // doesn't actually feed the frontend) have headroom to absorb a few
-  // slices' worth of samples before pressure shows up.
-  static constexpr uint32_t FIFO_CAPACITY = 32768;
+/* The sound of a frame, 16-bit stereo, on its way from the SPU to the
+ * frontend. Both run on the thread that calls retro_run(). */
 
-  LibretroAudioStream() = default;
-  ~LibretroAudioStream() = default;
+#define AUDIO_STREAM_SAMPLE_RATE 44100
+#define AUDIO_STREAM_CHANNELS    2
 
-  // Per-frame slice budget (in stereo frames). Used by the SPU to size
-  // its tick-event interval. Constant by construction.
-  static constexpr uint32_t GetBufferSize() { return BUFFER_SIZE; }
+/* The most stereo frames the SPU makes before it lets the CPU run again. */
+#define AUDIO_STREAM_BUFFER_SIZE 2048
 
-  void BeginWrite(SampleType** buffer_ptr, uint32_t* num_frames);
-  void EndWrite(uint32_t num_frames);
+extern retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
+/* The frontend does not want this frame's sound, which is dropped. */
+extern bool g_retro_skip_audio_this_frame;
 
-  void UploadToFrontend();
+/* Empty, and not silent. */
+void audio_stream_reset(void);
 
-  // Switch the FIFO into a "drop everything" mode used by the internal
-  // runahead replay path: the SPU keeps producing samples for state
-  // correctness, but nothing reaches the libretro frontend and the
-  // FIFO is drained inside EndWrite so backpressure does not build up
-  // across the runahead window.
-  void SetSilentMode(bool silent) { m_silent_mode = silent; }
+/* Where the next stereo frames go; returns how many fit, 0 if it is full. */
+uint32_t audio_stream_begin_write(int16_t **buffer);
+/* That many were written there. */
+void audio_stream_end_write(uint32_t num_frames);
 
-private:
-  bool m_silent_mode = false;
-  HeapFIFOQueue<SampleType, FIFO_CAPACITY> m_buffer;
-};
+/* Hands everything over in one call, out of the buffer it was written to. */
+void audio_stream_upload(void);
+
+/* While silent everything written is dropped, as when frames are run again. */
+void audio_stream_set_silent(bool silent);
+
+RETRO_END_DECLS
+
+#endif

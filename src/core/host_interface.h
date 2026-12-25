@@ -12,7 +12,6 @@
 #include <vector>
 
 
-class LibretroAudioStream;
 class HostDisplay;
 class GameList;
 
@@ -61,7 +60,6 @@ public:
   ALWAYS_INLINE HostDisplay* GetDisplay() const { return m_display.get(); }
 
   /// Access to host audio stream.
-  ALWAYS_INLINE LibretroAudioStream* GetAudioStream() const { return m_audio_stream.get(); }
 
   ALWAYS_INLINE uint32_t GetResolutionScale() const
   {
@@ -212,7 +210,6 @@ private:
   static bool RETRO_CALLCONV DiskControlGetImageLabel(unsigned index, char* label, size_t len);
 
   std::unique_ptr<HostDisplay> m_display;
-  std::unique_ptr<LibretroAudioStream> m_audio_stream;
   std::string m_user_directory;
 
   std::unique_ptr<GameSettings::Entry> m_game_settings;
@@ -257,7 +254,6 @@ extern HostInterface* g_host_interface;
 extern "C" retro_environment_t g_retro_environment_callback;
 extern retro_video_refresh_t g_retro_video_refresh_callback;
 extern retro_audio_sample_t g_retro_audio_sample_callback;
-extern retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
 
 // Per-frame A/V skip flags driven by RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE.
 // When the frontend is running ahead via single-instance runahead (or fast-
@@ -267,4 +263,3 @@ extern retro_audio_sample_batch_t g_retro_audio_sample_batch_callback;
 // for the discarded frames, avoiding audio glitches and wasted GPU work.
 // Both default to false; see retro_run_frame() for how they're refreshed.
 extern bool g_retro_skip_video_this_frame;
-extern bool g_retro_skip_audio_this_frame;

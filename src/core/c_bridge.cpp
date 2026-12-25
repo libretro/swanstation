@@ -7,10 +7,10 @@
 #include "host_display.h"
 #include "host_interface.h"
 #include "settings.h"
-#include "spu.h"
 #include "system.h"
 
 #include <cstring>
+#include <tuple>
 
 #include <compat/strl.h>
 
@@ -55,6 +55,18 @@ TickCount settings_dma_halt_ticks(void)
   return g_settings.dma_halt_ticks;
 }
 
+bool settings_audio_fast_hook(void)
+{
+  return g_settings.audio_fast_hook;
+}
+
+void settings_get_cpu_overclock(bool* active, uint32_t* numerator, uint32_t* denominator)
+{
+  *active = g_settings.cpu_overclock_active;
+  *numerator = g_settings.cpu_overclock_numerator;
+  *denominator = g_settings.cpu_overclock_denominator;
+}
+
 bool settings_use_old_mdec_routines(void)
 {
   return g_settings.use_old_mdec_routines;
@@ -96,14 +108,9 @@ void cdrom_dma_read(uint32_t* words, uint32_t word_count)
   g_cdrom.DMARead(words, word_count);
 }
 
-void spu_dma_read(uint32_t* words, uint32_t word_count)
+void cdrom_get_audio_frame(int16_t* frame)
 {
-  g_spu.DMARead(words, word_count);
-}
-
-void spu_dma_write(const uint32_t* words, uint32_t word_count)
-{
-  g_spu.DMAWrite(words, word_count);
+  std::tie(frame[0], frame[1]) = g_cdrom.GetAudioFrame();
 }
 
 bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, float x_scale, float y_scale,

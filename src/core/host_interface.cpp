@@ -29,20 +29,12 @@ bool HostInterface::BootSystem(std::shared_ptr<SystemBootParameters> parameters)
 {
   AcquireHostDisplay();
 
-  // The libretro audio stream is configured at compile time (44.1 kHz
-  // stereo, 2048-frame slice budget; see LibretroAudioStream.h). There
-  // is nothing to plumb at runtime, so the previous Reconfigure() call
-  // and the unused base-class hook went away with it.
-  m_audio_stream = std::make_unique<LibretroAudioStream>();
-
-  if (System::IsValid())
-    g_spu.SetAudioStream(m_audio_stream.get());
+  audio_stream_reset();
 
   if (!System::Boot(*parameters))
   {
     ReportError(
       g_host_interface->TranslateString("System", "System failed to boot. The log may contain more information."));
-    m_audio_stream.reset();
     ReleaseHostDisplay();
     return false;
   }
@@ -62,7 +54,6 @@ void HostInterface::DestroySystem()
     return;
 
   System::Shutdown();
-  m_audio_stream.reset();
   UpdateSoftwareCursor();
   ReleaseHostDisplay();
 }

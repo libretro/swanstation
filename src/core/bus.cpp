@@ -970,20 +970,20 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
       case MemoryAccessSize::Word:
       {
         // 32-bit reads are read as two 16-bit accesses.
-        const uint16_t lsb = g_spu.ReadRegister(offset);
-        const uint16_t msb = g_spu.ReadRegister(offset + 2);
+        const uint16_t lsb = spu_read_register(offset);
+        const uint16_t msb = spu_read_register(offset + 2);
         value = static_cast<uint32_t>(lsb) | (static_cast<uint32_t>(msb) << 16);
       }
       break;
 
       case MemoryAccessSize::HalfWord:
-        value = static_cast<uint32_t>(g_spu.ReadRegister(offset));
+        value = static_cast<uint32_t>(spu_read_register(offset));
       break;
 
       case MemoryAccessSize::Byte:
       default:
       {
-        const uint16_t value16 = g_spu.ReadRegister(FIXUP_HALFWORD_OFFSET(size, offset));
+        const uint16_t value16 = spu_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
         value = FIXUP_HALFWORD_READ_VALUE(size, offset, value16);
       }
       break;
@@ -998,20 +998,20 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
     {
       case MemoryAccessSize::Word:
       {
-        g_spu.WriteRegister(offset, static_cast<uint16_t>(value));
-        g_spu.WriteRegister(offset + 2, static_cast<uint16_t>(value >> 16));
+        spu_write_register(offset, static_cast<uint16_t>(value));
+        spu_write_register(offset + 2, static_cast<uint16_t>(value >> 16));
         break;
       }
 
       case MemoryAccessSize::HalfWord:
       {
-        g_spu.WriteRegister(offset, static_cast<uint16_t>(value));
+        spu_write_register(offset, static_cast<uint16_t>(value));
         break;
       }
 
       case MemoryAccessSize::Byte:
       {
-        g_spu.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset),
+        spu_write_register(FIXUP_HALFWORD_OFFSET(size, offset),
                             static_cast<uint16_t>(FIXUP_HALFWORD_READ_VALUE(size, offset, value)));
         break;
       }

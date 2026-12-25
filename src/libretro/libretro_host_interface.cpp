@@ -668,7 +668,7 @@ void HostInterface::GetSystemAVInfo(struct retro_system_av_info* info, bool use_
   info->geometry.max_height = VRAM_HEIGHT * max_scale;
 
   info->timing.fps = (System::IsValid()) ? System::GetVerticalFrequency() : 60.0;
-  info->timing.sample_rate = static_cast<double>(LibretroAudioStream::SAMPLE_RATE);
+  info->timing.sample_rate = static_cast<double>(AUDIO_STREAM_SAMPLE_RATE);
 }
 
 bool HostInterface::UpdateSystemAVInfo(bool use_resolution_scale)
@@ -948,7 +948,7 @@ void HostInterface::retro_run_frame()
   m_display->Render();
 
   if (g_settings.audio_fast_hook)
-    m_audio_stream->UploadToFrontend();
+    audio_stream_upload();
 }
 
 unsigned HostInterface::retro_get_region()

@@ -8,6 +8,7 @@
 #include "interrupt_controller.h"
 #include "mdec.h"
 #include "pad.h"
+#include "spu.h"
 #include "timing_event.h"
 
 #define BASE_ADDRESS_MASK 0x00FFFFFFu

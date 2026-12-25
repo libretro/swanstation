@@ -1,0 +1,6 @@
+# case, checksum, flags (see tests/guest/spu_transfer.c)
+0 c161e020 0
+1 43ab5e10 0
+2 79a42710 0
+3 10e29820 0
+4 f81c3a10 0

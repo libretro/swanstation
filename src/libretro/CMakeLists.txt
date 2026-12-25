@@ -1,5 +1,5 @@
 add_library(swanstation_libretro SHARED
-  libretro_audio_stream.cpp
+  libretro_audio_stream.c
   libretro_audio_stream.h
   libretro_game_settings.cpp
   libretro_game_settings.h

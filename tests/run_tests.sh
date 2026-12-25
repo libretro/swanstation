@@ -52,6 +52,8 @@
 #                                     with pseudo-random parameters and pseudo-random input held,
 #                                     alone in a port and behind multitaps, buttons read one at a
 #                                     time and as a mask, compared with tests/pad_commands_*.expected
+#   spu                               transfers to and from SPU RAM through DMA and the data register,
+#                                     with blocks longer than the queue and one stopped at its end
 #   bitlayout                         every bit-field of the CPU, GTE and timer registers set alone, against
 #                                     the mask it has on the console; build it with -DMSB_FIRST for
 #                                     a big-endian host (CC and RUN choose the compiler and runner)
@@ -342,6 +344,10 @@ case "$SUITE" in
       exit 1
     fi
     grep "state fuzz:" "$WORK/run.log"
+    ;;
+
+  spu)
+    run_golden spu_transfer 60 160 5
     ;;
 
   controllers)

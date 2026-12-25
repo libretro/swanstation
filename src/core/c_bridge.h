@@ -30,6 +30,9 @@ TickCount system_unscale_ticks_to_overclock(TickCount ticks, TickCount *remainde
 TickCount settings_dma_max_slice_ticks(void);
 TickCount settings_dma_halt_ticks(void);
 bool settings_use_old_mdec_routines(void);
+bool settings_audio_fast_hook(void);
+/* The CPU runs at numerator / denominator of its speed; 1 / 1 if not active. */
+void settings_get_cpu_overclock(bool *active, uint32_t *numerator, uint32_t *denominator);
 
 /* GPU */
 bool gpu_is_crtc_scanline_pending(void);
@@ -62,10 +65,10 @@ void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscree
 /* The input changed: frames run ahead are not valid any more. */
 void system_set_runahead_replay_flag(void);
 
-/* CD-ROM and SPU */
+/* CD-ROM */
 void cdrom_dma_read(uint32_t *words, uint32_t word_count);
-void spu_dma_read(uint32_t *words, uint32_t word_count);
-void spu_dma_write(const uint32_t *words, uint32_t word_count);
+/* The next stereo frame of CD audio, silence if there is none. */
+void cdrom_get_audio_frame(int16_t *frame);
 
 RETRO_END_DECLS
 
