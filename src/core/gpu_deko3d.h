@@ -84,6 +84,9 @@ struct dk3d_display_params
   uint32_t flags;
 };
 
+/* Whether the frontend has the library, all of what is called of it. */
+bool dk3d_library_present(void);
+
 /* --- Context: queue, command memory, shaders. One per hardware
  * context of the frontend. --- */
 

@@ -48,6 +48,12 @@ void* LibretroDeko3DHostDisplay::GetRenderContext() const
 
 bool LibretroDeko3DHostDisplay::RequestHardwareRendererContext(retro_hw_render_callback* cb)
 {
+  if (!dk3d_library_present())
+  {
+    Log_ErrorPrint("The frontend has no deko3d for its cores");
+    return false;
+  }
+
   cb->cache_context = false;
   cb->bottom_left_origin = false;
   cb->context_type = RETRO_HW_CONTEXT_DEKO3D;

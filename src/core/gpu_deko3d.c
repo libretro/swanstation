@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "common/deko3d/embedded_shaders.h"
+#include "gpu_deko3d_library.h"
 
 /* Command memory: slices of one block, one or more per submitted list. */
 #define DK3D_CMD_SLICE_SIZE     0x40000u
@@ -11,6 +12,10 @@
 /* A list is submitted once it has spread over this many slices, which
  * keeps every slice it may still grow into clear of its own commands. */
 #define DK3D_CMD_SLICES_PER_LIST 4u
+
+/* Full barriers a list has at most. Each is two pieces of the list deko3d
+ * keeps, in runs of 62 that dkCmdBufClear loses all but the last of. */
+#define DK3D_CMD_FULL_PER_LIST  24u
 
 /* Batch vertices. */
 #define DK3D_VERTEX_SEG_SIZE    0x80000u
@@ -133,6 +138,10 @@ struct dk3d_context
   uint32_t cur_target;
   uint32_t cur_frag_ubo;
   uint32_t cur_texture;
+  /* Full barriers in the list being recorded. */
+  uint32_t full_barriers;
+  /* Something was drawn or cleared since the last one. */
+  bool drawn;
   bool frame_fresh;
 };
 
@@ -242,6 +251,7 @@ static void dk3d_submit(dk3d_context_t* ctx, bool flush_cache)
 
   /* The submitted list keeps its slice; recording goes on in the next. */
   dkCmdBufClear(ctx->cmdbuf);
+  ctx->full_barriers = 0;
   ctx->cmd_ring.offset = 0;
   dk3d_cmd_next_slice(ctx);
 }
@@ -429,6 +439,19 @@ static void dk3d_bind_blend(dk3d_context_t* ctx, uint32_t mode)
       dkBlendStateSetOps(&bs, DkBlendOp_RevSub, DkBlendOp_Add);
   }
   dkCmdBufBindBlendStates(ctx->cmdbuf, 0, &bs, 1);
+#ifndef __SWITCH2__
+  /* deko3d (0.5.0 and before) has the alpha take the colour's destination
+   * factor, and the alpha is the mask bit. The register is written again:
+   * the 3D engine's IndependentBlend[0].FuncAlphaDst. */
+  if (bs.dstAlphaBlendFactor != bs.dstColorBlendFactor)
+  {
+    uint32_t factor = (uint32_t)bs.dstAlphaBlendFactor;
+    uint32_t words[2];
+    words[0] = (1u << 29) | (1u << 16) | 0x786u;
+    words[1] = (factor & 0x1Fu) | ((factor & 0x20u) ? 0xC000u : 0u);
+    dkCmdBufReplayCmds(ctx->cmdbuf, words, 2);
+  }
+#endif
 }
 
 static void dk3d_bind_target(dk3d_context_t* ctx, uint32_t id, const struct dk3d_image* color,
@@ -509,17 +532,34 @@ static void dk3d_draw_op(dk3d_context_t* ctx, uint32_t fs, const void* ubo, uint
     dkCmdBufPushConstants(ctx->cmdbuf, ctx->state_gpu + DK3D_UBO_OP_OFFSET, DK3D_UBO_SIZE, 0, ubo_size, ubo);
   }
   dkCmdBufDraw(ctx->cmdbuf, DkPrimitive_Triangles, 3, 1, 0, 0);
+  ctx->drawn = true;
 }
 
-/* What was rendered is in memory before it is sampled or copied. */
+/* What was rendered is in memory before it is sampled. */
 static void dk3d_barrier(dk3d_context_t* ctx)
 {
   dkCmdBufBarrier(ctx->cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
 }
 
+/* The copy engine runs beside the 3D engine, whose fences and lesser
+ * barriers do not wait for it: only a full barrier orders the two. */
+static void dk3d_barrier_full(dk3d_context_t* ctx)
+{
+  dkCmdBufBarrier(ctx->cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image);
+  ctx->full_barriers++;
+  ctx->drawn = false;
+}
+
 /* ------------------------------------------------------------------
  * Context
  * ------------------------------------------------------------------ */
+
+bool dk3d_library_present(void)
+{
+#define DK3D_HAVE(name) && name
+  return true DK3D_LIBRARY(DK3D_HAVE);
+#undef DK3D_HAVE
+}
 
 static bool dk3d_load_shaders(dk3d_context_t* ctx)
 {
@@ -918,6 +958,7 @@ void dk3d_gpu_clear_framebuffer(dk3d_gpu_t* gpu, float depth)
   dk3d_set_scissor(ctx, 0, gpu->vram.dims);
   dkCmdBufClearColorFloat(ctx->cmdbuf, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
   dkCmdBufClearDepthStencil(ctx->cmdbuf, true, depth, 0, 0);
+  ctx->drawn = true;
   dk3d_gpu_restore_state(gpu);
 }
 
@@ -927,6 +968,7 @@ void dk3d_gpu_clear_depth(dk3d_gpu_t* gpu)
   dk3d_bind_target(ctx, DK3D_TARGET_VRAM, &gpu->vram, &gpu->vram_depth);
   dk3d_set_scissor(ctx, 0, gpu->vram.dims);
   dkCmdBufClearDepthStencil(ctx->cmdbuf, true, 1.0f, 0, 0);
+  ctx->drawn = true;
   dk3d_gpu_restore_state(gpu);
 }
 
@@ -1005,6 +1047,7 @@ void dk3d_gpu_draw_batch(dk3d_gpu_t* gpu, uint32_t batch_key, uint32_t base_vert
   }
 
   dkCmdBufDraw(ctx->cmdbuf, DkPrimitive_Triangles, num_vertices, 1, base_vertex, 0);
+  ctx->drawn = true;
   dk3d_cmd_checkpoint(ctx);
 }
 
@@ -1076,6 +1119,7 @@ void dk3d_gpu_copy_vram_masked(dk3d_gpu_t* gpu, const void* copy, uint32_t flags
   dk3d_gpu_restore_state(gpu);
 }
 
+/* Copies, after what was drawn and before what is drawn next. */
 static void dk3d_copy_image(dk3d_context_t* ctx, const struct dk3d_image* src, uint32_t src_pos,
                             const struct dk3d_image* dst, uint32_t dst_pos, uint32_t dims)
 {
@@ -1083,6 +1127,11 @@ static void dk3d_copy_image(dk3d_context_t* ctx, const struct dk3d_image* src, u
   DkImageView dst_view;
   DkImageRect src_rect;
   DkImageRect dst_rect;
+
+  if (ctx->full_barriers + 2u > DK3D_CMD_FULL_PER_LIST)
+    dk3d_submit(ctx, false);
+  if (ctx->drawn)
+    dk3d_barrier_full(ctx);
 
   dkImageViewDefaults(&src_view, &src->image);
   dkImageViewDefaults(&dst_view, &dst->image);
@@ -1096,23 +1145,20 @@ static void dk3d_copy_image(dk3d_context_t* ctx, const struct dk3d_image* src, u
   dst_rect.x = DK3D_PAIR_A(dst_pos);
   dst_rect.y = DK3D_PAIR_B(dst_pos);
   dkCmdBufCopyImage(ctx->cmdbuf, &src_view, &src_rect, &dst_view, &dst_rect, 0);
+  dk3d_barrier_full(ctx);
 }
 
 void dk3d_gpu_copy_vram(dk3d_gpu_t* gpu, uint32_t src_pos, uint32_t dst_pos, uint32_t dims)
 {
   dk3d_context_t* ctx = gpu->ctx;
-  dk3d_barrier(ctx);
   dk3d_copy_image(ctx, &gpu->vram, src_pos, &gpu->vram, dst_pos, dims);
-  dk3d_barrier(ctx);
   dk3d_cmd_checkpoint(ctx);
 }
 
 void dk3d_gpu_update_read_texture(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims)
 {
   dk3d_context_t* ctx = gpu->ctx;
-  dk3d_barrier(ctx);
   dk3d_copy_image(ctx, &gpu->vram, pos, &gpu->vram_read, pos, dims);
-  dk3d_barrier(ctx);
   dk3d_cmd_checkpoint(ctx);
 }
 
@@ -1167,6 +1213,7 @@ void dk3d_gpu_clear_display(dk3d_gpu_t* gpu)
   dk3d_bind_target(ctx, DK3D_TARGET_FIELD, &gpu->field, NULL);
   dk3d_set_scissor(ctx, 0, gpu->field.dims);
   dkCmdBufClearColorFloat(ctx->cmdbuf, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
+  ctx->drawn = true;
   ctx->frame_fresh = false;
   dk3d_gpu_restore_state(gpu);
 }
@@ -1237,6 +1284,7 @@ void dk3d_gpu_update_display(dk3d_gpu_t* gpu, const struct dk3d_display_params* 
   dk3d_bind_target(ctx, ctx->frame_target, ctx->frame, NULL);
   dk3d_set_scissor(ctx, 0, frame_dims);
   dkCmdBufClearColorFloat(ctx->cmdbuf, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
+  ctx->drawn = true;
 
   if (params->flags & DK3D_DISPLAY_DOWNSAMPLE)
   {
@@ -1246,8 +1294,6 @@ void dk3d_gpu_update_display(dk3d_gpu_t* gpu, const struct dk3d_display_params* 
   }
   else if (via_field)
   {
-    /* The cleared frame is in memory before the copy lands in it. */
-    dk3d_barrier(ctx);
     dk3d_copy_image(ctx, &gpu->field, 0, ctx->frame, params->draw_pos, params->draw_dims);
   }
   else
@@ -1269,7 +1315,6 @@ bool dk3d_gpu_save_vram(dk3d_gpu_t* gpu, dk3d_texture_t* tex)
   dk3d_context_t* ctx = gpu->ctx;
   if (tex->img.dims != gpu->vram.dims)
     return false;
-  dk3d_barrier(ctx);
   dk3d_copy_image(ctx, &gpu->vram, 0, &tex->img, 0, gpu->vram.dims);
   return true;
 }
@@ -1279,8 +1324,6 @@ bool dk3d_gpu_load_vram(dk3d_gpu_t* gpu, const dk3d_texture_t* tex)
   dk3d_context_t* ctx = gpu->ctx;
   if (tex->img.dims != gpu->vram.dims)
     return false;
-  dk3d_barrier(ctx);
   dk3d_copy_image(ctx, &tex->img, 0, &gpu->vram, 0, gpu->vram.dims);
-  dk3d_barrier(ctx);
   return true;
 }

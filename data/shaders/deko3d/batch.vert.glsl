@@ -22,14 +22,12 @@ layout(location = 3) in uint a_texpage;
 layout(location = 4) in vec4 a_uv_limits;
 #endif
 
-layout(location = 0) out VertexData {
-  COLOR_INTERP vec4 v_col0;
+layout(location = 0) COLOR_INTERP out vec4 v_col0;
 #if defined(TEXTURED)
-  INTERP vec2 v_tex0;
-  flat uvec4 v_texpage;
-  flat vec4 v_uv_limits;
+layout(location = 1) INTERP out vec2 v_tex0;
+layout(location = 2) flat out uvec4 v_texpage;
+layout(location = 3) flat out vec4 v_uv_limits;
 #endif
-};
 
 layout(std140, binding = 0) uniform BatchUBOData {
   uvec2 u_texture_window_and;

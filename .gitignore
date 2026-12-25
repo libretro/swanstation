@@ -30,6 +30,8 @@ config.h
 *.o
 *.a
 *.so
+*.elf
+*.nro
 *.dylib
 
 # qt creator

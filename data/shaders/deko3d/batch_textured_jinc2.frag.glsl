@@ -69,12 +69,10 @@ uvec2 DivideByScale(uvec2 v)
 
 layout(binding = 0) uniform sampler2D samp0;
 
-layout(location = 0) in VertexData {
-  COLOR_INTERP vec4  v_col0;
-  INTERP       vec2  v_tex0;
-  flat         uvec4 v_texpage;
-  flat         vec4  v_uv_limits;
-};
+layout(location = 0) COLOR_INTERP in vec4 v_col0;
+layout(location = 1) INTERP in vec2 v_tex0;
+layout(location = 2) flat in uvec4 v_texpage;
+layout(location = 3) flat in vec4 v_uv_limits;
 
 layout(location = 0, index = 0) out vec4 o_col0;
 #if defined(DUAL_SOURCE)

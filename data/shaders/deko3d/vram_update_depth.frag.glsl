@@ -2,9 +2,7 @@
 
 layout(binding = 0) uniform sampler2D samp0;
 
-layout(location = 0) in VertexData {
-  vec2 v_tex0;
-};
+layout(location = 0) in vec2 v_tex0;
 
 /* The mask bit of every VRAM pixel becomes its depth. */
 void main()

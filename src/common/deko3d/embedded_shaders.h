@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 /* The deko3d shaders, baked into DKSH by tools/regen_deko3d_dksh.py from
- * data/shaders/deko3d/. The ids follow the order the script emits them
+ * data/shaders/deko3d/, one set for the Switch and one for the Switch 2.
+ * The ids follow the order the script emits them
  * in; change both together. */
 
 /* Batch vertex shader: + textured * 2 + no_perspective */

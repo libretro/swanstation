@@ -3,9 +3,7 @@
 /* One triangle over the whole viewport, from the vertex index alone.
  * v_tex0 runs 0..1 across the viewport with (0, 0) at its upper left. */
 
-layout(location = 0) out VertexData {
-  vec2 v_tex0;
-};
+layout(location = 0) out vec2 v_tex0;
 
 void main()
 {

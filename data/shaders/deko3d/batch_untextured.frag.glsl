@@ -46,9 +46,7 @@ uvec2 DivideByScale(uvec2 v)
   return uvec2((vec2(v) + vec2(0.5, 0.5)) / float(RESOLUTION_SCALE));
 }
 
-layout(location = 0) in VertexData {
-  COLOR_INTERP vec4 v_col0;
-};
+layout(location = 0) COLOR_INTERP in vec4 v_col0;
 
 layout(location = 0, index = 0) out vec4 o_col0;
 #if defined(DUAL_SOURCE)

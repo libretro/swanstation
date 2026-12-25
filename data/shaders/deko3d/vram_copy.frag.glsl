@@ -13,9 +13,7 @@ layout(std140, binding = 0) uniform CopyUBOData {
 
 layout(binding = 0) uniform sampler2D samp0;
 
-layout(location = 0) in VertexData {
-  vec2 v_tex0;
-};
+layout(location = 0) in vec2 v_tex0;
 
 layout(location = 0) out vec4 o_col0;
 
