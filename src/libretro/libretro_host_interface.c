@@ -404,6 +404,10 @@ static GPURenderer renderer_for_context(unsigned type)
       case RETRO_HW_CONTEXT_DEKO3D:
          return GPU_RENDERER_HARDWARE_DEKO3D;
 #endif
+#ifdef HAVE_METAL
+      case RETRO_HW_CONTEXT_METAL:
+         return GPU_RENDERER_HARDWARE_METAL;
+#endif
 #ifdef _WIN32
       case RETRO_HW_CONTEXT_D3D11:
          return GPU_RENDERER_HARDWARE_D3D11;

@@ -3,6 +3,11 @@
 #include "pgxp.h"
 #include "settings.h"
 #include "host_interface.h"
+#ifdef HAVE_METAL
+#include "common/log.h"
+#include "gpu_metal.h"
+#include "texture_replacements.h"
+#endif
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -1409,6 +1414,431 @@ void GPU_HW::FlushRender()
     DrawBatchVertices(m_batch.GetRenderMode(), m_batch_base_vertex, vertex_count);
 }
 
+#ifdef HAVE_METAL
+Log_SetChannel(GPU_HW_Metal);
+
+/* The glue to the Metal renderer in gpu_metal.c, which holds everything
+ * that talks to the GPU. */
+class GPU_HW_Metal final : public GPU_HW
+{
+public:
+  GPU_HW_Metal() = default;
+  ~GPU_HW_Metal() override
+  {
+    if (m_host_display)
+      m_host_display->ClearDisplayTexture();
+    mtl_gpu_destroy(m_gpu);
+  }
+
+  bool Initialize(HostDisplay* host_display) override;
+  void Reset(bool clear_vram) override;
+  bool DoVRAMTexture(bool reading, HostDisplayTexture** host_texture) override;
+
+  // The renderer binds what it needs for each draw.
+  void RestoreGraphicsAPIState() override {}
+  void UpdateSettings() override;
+
+protected:
+  void ClearDisplay() override;
+  void UpdateDisplay() override;
+  void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
+  void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
+  void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
+                  bool check_mask) override;
+  void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width,
+                uint32_t height) override;
+  void UpdateVRAMReadTexture() override;
+  void UpdateDepthBufferFromMaskBit() override;
+  void ClearDepthBuffer() override;
+  void SetScissorFromDrawingArea() override;
+  void MapBatchVertexPointer(uint32_t required_vertices) override;
+  void UnmapBatchVertexPointer(uint32_t used_vertices) override;
+  void UploadUniformBuffer(const void* data, uint32_t data_size) override;
+  void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
+
+private:
+  mtl_context_t* GetContext() const { return static_cast<mtl_context_t*>(m_host_display->GetRenderDevice()); }
+  // What a native pixel covers in the frame. Only the box filter goes down to native resolution.
+  uint32_t GetFrameScale() const { return (m_downsample_mode == GPU_DOWNSAMPLE_MODE_BOX) ? 1 : m_resolution_scale; }
+  bool Configure(bool* new_framebuffer);
+  void PreparePicture();
+
+  mtl_gpu_t* m_gpu = nullptr;
+};
+
+bool GPU_HW_Metal::Initialize(HostDisplay* host_display)
+{
+  if (host_display->GetRenderAPI() != HostDisplay::RenderAPI::Metal)
+  {
+    Log_ErrorPrint("Host render API is incompatible");
+    return false;
+  }
+
+  const mtl_context_t* ctx = static_cast<const mtl_context_t*>(host_display->GetRenderDevice());
+  m_max_resolution_scale = mtl_context_max_texture_size(ctx) / VRAM_WIDTH;
+  m_max_multisamples = mtl_context_max_samples(ctx);
+  m_supports_dual_source_blend = true;
+  m_supports_per_sample_shading = true;
+  m_supports_adaptive_downsampling = true;
+  m_supports_disable_color_perspective = true;
+
+  if (!GPU_HW::Initialize(host_display))
+    return false;
+
+  bool new_framebuffer;
+  m_gpu = mtl_gpu_create(GetContext());
+  if (!m_gpu || !Configure(&new_framebuffer))
+  {
+    Log_ErrorPrint("Metal refused the shaders, the pipeline states or the framebuffer");
+    return false;
+  }
+
+  SetFullVRAMDirtyRectangle();
+  UpdateDepthBufferFromMaskBit();
+  return true;
+}
+
+bool GPU_HW_Metal::Configure(bool* new_framebuffer)
+{
+  // A GPU may have 4 samples and not 2.
+  m_multisamples = mtl_context_fit_samples(GetContext(), m_multisamples);
+
+  mtl_gpu_config_t config;
+  config.samples = m_multisamples;
+  config.filter = static_cast<uint32_t>(m_texture_filtering);
+  config.sample_shading = m_per_sample_shading ? 1 : 0;
+  config.no_perspective = m_disable_color_perspective ? 1 : 0;
+
+  if (!mtl_gpu_set_pipelines(m_gpu, &config))
+    return false;
+
+  // Where the memory does not go round, the largest scale it does for.
+  const uint32_t wanted_scale = m_resolution_scale;
+  for (;;)
+  {
+    config.resolution_scale = m_resolution_scale;
+    config.adaptive = (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE) ? 1 : 0;
+    if (mtl_gpu_set_framebuffer(m_gpu, &config, new_framebuffer))
+      break;
+    if (m_resolution_scale == 1)
+      return false;
+
+    m_resolution_scale = config.adaptive ? (m_resolution_scale / 2) : (m_resolution_scale - 1);
+    m_downsample_mode = GetDownsampleMode(m_resolution_scale);
+  }
+
+  if (m_resolution_scale != wanted_scale)
+  {
+    Log_ErrorPrintf("No %ux framebuffer to be had, using %ux", wanted_scale, m_resolution_scale);
+    m_batch_ubo_data.u_resolution_scale = m_resolution_scale;
+    m_batch_ubo_dirty = true;
+  }
+  return true;
+}
+
+void GPU_HW_Metal::Reset(bool clear_vram)
+{
+  GPU_HW::Reset(clear_vram);
+
+  if (clear_vram)
+  {
+    mtl_gpu_clear_framebuffer(m_gpu, m_pgxp_depth_buffer ? 1.0f : 0.0f);
+    m_last_depth_z = 1.0f;
+    SetFullVRAMDirtyRectangle();
+  }
+}
+
+bool GPU_HW_Metal::DoVRAMTexture(bool reading, HostDisplayTexture** host_texture)
+{
+  if (reading)
+    return mtl_gpu_load_vram(m_gpu, static_cast<const mtl_texture_t*>((*host_texture)->GetHandle()));
+
+  const uint32_t width = VRAM_WIDTH * m_resolution_scale;
+  const uint32_t height = VRAM_HEIGHT * m_resolution_scale;
+  HostDisplayTexture* htex = *host_texture;
+  if (!htex || htex->GetWidth() != width || htex->GetHeight() != height || htex->GetSamples() != m_multisamples)
+  {
+    delete htex;
+
+    htex = m_host_display
+             ->CreateTexture(width, height, 1, 1, m_multisamples, HostDisplayPixelFormat::RGBA8, nullptr, 0, false)
+             .release();
+    *host_texture = htex;
+    if (!htex)
+      return false;
+  }
+  return mtl_gpu_save_vram(m_gpu, static_cast<mtl_texture_t*>(htex->GetHandle()));
+}
+
+void GPU_HW_Metal::UpdateSettings()
+{
+  // What the shaders take from the uniform block is in it by now. The pipeline states are made anew
+  // where they are for something else, and the VRAM is kept where its image is replaced.
+  PreparePicture();
+  const uint32_t old_scale = m_resolution_scale;
+  const uint32_t old_samples = m_multisamples;
+  const bool old_adaptive = (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE);
+  bool framebuffer_changed, shaders_changed;
+  UpdateHWSettings(&framebuffer_changed, &shaders_changed);
+  if (m_resolution_scale != old_scale || m_multisamples != old_samples ||
+      (m_downsample_mode == GPU_DOWNSAMPLE_MODE_ADAPTIVE) != old_adaptive)
+  {
+    ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
+  }
+
+  m_host_display->ClearDisplayTexture();
+  if (!Configure(&framebuffer_changed))
+  {
+    Log_ErrorPrint("Metal refused the pipeline states or the framebuffer of the new settings");
+    return;
+  }
+
+  if (framebuffer_changed)
+  {
+    UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, g_vram, false, false);
+    UpdateDepthBufferFromMaskBit();
+  }
+  UpdateDisplay();
+}
+
+void GPU_HW_Metal::MapBatchVertexPointer(uint32_t required_vertices)
+{
+  static_assert(sizeof(BatchVertex) == MTL_VERTEX_SIZE, "the vertex attributes describe a BatchVertex");
+  uint32_t space, base_vertex;
+  m_batch_start_vertex_ptr =
+    static_cast<BatchVertex*>(mtl_gpu_map_vertices(m_gpu, required_vertices, &space, &base_vertex));
+  m_batch_current_vertex_ptr = m_batch_start_vertex_ptr;
+  m_batch_end_vertex_ptr = m_batch_start_vertex_ptr + space;
+  m_batch_base_vertex = base_vertex;
+}
+
+void GPU_HW_Metal::UnmapBatchVertexPointer(uint32_t used_vertices)
+{
+  mtl_gpu_unmap_vertices(m_gpu, used_vertices);
+
+  m_batch_start_vertex_ptr = nullptr;
+  m_batch_end_vertex_ptr = nullptr;
+  m_batch_current_vertex_ptr = nullptr;
+}
+
+void GPU_HW_Metal::UploadUniformBuffer(const void* data, uint32_t data_size)
+{
+  static_assert(sizeof(BatchUBOData) == 64, "the batch shaders declare these 64 bytes");
+  mtl_gpu_set_batch_uniforms(m_gpu, data);
+}
+
+void GPU_HW_Metal::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices)
+{
+  const uint32_t depth_test = m_batch.use_depth_buffer ?
+                                MTL_DEPTH_LEQUAL :
+                                (m_batch.check_mask_before_draw ? MTL_DEPTH_GEQUAL : MTL_DEPTH_ALWAYS);
+  mtl_gpu_draw_batch(m_gpu, MTL_BATCH_KEY(m_batch.texture_mode, render_mode, m_batch.transparency_mode, depth_test),
+                     base_vertex, num_vertices);
+}
+
+void GPU_HW_Metal::SetScissorFromDrawingArea()
+{
+  int left, top, right, bottom;
+  CalcScissorRect(&left, &top, &right, &bottom);
+  mtl_gpu_set_scissor(m_gpu, MTL_PAIR(left, top), MTL_PAIR(right - left, bottom - top));
+}
+
+void GPU_HW_Metal::ClearDisplay()
+{
+  m_host_display->ClearDisplayTexture();
+  mtl_gpu_clear_display(m_gpu);
+}
+
+// With several samples a pixel, what is shown or read back comes from the image that batches sample.
+void GPU_HW_Metal::PreparePicture()
+{
+  if (IsUsingMultisampling() && m_vram_dirty_rect.Valid())
+    UpdateVRAMReadTexture();
+}
+
+void GPU_HW_Metal::UpdateDisplay()
+{
+  m_host_display->SetDisplayParameters(g_gpu.crtc.display_width, g_gpu.crtc.display_height,
+                                       g_gpu.crtc.display_origin_left, g_gpu.crtc.display_origin_top,
+                                       g_gpu.crtc.display_vram_width, g_gpu.crtc.display_vram_height,
+                                       gpu_display_aspect_ratio());
+
+  // The frame is the whole display at the scale the frontend was told, with the active area drawn into it.
+  const bool depth_24 = IsDisplay24Bit();
+  const uint32_t resolution_scale = depth_24 ? 1 : m_resolution_scale;
+  const uint32_t frame_scale = GetFrameScale();
+  const uint32_t frame_width = g_gpu.crtc.display_width * frame_scale;
+  const uint32_t frame_height = g_gpu.crtc.display_height * frame_scale;
+  const uint32_t origin_left = std::min<uint32_t>(g_gpu.crtc.display_origin_left, g_gpu.crtc.display_width);
+  const uint32_t origin_top = std::min<uint32_t>(g_gpu.crtc.display_origin_top, g_gpu.crtc.display_height);
+  const uint32_t width = std::min<uint32_t>(g_gpu.crtc.display_vram_width, g_gpu.crtc.display_width - origin_left);
+  const uint32_t height = std::min<uint32_t>(g_gpu.crtc.display_vram_height, g_gpu.crtc.display_height - origin_top);
+  const InterlacedRenderMode interlaced = GetInterlacedRenderMode();
+  const uint32_t field_offset = (interlaced != InterlacedRenderMode::None) ? g_gpu.crtc.interlaced_field : 0;
+
+  if (GPU_IS_DISPLAY_DISABLED() || width == 0 || height == 0)
+  {
+    m_host_display->ClearDisplayTexture();
+    return;
+  }
+  PreparePicture();
+
+  mtl_display_params_t params;
+  params.frame_dims = MTL_PAIR(frame_width, frame_height);
+  params.draw_pos = MTL_PAIR(origin_left * frame_scale, origin_top * frame_scale);
+  params.draw_dims = MTL_PAIR(width * frame_scale, height * frame_scale);
+  params.vram_offset[0] = GPU_DISPLAY_START_X() * resolution_scale;
+  params.vram_offset[1] = g_gpu.crtc.display_vram_top * resolution_scale + field_offset;
+  params.crop_left = GPU_DISPLAY_CROP_LEFT() * resolution_scale;
+  params.field_offset = field_offset;
+  params.output_scale = frame_scale;
+  params.source_dims = params.draw_dims;
+  params.flags = 0;
+  if (depth_24)
+    params.flags |= m_chroma_smoothing ? (MTL_DISPLAY_24BIT | MTL_DISPLAY_SMOOTH_CHROMA) : MTL_DISPLAY_24BIT;
+  if (interlaced != InterlacedRenderMode::None)
+    params.flags |= MTL_DISPLAY_INTERLACED;
+  if (interlaced == InterlacedRenderMode::InterleavedFields)
+    params.flags |= MTL_DISPLAY_INTERLEAVED;
+  if (IsUsingDownsampling())
+  {
+    params.flags |= MTL_DISPLAY_DOWNSAMPLE;
+    params.source_dims = MTL_PAIR(width * m_resolution_scale, height * m_resolution_scale);
+  }
+
+  mtl_gpu_update_display(m_gpu, &params);
+  m_host_display->SetDisplayTexture(m_gpu, HostDisplayPixelFormat::RGBA8, frame_width, frame_height, 0, 0, frame_width,
+                                    frame_height);
+}
+
+void GPU_HW_Metal::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+  if (g_gpu.software_readbacks)
+  {
+    gpu_backend_sync(false);
+    return;
+  }
+
+  PreparePicture();
+
+  // Get bounds with wrap-around handled.
+  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  mtl_gpu_read_vram(m_gpu, MTL_PAIR(copy_rect.left, copy_rect.top),
+                    MTL_PAIR(copy_rect.GetWidth(), copy_rect.GetHeight()),
+                    &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left], VRAM_WIDTH);
+}
+
+void GPU_HW_Metal::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
+{
+  if (g_gpu.software_readbacks)
+    gpu_backend_fill_vram(GPU_XY(x, y), GPU_XY(width, height), color);
+
+  GPU_HW::FillVRAM(x, y, width, height, color);
+
+  static_assert(sizeof(VRAMFillUBOData) == 36, "the renderer takes it as the head of its uniform block");
+  const VRAMFillUBOData uniforms = GetVRAMFillUBOData(x, y, width, height, color);
+  const Common::Rectangle<uint32_t> bounds(GetVRAMTransferBounds(x, y, width, height) * m_resolution_scale);
+  uint32_t flags = 0;
+  if (GPU_IS_INTERLACED_RENDERING_ENABLED())
+    flags |= MTL_FILL_INTERLACED;
+  if (IsVRAMFillOversized(x, y, width, height))
+    flags |= MTL_FILL_WRAPPED;
+  if (m_pgxp_depth_buffer)
+    flags |= MTL_FILL_PGXP_DEPTH;
+
+  mtl_gpu_fill_vram(m_gpu, &uniforms, flags, MTL_PAIR(bounds.left, bounds.top),
+                    MTL_PAIR(bounds.GetWidth(), bounds.GetHeight()));
+}
+
+void GPU_HW_Metal::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask,
+                              bool check_mask)
+{
+  if (g_gpu.software_readbacks)
+    gpu_backend_update_vram(GPU_XY(x, y), GPU_XY(width, height), data, set_mask, check_mask);
+
+  const Common::Rectangle<uint32_t> bounds = GetVRAMTransferBounds(x, y, width, height);
+  GPU_HW::UpdateVRAM(bounds.left, bounds.top, bounds.GetWidth(), bounds.GetHeight(), data, set_mask, check_mask);
+
+  const Common::Rectangle<uint32_t> scaled_bounds = bounds * m_resolution_scale;
+  const uint32_t pos = MTL_PAIR(scaled_bounds.left, scaled_bounds.top);
+  const uint32_t dims = MTL_PAIR(scaled_bounds.GetWidth(), scaled_bounds.GetHeight());
+  if (!check_mask && bounds.GetWidth() == width && bounds.GetHeight() == height)
+  {
+    const TextureReplacementTexture* rtex = g_texture_replacements.GetVRAMWriteReplacement(width, height, data);
+    if (rtex && mtl_gpu_draw_image(m_gpu, rtex->GetPixels(), MTL_PAIR(rtex->GetWidth(), rtex->GetHeight()),
+                                   rtex->GetWidth() * sizeof(uint32_t), pos, dims))
+    {
+      return;
+    }
+  }
+
+  // The pixels start at the beginning of the buffer the shader is given.
+  static_assert(sizeof(VRAMWriteUBOData) == 44, "the renderer takes it as its uniform block");
+  const VRAMWriteUBOData uniforms = GetVRAMWriteUBOData(x, y, width, height, 0, set_mask, check_mask);
+  uint32_t flags = 0;
+  if (check_mask && !m_pgxp_depth_buffer)
+    flags |= MTL_OP_DEPTH_TEST;
+  if (m_pgxp_depth_buffer)
+    flags |= MTL_OP_PGXP_DEPTH;
+
+  mtl_gpu_write_vram(m_gpu, data, width * height, &uniforms, flags, pos, dims);
+}
+
+void GPU_HW_Metal::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width,
+                            uint32_t height)
+{
+  if (g_gpu.software_readbacks)
+    gpu_backend_copy_vram(GPU_XY(src_x, src_y), GPU_XY(dst_x, dst_y), GPU_XY(width, height));
+
+  // Always drawn, from the image that batches sample: an image cannot be copied to itself.
+  const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
+  const Common::Rectangle<uint32_t> dst_bounds = GetVRAMTransferBounds(dst_x, dst_y, width, height);
+  if (m_vram_dirty_rect.Intersects(src_bounds))
+    UpdateVRAMReadTexture();
+  IncludeVRAMDirtyRectangle(dst_bounds);
+
+  static_assert(sizeof(VRAMCopyUBOData) == 48, "the renderer takes it as its uniform block");
+  const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
+  const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
+  uint32_t flags = 0;
+  if (IsCheckingMask() && !m_pgxp_depth_buffer)
+    flags |= MTL_OP_DEPTH_TEST;
+  if (m_pgxp_depth_buffer)
+    flags |= MTL_OP_PGXP_DEPTH;
+
+  mtl_gpu_copy_vram(m_gpu, &uniforms, flags, MTL_PAIR(dst_bounds_scaled.left, dst_bounds_scaled.top),
+                    MTL_PAIR(dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight()));
+
+  if (IsCheckingMask())
+    m_current_depth++;
+}
+
+void GPU_HW_Metal::UpdateVRAMReadTexture()
+{
+  const Common::Rectangle<uint32_t> scaled_rect = m_vram_dirty_rect * m_resolution_scale;
+  mtl_gpu_update_read_texture(m_gpu, MTL_PAIR(scaled_rect.left, scaled_rect.top),
+                              MTL_PAIR(scaled_rect.GetWidth(), scaled_rect.GetHeight()));
+  GPU_HW::UpdateVRAMReadTexture();
+}
+
+void GPU_HW_Metal::UpdateDepthBufferFromMaskBit()
+{
+  if (!m_pgxp_depth_buffer)
+    mtl_gpu_update_depth_from_mask(m_gpu);
+}
+
+void GPU_HW_Metal::ClearDepthBuffer()
+{
+  mtl_gpu_clear_depth(m_gpu);
+  m_last_depth_z = 1.0f;
+}
+
+std::unique_ptr<GPU_HW> GPU_HW::CreateMetalRenderer()
+{
+  return std::make_unique<GPU_HW_Metal>();
+}
+#endif
+
 /* The table through which gpu.c uses the one there is. */
 static std::unique_ptr<GPU_HW> s_renderer;
 
@@ -1517,6 +1947,12 @@ const gpu_renderer_t* gpu_hw_renderer(GPURenderer renderer)
 #ifdef __SWITCH__
     case GPU_RENDERER_HARDWARE_DEKO3D:
       s_renderer = GPU_HW::CreateDeko3DRenderer();
+      return &s_table;
+#endif
+
+#ifdef HAVE_METAL
+    case GPU_RENDERER_HARDWARE_METAL:
+      s_renderer = GPU_HW::CreateMetalRenderer();
       return &s_table;
 #endif
 

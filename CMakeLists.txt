@@ -162,6 +162,20 @@ if(MSB_FIRST)
   add_definitions("-DMSB_FIRST=1")
 endif()
 
+# The Metal renderer, for macOS, iOS and tvOS. Elsewhere only against a stand-in,
+# whose headers are in METAL_HEADERS.
+if(APPLE)
+  option(HAVE_METAL "Build the Metal renderer." ON)
+else()
+  option(HAVE_METAL "Build the Metal renderer." OFF)
+endif()
+if(HAVE_METAL)
+  add_definitions("-DHAVE_METAL")
+  if(METAL_HEADERS)
+    include_directories(SYSTEM "${METAL_HEADERS}")
+  endif()
+endif()
+
 # Recursively include the source tree.
 enable_testing()
 add_subdirectory(dep)

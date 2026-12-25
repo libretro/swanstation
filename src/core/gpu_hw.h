@@ -45,6 +45,9 @@ public:
 #ifdef __SWITCH__
   static std::unique_ptr<GPU_HW> CreateDeko3DRenderer();
 #endif
+#ifdef HAVE_METAL
+  static std::unique_ptr<GPU_HW> CreateMetalRenderer();
+#endif
 
   virtual bool Initialize(HostDisplay* host_display);
   virtual void Reset(bool clear_vram);

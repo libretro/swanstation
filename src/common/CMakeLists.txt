@@ -113,12 +113,20 @@ if(WIN32)
 
 endif()
 
+if(HAVE_METAL)
+  target_sources(common PRIVATE
+    metal/embedded_air.inc
+    metal/embedded_shaders.c
+    metal/embedded_shaders.h
+  )
+endif()
+
 if(ANDROID)
   target_link_libraries(common PRIVATE log)
 endif()
 
 if(APPLE)
-  # Needed for Vulkan Swap Chain.
+  # Needed for Vulkan Swap Chain, and by the Metal renderer.
   target_link_libraries(common PRIVATE "objc")
 endif()
 

@@ -35,6 +35,9 @@ static const char *const s_renderer_names[] = {
 #ifdef __SWITCH__
    "Deko3D",
 #endif
+#ifdef HAVE_METAL
+   "Metal",
+#endif
    "Software"
 };
 static const char *const s_texture_filter_names[] = {

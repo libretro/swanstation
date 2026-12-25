@@ -31,6 +31,7 @@ TARGET_NAME := swanstation
 # ---------------------------------------------------------------------
 SPACE :=
 SPACE := $(SPACE) $(SPACE)
+COMMA := ,
 BACKSLASH :=
 BACKSLASH := \$(BACKSLASH)
 filter_out1 = $(filter-out $(firstword $1),$1)
@@ -428,6 +429,20 @@ SOURCES_C   += \
    $(COMMON_DIR)/deko3d/embedded_shaders.c
 endif
 
+# Metal hardware GPU backend - macOS (iOS and tvOS are built with CMake): the
+# renderer in C, which reaches Metal through the Objective-C runtime, and its
+# shaders. HAVE_METAL=0 leaves it out. Elsewhere HAVE_METAL=1 builds it against
+# the stand-in whose headers are in METAL_HEADERS (tests/metal).
+ifeq ($(platform), osx)
+   HAVE_METAL ?= 1
+endif
+HAVE_METAL ?= 0
+ifeq ($(HAVE_METAL),1)
+SOURCES_C += \
+   $(CORE_SRC_DIR)/gpu_metal.c \
+   $(COMMON_DIR)/metal/embedded_shaders.c
+endif
+
 # Recompiler back-ends: shared TUs + per-arch TU.
 ifeq ($(WITH_RECOMPILER),1)
 SOURCES_C   += $(COMMON_DIR)/jit_code_buffer.c
@@ -594,6 +609,15 @@ FLAGS += \
 ifneq ($(IS_WINDOWS),1)
 ifeq (,$(filter libnx libounce, $(platform)))
    FLAGS += -DHAVE_MMAP
+endif
+endif
+
+ifeq ($(HAVE_METAL),1)
+   FLAGS += -DHAVE_METAL
+ifneq ($(METAL_HEADERS),)
+   FLAGS += -isystem $(METAL_HEADERS)
+   # The runtime is the program's that loads the core.
+   SHARED := $(filter-out -Wl$(COMMA)--no-undefined, $(SHARED))
 endif
 endif
 

@@ -45,6 +45,9 @@ public:
 #ifdef __SWITCH__
     Deko3D,
 #endif
+#ifdef HAVE_METAL
+    Metal,
+#endif
   };
 
   virtual ~HostDisplay();

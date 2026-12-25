@@ -84,6 +84,9 @@ typedef enum
 #ifdef __SWITCH__
    GPU_RENDERER_HARDWARE_DEKO3D,
 #endif
+#ifdef HAVE_METAL
+   GPU_RENDERER_HARDWARE_METAL,
+#endif
    GPU_RENDERER_SOFTWARE,
    GPU_RENDERER_COUNT
 } GPURenderer;
