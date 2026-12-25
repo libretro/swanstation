@@ -7,6 +7,7 @@
 #include "cpu_core.h"
 #include "interrupt_controller.h"
 #include "mdec.h"
+#include "pad.h"
 #include "timing_event.h"
 
 #define BASE_ADDRESS_MASK 0x00FFFFFFu
@@ -281,7 +282,7 @@ static bool do_transfer_channel(uint32_t channel)
    const bool copy_to_device           = (cs->channel_control & CHCR_COPY_TO_DEVICE) != 0;
    const PhysicalMemoryAddress increment =
       (cs->channel_control & CHCR_ADDRESS_STEP_REVERSE) ? (uint32_t)-4 : 4u;
-   const bool pad_transmitting         = pad_is_transmitting();
+   const bool pad_transmitting         = PAD_IS_TRANSMITTING();
    const TickCount slice_ticks         = pad_transmitting ? SLICE_TICKS_WHEN_TRANSMITTING_PAD : s_max_slice_ticks;
    const TickCount halt_ticks          = pad_transmitting ? HALT_TICKS_WHEN_TRANSMITTING_PAD : s_halt_ticks;
    PhysicalMemoryAddress current_address = cs->base_address;

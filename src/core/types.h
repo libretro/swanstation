@@ -173,7 +173,6 @@ enum class MultitapMode
   Count
 };
 
-inline constexpr uint32_t NUM_CONTROLLER_AND_CARD_PORTS = 8, NUM_MULTITAPS = 2;
 
 enum class CPUFastmemMode
 {

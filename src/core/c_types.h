@@ -12,6 +12,10 @@ typedef uint32_t VirtualMemoryAddress;
 /* Ticks of the system clock. */
 typedef int32_t TickCount;
 
+/* Two ports on the console; a multitap on each makes four of one. */
+#define NUM_CONTROLLER_AND_CARD_PORTS 8
+#define NUM_MULTITAPS                 2
+
 /* 33.8688 MHz, which is also what the CPU runs at. */
 #define PSX_MASTER_CLOCK (44100 * 0x300)
 

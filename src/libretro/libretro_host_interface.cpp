@@ -1131,9 +1131,8 @@ void* HostInterface::retro_get_memory_data(unsigned id)
       const MemoryCardType type = g_settings.memory_card_types[0];
       if (System::IsShutdown()  || type != MemoryCardType::Libretro)
         break;
-      MemoryCard* const card               = g_pad.GetMemoryCard(0);
-      MemoryCardImage::DataArray& data     = card->GetData();
-      return data.data();
+      memory_card_t* const card = pad_get_memory_card(0);
+      return card ? card->data : nullptr;
     }
 
     default:
@@ -1155,7 +1154,7 @@ size_t HostInterface::retro_get_memory_size(unsigned id)
       const MemoryCardType type = g_settings.memory_card_types[0];
       if (System::IsShutdown()  || type != MemoryCardType::Libretro)
         break;
-      return 128 * 1024;
+      return MEMORY_CARD_DATA_SIZE;
     }
     default:
       break;

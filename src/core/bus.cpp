@@ -831,11 +831,11 @@ ALWAYS_INLINE static TickCount DoPadAccess(uint32_t offset, uint32_t& value)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    value = g_pad.ReadRegister(FIXUP_HALFWORD_OFFSET(size, offset));
+    value = pad_read_register(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_pad.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
+  pad_write_register(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
   return 0;
 }
 

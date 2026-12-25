@@ -1,95 +1,52 @@
-#pragma once
+#ifndef SWANSTATION_CORE_MEMORY_CARD_H
+#define SWANSTATION_CORE_MEMORY_CARD_H
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
+#include "c_types.h"
+#include "common/state_wrapper.h"
 #include "timing_event.h"
-#include "common/bitfield.h"
-#include "controller.h"
-#include "memory_card_image.h"
-#include <array>
-#include <memory>
-#include <string>
-#include <string_view>
 
+RETRO_BEGIN_DECLS
 
-class MemoryCard final
+#define MEMORY_CARD_DATA_SIZE  (128 * 1024) /* 1 Mbit */
+#define MEMORY_CARD_BLOCK_SIZE 8192
+#define MEMORY_CARD_FRAME_SIZE 128
+
+typedef struct memory_card
 {
-public:
-  MemoryCard();
-  ~MemoryCard();
+   timing_event_t save_event;
+   /* Where the card is kept; NULL for one that only lives in memory. */
+   char *filename;
+   uint16_t address;
+   uint8_t state;
+   uint8_t flag;
+   uint8_t sector_offset;
+   uint8_t checksum;
+   uint8_t last_byte;
+   bool changed;
+   uint8_t data[MEMORY_CARD_DATA_SIZE];
+} memory_card_t;
 
-  static std::string SanitizeGameTitleForFileName(const std::string_view& name);
+/* A formatted card with no file behind it. */
+memory_card_t *memory_card_create(void);
+/* The card in a file, or a formatted one that will be saved there if the
+ * file cannot be read. */
+memory_card_t *memory_card_open(const char *filename);
+/* Saves the card if it changed, then frees it. */
+void memory_card_destroy(memory_card_t *card);
 
-  static std::unique_ptr<MemoryCard> Create();
-  static std::unique_ptr<MemoryCard> Open(std::string_view filename);
+void memory_card_reset(memory_card_t *card);
+bool memory_card_do_state(memory_card_t *card, state_wrapper_t *sw);
+void memory_card_reset_transfer_state(memory_card_t *card);
+/* One byte each way; returns whether the card acknowledges. */
+bool memory_card_transfer(memory_card_t *card, uint8_t data_in, uint8_t *data_out);
+void memory_card_format(memory_card_t *card);
 
-  const MemoryCardImage::DataArray& GetData() const { return m_data; }
-  MemoryCardImage::DataArray& GetData() { return m_data; }
-  const std::string& GetFilename() const { return m_filename; }
-  void SetFilename(std::string filename) { m_filename = std::move(filename); }
+/* Replaces what cannot be in a file name, in place. */
+void memory_card_sanitize_game_title(char *title);
 
-  void Reset();
-  bool DoState(state_wrapper_t* sw);
+RETRO_END_DECLS
 
-  void ResetTransferState();
-  bool Transfer(const uint8_t data_in, uint8_t* data_out);
-
-  void Format();
-
-private:
-  // save in three seconds, that should be long enough for everything to finish writing
-  static constexpr uint32_t SAVE_DELAY_IN_SECONDS = 5;
-
-  union FLAG
-  {
-    uint8_t bits;
-
-    BitField<uint8_t, bool, 3, 1> no_write_yet;
-    BitField<uint8_t, bool, 2, 1> write_error;
-  };
-
-  enum class State : uint8_t
-  {
-    Idle,
-    Command,
-
-    ReadCardID1,
-    ReadCardID2,
-    ReadAddressMSB,
-    ReadAddressLSB,
-    ReadACK1,
-    ReadACK2,
-    ReadConfirmAddressMSB,
-    ReadConfirmAddressLSB,
-    ReadData,
-    ReadChecksum,
-    ReadEnd,
-
-    WriteCardID1,
-    WriteCardID2,
-    WriteAddressMSB,
-    WriteAddressLSB,
-    WriteData,
-    WriteChecksum,
-    WriteACK1,
-    WriteACK2,
-    WriteEnd,
-  };
-
-  static TickCount GetSaveDelayInTicks();
-
-  bool LoadFromFile();
-  bool SaveIfChanged(bool display_osd_message);
-  void QueueFileSave();
-
-  timing_event_t m_save_event = {};
-
-  State m_state = State::Idle;
-  FLAG m_FLAG = {};
-  uint16_t m_address = 0;
-  uint8_t m_sector_offset = 0;
-  uint8_t m_checksum = 0;
-  uint8_t m_last_byte = 0;
-  bool m_changed = false;
-
-  MemoryCardImage::DataArray m_data{};
-
-  std::string m_filename;
-};
+#endif

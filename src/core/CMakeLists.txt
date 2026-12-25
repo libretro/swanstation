@@ -60,19 +60,15 @@ add_library(core
     libcrypt_game_codes.h
     mdec.c
     mdec.h
-    memory_card.cpp
+    memory_card.c
     memory_card.h
-    memory_card_image.cpp
-    memory_card_image.h
-    multitap.cpp
-    multitap.h
     namco_guncon.cpp
     namco_guncon.h
     negcon.cpp
     negcon.h
     negcon_rumble.cpp
     negcon_rumble.h
-    pad.cpp
+    pad.c
     pad.h
     pgxp.cpp
     pgxp.h

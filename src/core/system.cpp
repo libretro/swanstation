@@ -22,7 +22,6 @@
 #include "libcrypt_game_codes.h"
 #include "mdec.h"
 #include "memory_card.h"
-#include "multitap.h"
 #include "openbios.bin.h"
 #include "pad.h"
 #include "pgxp.h"
@@ -770,7 +769,7 @@ bool Initialize(bool force_software_renderer)
   interrupt_controller_initialize();
 
   g_cdrom.Initialize();
-  g_pad.Initialize();
+  pad_initialize();
   timers_initialize();
   g_spu.Initialize();
   mdec_initialize();
@@ -792,7 +791,7 @@ void Shutdown()
   mdec_shutdown();
   g_spu.Shutdown();
   timers_shutdown();
-  g_pad.Shutdown();
+  pad_shutdown();
   g_cdrom.Shutdown();
   g_gpu.reset();
   dma_shutdown();
@@ -911,7 +910,7 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!state_do_marker(sw, "CDROM") || !g_cdrom.DoState(sw))
     return false;
 
-  if (!state_do_marker(sw, "Pad") || !g_pad.DoState(sw))
+  if (!state_do_marker(sw, "Pad") || !pad_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "Timers") || !timers_do_state(sw))
@@ -966,7 +965,7 @@ void Reset()
   interrupt_controller_reset();
   g_gpu->Reset(true);
   g_cdrom.Reset();
-  g_pad.Reset();
+  pad_reset();
   timers_reset();
   g_spu.Reset();
   mdec_reset();
@@ -1433,14 +1432,14 @@ bool SetExpansionROM(const char* filename)
 
 Controller* GetController(uint32_t slot)
 {
-  return g_pad.GetController(slot);
+  return static_cast<Controller*>(pad_get_controller(slot));
 }
 
 void UpdateControllers(void)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    g_pad.SetController(i, nullptr);
+    pad_set_controller(i, nullptr);
 
     const ControllerType type = g_settings.controller_types[i];
     if (type != ControllerType::None)
@@ -1449,7 +1448,7 @@ void UpdateControllers(void)
       if (controller)
       {
         controller->LoadSettings(TinyString::FromFormat("Controller%u", i + 1u));
-        g_pad.SetController(i, std::move(controller));
+        pad_set_controller(i, controller.release());
       }
     }
   }
@@ -1459,7 +1458,7 @@ void UpdateControllerSettings(void)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = g_pad.GetController(i);
+    Controller* controller = static_cast<Controller*>(pad_get_controller(i));
     if (controller)
       controller->LoadSettings(TinyString::FromFormat("Controller%u", i + 1u));
   }
@@ -1469,13 +1468,13 @@ void ResetControllers()
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    Controller* controller = g_pad.GetController(i);
+    Controller* controller = static_cast<Controller*>(pad_get_controller(i));
     if (controller)
       controller->Reset();
   }
 }
 
-static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
+static memory_card_t* GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
 {
   // Disable memory cards when running PSFs.
   const bool is_running_psf = !s_running_game_path.empty() && IsPsfFileName(s_running_game_path.c_str());
@@ -1490,11 +1489,11 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCar
       {
         Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
                           "game has no code. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
       }
       else
       {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(s_running_game_code.c_str(), slot));
+        return memory_card_open(g_host_interface->GetGameMemoryCardPath(s_running_game_code.c_str(), slot).c_str());
       }
     }
 
@@ -1504,12 +1503,13 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCar
       {
         Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
                           "game has no title. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
       }
       else
       {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(
-          MemoryCard::SanitizeGameTitleForFileName(s_running_game_title).c_str(), slot));
+        std::string title(s_running_game_title);
+        memory_card_sanitize_game_title(&title[0]);
+        return memory_card_open(g_host_interface->GetGameMemoryCardPath(title.c_str(), slot).c_str());
       }
     }
 
@@ -1521,28 +1521,29 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCar
       {
         Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
                           "game has no path. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
       }
       else
       {
-        return MemoryCard::Open(
-          g_host_interface->GetGameMemoryCardPath(MemoryCard::SanitizeGameTitleForFileName(file_title).c_str(), slot));
+        std::string title(file_title);
+        memory_card_sanitize_game_title(&title[0]);
+        return memory_card_open(g_host_interface->GetGameMemoryCardPath(title.c_str(), slot).c_str());
       }
     }
 
     case MemoryCardType::Shared:
     {
       if (g_settings.memory_card_paths[slot].empty())
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return memory_card_open(g_host_interface->GetSharedMemoryCardPath(slot).c_str());
       else
-        return MemoryCard::Open(g_settings.memory_card_paths[slot]);
+        return memory_card_open(g_settings.memory_card_paths[slot].c_str());
     }
 
     case MemoryCardType::NonPersistent:
-      return MemoryCard::Create();
+      return memory_card_create();
 
     case MemoryCardType::Libretro:
-      return MemoryCard::Create();
+      return memory_card_create();
 
     case MemoryCardType::None:
     default:
@@ -1554,12 +1555,12 @@ void UpdateMemoryCardTypes()
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
-    g_pad.SetMemoryCard(i, nullptr);
+    pad_set_memory_card(i, nullptr);
 
     const MemoryCardType type = g_settings.memory_card_types[i];
-    std::unique_ptr<MemoryCard> card = GetMemoryCardForSlot(i, type);
+    memory_card_t* card = GetMemoryCardForSlot(i, type);
     if (card)
-      g_pad.SetMemoryCard(i, std::move(card));
+      pad_set_memory_card(i, card);
   }
 }
 
@@ -1571,11 +1572,11 @@ static void UpdatePerGameMemoryCards()
     if (!Settings::IsPerGameMemoryCardType(type))
       continue;
 
-    g_pad.SetMemoryCard(i, nullptr);
+    pad_set_memory_card(i, nullptr);
 
-    std::unique_ptr<MemoryCard> card = GetMemoryCardForSlot(i, type);
+    memory_card_t* card = GetMemoryCardForSlot(i, type);
     if (card)
-      g_pad.SetMemoryCard(i, std::move(card));
+      pad_set_memory_card(i, card);
   }
 }
 
@@ -1585,29 +1586,29 @@ void UpdateMultitaps(void)
   {
     case MultitapMode::Disabled:
     {
-      g_pad.GetMultitap(0)->SetEnable(false, 0);
-      g_pad.GetMultitap(1)->SetEnable(false, 0);
+      pad_set_multitap_enable(0, false, 0);
+      pad_set_multitap_enable(1, false, 0);
     }
     break;
 
     case MultitapMode::Port1Only:
     {
-      g_pad.GetMultitap(0)->SetEnable(true, 0);
-      g_pad.GetMultitap(1)->SetEnable(false, 0);
+      pad_set_multitap_enable(0, true, 0);
+      pad_set_multitap_enable(1, false, 0);
     }
     break;
 
     case MultitapMode::Port2Only:
     {
-      g_pad.GetMultitap(0)->SetEnable(false, 0);
-      g_pad.GetMultitap(1)->SetEnable(true, 1);
+      pad_set_multitap_enable(0, false, 0);
+      pad_set_multitap_enable(1, true, 1);
     }
     break;
 
     case MultitapMode::BothPorts:
     {
-      g_pad.GetMultitap(0)->SetEnable(true, 0);
-      g_pad.GetMultitap(1)->SetEnable(true, 4);
+      pad_set_multitap_enable(0, true, 0);
+      pad_set_multitap_enable(1, true, 4);
     }
     break;
   }

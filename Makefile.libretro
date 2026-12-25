@@ -396,13 +396,9 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/host_display.cpp \
    $(CORE_SRC_DIR)/host_interface.cpp \
    $(CORE_SRC_DIR)/libcrypt_game_codes.cpp \
-   $(CORE_SRC_DIR)/memory_card.cpp \
-   $(CORE_SRC_DIR)/memory_card_image.cpp \
-   $(CORE_SRC_DIR)/multitap.cpp \
    $(CORE_SRC_DIR)/namco_guncon.cpp \
    $(CORE_SRC_DIR)/negcon.cpp \
    $(CORE_SRC_DIR)/negcon_rumble.cpp \
-   $(CORE_SRC_DIR)/pad.cpp \
    $(CORE_SRC_DIR)/pgxp.cpp \
    $(CORE_SRC_DIR)/playstation_mouse.cpp \
    $(CORE_SRC_DIR)/psf_loader.cpp \
@@ -417,6 +413,8 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/dma.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \
    $(CORE_SRC_DIR)/mdec.c \
+   $(CORE_SRC_DIR)/memory_card.c \
+   $(CORE_SRC_DIR)/pad.c \
    $(CORE_SRC_DIR)/sio.c \
    $(CORE_SRC_DIR)/timers.c \
    $(CORE_SRC_DIR)/timing_event.c

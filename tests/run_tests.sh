@@ -46,6 +46,8 @@
 #   dmashort                          a DMA transfer that asks MDEC out for more words than it has,
 #                                     with the address stepping forwards and backwards: the words
 #                                     it does not have leave RAM as it was
+#   memcard                           a memory card formatted, written and read through the serial
+#                                     protocol, saved to its file and opened again
 #   bitlayout                         every bit-field of the CPU, GTE and timer registers set alone, against
 #                                     the mask it has on the console; build it with -DMSB_FIRST for
 #                                     a big-endian host (CC and RUN choose the compiler and runner)
@@ -377,6 +379,24 @@ case "$SUITE" in
       grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
       cat "$WORK/run.log"
       echo "hash: failed"
+      exit 1
+    fi
+    cat "$WORK/run.log"
+    ;;
+
+  memcard)
+    lrc="$TESTS/../dep/libretro-common"
+    mkdir -p "$WORK/memcard"
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -D__LIBRETRO__ -I"$lrc/include" -I"$TESTS/../src" \
+      "$TESTS/harness/memory_card.c" "$TESTS/../src/core/memory_card.c" "$TESTS/../src/common/log.c" \
+      "$TESTS/../src/common/state_wrapper.c" \
+      "$lrc/streams/file_stream.c" "$lrc/vfs/vfs_implementation.c" "$lrc/encodings/encoding_utf.c" \
+      "$lrc/file/file_path.c" "$lrc/file/file_path_io.c" "$lrc/compat/compat_strl.c" "$lrc/compat/fopen_utf8.c" \
+      "$lrc/string/stdstring.c" "$lrc/string/rstrtod.c" "$lrc/time/rtime.c" -o "$WORK/memcard_test"
+    if ! "$WORK/memcard_test" "$WORK/memcard" > "$WORK/run.log" 2>&1 ||
+      grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+      cat "$WORK/run.log"
+      echo "memcard: failed"
       exit 1
     fi
     cat "$WORK/run.log"

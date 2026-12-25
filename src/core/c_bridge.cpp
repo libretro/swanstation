@@ -4,7 +4,7 @@
 #include "cdrom.h"
 #include "cpu_code_cache.h"
 #include "gpu.h"
-#include "pad.h"
+#include "controller.h"
 #include "settings.h"
 #include "spu.h"
 #include "system.h"
@@ -19,6 +19,11 @@ void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_
 TickCount system_max_slice_ticks(void)
 {
   return System::GetMaxSliceTicks();
+}
+
+TickCount system_ticks_per_second(void)
+{
+  return System::g_ticks_per_second;
 }
 
 TickCount system_scale_ticks_to_overclock(TickCount ticks)
@@ -98,7 +103,43 @@ void spu_dma_write(const uint32_t* words, uint32_t word_count)
   g_spu.DMAWrite(words, word_count);
 }
 
-bool pad_is_transmitting(void)
+void controller_destroy(void* controller)
 {
-  return g_pad.IsTransmitting();
+  delete static_cast<Controller*>(controller);
+}
+
+void controller_reset(void* controller)
+{
+  static_cast<Controller*>(controller)->Reset();
+}
+
+void controller_reset_transfer_state(void* controller)
+{
+  static_cast<Controller*>(controller)->ResetTransferState();
+}
+
+bool controller_transfer(void* controller, uint8_t data_in, uint8_t* data_out)
+{
+  return static_cast<Controller*>(controller)->Transfer(data_in, data_out);
+}
+
+uint32_t controller_type_of(void* controller)
+{
+  return static_cast<uint32_t>(static_cast<Controller*>(controller)->GetType());
+}
+
+bool controller_do_state(void* controller, state_wrapper_t* sw)
+{
+  return static_cast<Controller*>(controller)->DoState(sw, false);
+}
+
+bool controller_do_state_of_type(uint32_t type, uint32_t index, state_wrapper_t* sw)
+{
+  Controller* const dummy = Controller::Create(static_cast<ControllerType>(type), index).release();
+  if (!dummy)
+    return true;
+
+  const bool result = dummy->DoState(sw, false);
+  delete dummy;
+  return result;
 }
