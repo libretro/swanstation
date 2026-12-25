@@ -4,7 +4,8 @@
  * polling its interrupt flags, and sums the 2048 bytes each one gives.
  * For read n, RAM[0x100 + n * 4] holds the sum of the sector at
  * SECTOR_FIRST + n * SECTOR_STEP, so the reads cross from one part of
- * the image to another instead of following on. RAM[0] is 0xC0FFEE when
+ * the image to another instead of following on. Init must answer with one
+ * acknowledge and one completion. RAM[0] is 0xC0FFEE when
  * every read finished, 0xBAD00000 | step when the drive did not answer. */
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -68,18 +69,8 @@ void test_main(void)
   IO8(CD_PARAM) = 0x1Fu;   /* every interrupt enabled */
   IO8(CD_REQUEST) = 0x1Fu; /* none pending */
 
-  command(0x0Au, p, 0);    /* Init: acknowledged, then complete */
-  if (wait_irq() != 3u)
-    goto failed;
-  for (i = 0; i < 4u; i++)
-  {
-    const u32 irq = wait_irq();
-    if (irq == 2u)
-      break;
-    if (irq != 3u)
-      goto failed;
-  }
-  if (i == 4u)
+  command(0x0Au, p, 0);    /* Init: acknowledged once, then complete */
+  if (wait_irq() != 3u || wait_irq() != 2u)
     goto failed;
   step++;
 

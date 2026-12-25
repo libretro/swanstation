@@ -1212,6 +1212,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       SoftReset(ticks_late);
 
       QueueCommandSecondResponse(Command::Reset, RESET_TICKS);
+      EndCommand();
       return;
     }
     break;
