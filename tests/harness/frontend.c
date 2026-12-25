@@ -40,6 +40,8 @@
  *                         the buttons over as one mask
  * FE_AUDIO=1 prints how many stereo frames of sound there were and their
  *                         checksum.
+ * FE_CHEATS=file sets each line of it as a cheat after five frames.
+ * FE_RESTORE=1 saves a state half way through and loads it at once.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
@@ -737,6 +739,35 @@ static void plug_pads(void* h)
   set_device(1, PAD_DEVICE_NEGCON_RUMBLE);
 }
 
+/* Sets every line of a file that is not a comment as a cheat. */
+static void set_cheats(void* h, const char* path)
+{
+  char line[4096];
+  unsigned index = 0;
+  FILE* f = fopen(path, "r");
+  if (!f)
+    return;
+  while (fgets(line, sizeof(line), f))
+  {
+    line[strcspn(line, "\r\n")] = '\0';
+    if (line[0] && line[0] != '#')
+      ((void (*)(unsigned, bool, const char*))lookup(h, "retro_cheat_set"))(index++, true, line);
+  }
+  fclose(f);
+}
+
+static int restore_state(void* h)
+{
+  const size_t size = ((size_t (*)(void))lookup(h, "retro_serialize_size"))();
+  void* state = malloc(size);
+  int ok = state && ((bool (*)(void*, size_t))lookup(h, "retro_serialize"))(state, size) &&
+           ((bool (*)(const void*, size_t))lookup(h, "retro_unserialize"))(state, size);
+  if (!ok)
+    fprintf(stderr, "the state could not be saved and loaded\n");
+  free(state);
+  return ok;
+}
+
 /* Plugs the devices of FE_DEVICES in, from port 1 on. */
 static void plug_devices(void* h, const char* list)
 {
@@ -963,6 +994,10 @@ int main(int argc, char** argv)
       opt_readahead = "3";
       options_dirty = 1;
     }
+    if (i == 5 && getenv("FE_CHEATS"))
+      set_cheats(h, getenv("FE_CHEATS"));
+    if (i == frames / 2 && getenv("FE_RESTORE") && !restore_state(h))
+      return 1;
     ((fn_void_t)lookup(h, "retro_run"))();
   }
 

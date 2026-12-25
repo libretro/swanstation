@@ -47,8 +47,8 @@ inline constexpr size_t
 #endif
   ;
 
-inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = (RAM_2MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
-                     RAM_8MB_CODE_PAGE_COUNT = (RAM_8MB_SIZE + (HOST_PAGE_SIZE + 1)) / HOST_PAGE_SIZE,
+inline constexpr uint32_t RAM_2MB_CODE_PAGE_COUNT = RAM_2MB_SIZE / HOST_PAGE_SIZE,
+                     RAM_8MB_CODE_PAGE_COUNT = RAM_8MB_SIZE / HOST_PAGE_SIZE,
 
                      FASTMEM_LUT_NUM_PAGES = 0x100000, // 0x100000000 >> 12
   FASTMEM_LUT_NUM_SLOTS = FASTMEM_LUT_NUM_PAGES * 2;

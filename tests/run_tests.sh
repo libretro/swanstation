@@ -36,6 +36,9 @@
 #   chd                               sectors read through the CD-ROM controller from a cue sheet's
 #                                     image and from a CHD of the same disc, compared with
 #                                     tests/cd_read.expected
+#   bus                               the memory control registers and what is next to them, a bus
+#                                     error on an instruction, endless debug output, and RAM and its
+#                                     mirrors in every width before and after a save state
 #   cdcommands                        the CD-ROM's commands, their answers and interrupts, seeks, data
 #                                     by register and by DMA, CD audio with reports and XA audio,
 #                                     compared with tests/cd_commands.expected, read ahead by a
@@ -403,6 +406,18 @@ case "$SUITE" in
         exit 1
       fi
       python3 "$TESTS/check_expected.py" "$WORK/run.log" "$TESTS/cd_read.expected" 16
+    done
+    ;;
+
+  bus)
+    # Cached and mapped RAM views, and none.
+    for m in LUT:Recompiler MMap:Recompiler Disabled:Interpreter; do
+      FE_FASTMEM=${m%%:*} FE_CPU=${m#*:} FE_RESTORE=1 run_golden bus_access 200 200 5
+      if ! grep -q "^00000300 00000000" "$WORK/run.log"; then
+        grep "^00000300" "$WORK/run.log"
+        echo "bus: with $m the mirrors of RAM differ from it"
+        exit 1
+      fi
     done
     ;;
 

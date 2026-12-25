@@ -93,7 +93,8 @@ struct CodeBlock
   uint32_t GetPC() const { return key.GetPC(); }
   uint32_t GetSizeInBytes() const { return static_cast<uint32_t>(instructions.size()) * sizeof(Instruction); }
   uint32_t GetStartPageIndex() const { return (key.GetPCPhysicalAddress() / HOST_PAGE_SIZE); }
-  uint32_t GetEndPageIndex() const { return ((key.GetPCPhysicalAddress() + GetSizeInBytes()) / HOST_PAGE_SIZE); }
+  /* The page of the last instruction. */
+  uint32_t GetEndPageIndex() const { return ((key.GetPCPhysicalAddress() + GetSizeInBytes() - 1u) / HOST_PAGE_SIZE); }
   bool IsInRAM() const
   {
     // TODO: Constant

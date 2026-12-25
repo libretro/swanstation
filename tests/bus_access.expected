@@ -1,0 +1,6 @@
+# case, checksum, flags (see tests/guest/bus_access.c)
+0 7356419d 0
+1 00000b88 0
+2 bf000000 18
+3 00000000 0
+4 509ae97d 0

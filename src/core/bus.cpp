@@ -92,8 +92,6 @@ static std::vector<uint8_t> m_exp1_rom;
 static MEMCTRL m_MEMCTRL = {};
 static uint32_t m_ram_size_reg = 0;
 
-static std::string m_tty_line_buffer;
-
 static memory_arena_t m_memory_arena = MEMORY_ARENA_INIT;
 
 static CPUFastmemMode m_fastmem_mode = CPUFastmemMode::Disabled;
@@ -252,13 +250,12 @@ bool DoState(state_wrapper_t* sw)
   STATE_DO_ARRAY(sw, m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
   STATE_DO(sw, m_ram_size_reg);
   {
-    /* The pending TTY line: its length, then its characters. */
-    uint32_t length = static_cast<uint32_t>(m_tty_line_buffer.length());
+    /* States used to hold the line being written to the debug port, which nothing
+     * shows: a length, then that many characters. */
+    uint32_t length = 0;
     STATE_DO(sw, length);
-    if (sw->reading)
-      m_tty_line_buffer.assign(state_check_read_count(sw, length) ? length : 0, '\0');
-    state_do_bytes(sw, &m_tty_line_buffer[0], m_tty_line_buffer.length());
-    m_tty_line_buffer.resize(std::strlen(m_tty_line_buffer.c_str()));
+    if (sw->reading && state_check_read_count(sw, length))
+      state_stream_seek(sw->stream, sw->stream->position + length);
   }
   return !sw->error;
 }
@@ -758,14 +755,6 @@ static TickCount DoEXP2Access(uint32_t offset, uint32_t& value)
 
     return m_exp2_access_time[static_cast<uint32_t>(size)];
   }
-  if (offset == 0x23 || offset == 0x80)
-  {
-    if (value == '\r') { }
-    else if (value == '\n')
-      m_tty_line_buffer.clear();
-    else
-      m_tty_line_buffer += static_cast<char>(static_cast<uint8_t>(value));
-  }
   return 0;
 }
 
@@ -788,6 +777,10 @@ ALWAYS_INLINE static TickCount DoUnknownEXPAccess(uint32_t address, uint32_t& va
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& value)
 {
+  // The registers end before the range does.
+  if (offset >= sizeof(m_MEMCTRL.regs))
+    return DoInvalidAccess(type, size, MEMCTRL_BASE | offset, value);
+
   if constexpr (type == MemoryAccessType::Read)
   {
     value = m_MEMCTRL.regs[FIXUP_WORD_OFFSET(size, offset) / 4];
@@ -1038,11 +1031,11 @@ ALWAYS_INLINE static TickCount DoDMAAccess(uint32_t offset, uint32_t& value)
 namespace CPU {
 
 template<bool add_ticks, bool icache_read = false, uint32_t word_count = 1, bool raise_exceptions>
-ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void* data)
+ALWAYS_INLINE_RELEASE bool DoInstructionRead(VirtualMemoryAddress pc, void* data)
 {
   using namespace Bus;
 
-  address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
+  const PhysicalMemoryAddress address = pc & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   if (address < RAM_MIRROR_END)
   {
@@ -1061,7 +1054,11 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
     return true;
   }
   if (raise_exceptions)
-    CPU::RaiseException(address, CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_IBE, false, false, 0));
+  {
+    // This fetches the first instruction of the handler, to where data points.
+    CPU::RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_IBE, false, false, 0), pc);
+    return false;
+  }
 
   std::memset(data, 0, sizeof(uint32_t) * word_count);
   return false;
