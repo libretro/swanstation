@@ -139,9 +139,9 @@ ifneq (,$(findstring unix,$(platform)))
    ifeq ($(CPU_ARCH),aarch32)
       FLAGS += -marm -march=armv7-a
    endif
-   # The Switch's code memory and faults, on 64-bit ARM Linux (tests/switch).
+   # The Switch's code memory, on 64-bit ARM Linux (tests/switch).
    ifeq ($(SWITCH_HOST_TEST),1)
-      FLAGS += -DSWITCH_HOST_TEST -DSWITCH_MODULE -Itests/switch/sdk
+      FLAGS += -DSWITCH_HOST_TEST -Itests/switch/sdk
       WITH_MMAP_FASTMEM := 0
    endif
 
@@ -200,8 +200,8 @@ else ifeq ($(platform), libnx)
    FLAGS += -march=armv8-a -mtune=cortex-a57 -mtp=soft -fPIE -mcpu=cortex-a57+crc+fp+simd
    FLAGS += -ffunction-sections -fdata-sections -ftls-model=local-exec
    FLAGS += -I$(LIBNX)/include -I$(PORTLIBS)/include
-   # Code memory and page faults are in src/common/switch_host.c. There is no
-   # mmap() for the other kind of fastmem.
+   # Code memory is in src/common/switch_host.c. Fastmem is the lookup table's:
+   # what is mapped twice there cannot be protected from writing by the page.
    CPU_ARCH          := aarch64
    WITH_RECOMPILER   := 1
    WITH_MMAP_FASTMEM := 0
@@ -219,7 +219,6 @@ else ifeq ($(platform), libounce)
    FLAGS   += -D__SWITCH__ -D__SWITCH2__ -DSWITCH=1
    FLAGS   += -I$(DEVKITPRO)/portlibs/switch2/include -I$(DEVKITPRO)/portlibs/switch/include -I$(DEVKITPRO)/libounce/include
    LDFLAGS += -lnx
-   FLAGS   += -DSWITCH_MODULE
    # As on the Switch
    CPU_ARCH          := aarch64
    WITH_RECOMPILER   := 1

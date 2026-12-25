@@ -1660,97 +1660,53 @@ void CodeGenerator::EmitAddCPUStructField(uint32_t offset, const Value& value)
   }
 }
 
-void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result)
+#ifdef WITH_MMAP_FASTMEM
+void CodeGenerator::EmitLoadGuestRAMFastmem(uint32_t address, RegSize size, Value& result)
 {
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
+  // An address in physical RAM fits in a displacement.
+  switch (size)
   {
-    // can't store displacements > 0x80000000 in-line
-    const Value* actual_address = &address;
-    if (address.IsConstant() && address.constant_value >= 0x80000000)
-    {
-      actual_address = &result;
-      m_emit->mov(GetHostReg32(result.host_reg), address.constant_value);
-    }
-
-    // TODO: movsx/zx inline here
-    switch (size)
-    {
-      case RegSize_8:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg8(result.host_reg),
-                      m_emit->byte[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg8(result.host_reg),
-                      m_emit->byte[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_8:
+      m_emit->mov(GetHostReg8(result.host_reg), m_emit->byte[GetFastmemBasePtrReg() + address]);
       break;
 
-      case RegSize_16:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg16(result.host_reg),
-                      m_emit->word[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg16(result.host_reg),
-                      m_emit->word[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_16:
+      m_emit->mov(GetHostReg16(result.host_reg), m_emit->word[GetFastmemBasePtrReg() + address]);
       break;
 
-      case RegSize_32:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg32(result.host_reg),
-                      m_emit->dword[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg32(result.host_reg),
-                      m_emit->dword[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_32:
+      m_emit->mov(GetHostReg32(result.host_reg), m_emit->dword[GetFastmemBasePtrReg() + address]);
       break;
-    }
+
+    default:
+      break;
   }
-  else
-  {
-    // TODO: We could mask the LSBs here for unaligned protection.
-    EmitCopyValue(RARG1, address);
-    m_emit->mov(GetHostReg32(RARG2), GetHostReg32(RARG1));
-    m_emit->shr(GetHostReg32(RARG1), 12);
-    m_emit->and_(GetHostReg32(RARG2), HOST_PAGE_OFFSET_MASK);
-    m_emit->mov(GetHostReg64(RARG1), m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8]);
+}
+#endif
 
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->mov(GetHostReg8(result.host_reg), m_emit->byte[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-
-      case RegSize_16:
-        m_emit->mov(GetHostReg16(result.host_reg), m_emit->word[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-
-      case RegSize_32:
-        m_emit->mov(GetHostReg32(result.host_reg), m_emit->dword[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-    }
-  }
+// Leaves what the lookup table has for the page of an address in RARG1, and goes on in far code if that is nothing.
+void CodeGenerator::EmitFastmemLUTLookup(HostReg address_reg, bool store)
+{
+  m_emit->mov(GetHostReg32(RARG1), GetHostReg32(address_reg));
+  m_emit->shr(GetHostReg32(RARG1), 12);
+  m_emit->mov(GetHostReg64(RARG1),
+              m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8 + (store ? FASTMEM_LUT_NUM_PAGES * 8 : 0)]);
+  m_emit->test(GetHostReg64(RARG1), GetHostReg64(RARG1));
+  m_emit->jz(static_cast<const void*>(GetCurrentFarCodePointer()));
 }
 
 void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                Value& result)
 {
-  // fastmem
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+
+  m_register_cache.InhibitAllocation();
+  m_far_emitter.align(16);
+
+  // The table has how far RAM is from the address.
+  if (use_lut)
+    EmitFastmemLUTLookup(address.host_reg, false);
+
   LoadStoreBackpatchInfo bpi;
   bpi.host_pc = GetCurrentNearCodePointer();
   bpi.address_host_reg = HostReg_Invalid;
@@ -1758,99 +1714,31 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
+  const Xbyak::RegExp from =
+    (use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg()) + GetHostReg64(address.host_reg);
+  // TODO: movsx/zx inline here
+  switch (size)
   {
-    // can't store displacements > 0x80000000 in-line
-    const Value* actual_address = &address;
-    if (address.IsConstant() && address.constant_value >= 0x80000000)
-    {
-      actual_address = &result;
-      m_emit->mov(GetHostReg32(result.host_reg), address.constant_value);
-      bpi.host_pc = GetCurrentNearCodePointer();
-    }
-
-    m_register_cache.InhibitAllocation();
-
-    switch (size)
-    {
-      case RegSize_8:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg8(result.host_reg),
-                      m_emit->byte[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg8(result.host_reg),
-                      m_emit->byte[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_8:
+      m_emit->mov(GetHostReg8(result.host_reg), m_emit->byte[from]);
       break;
 
-      case RegSize_16:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg16(result.host_reg),
-                      m_emit->word[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg16(result.host_reg),
-                      m_emit->word[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_16:
+      m_emit->mov(GetHostReg16(result.host_reg), m_emit->word[from]);
       break;
 
-      case RegSize_32:
-      {
-        if (actual_address->IsConstant())
-        {
-          m_emit->mov(GetHostReg32(result.host_reg),
-                      m_emit->dword[GetFastmemBasePtrReg() + actual_address->constant_value]);
-        }
-        else
-        {
-          m_emit->mov(GetHostReg32(result.host_reg),
-                      m_emit->dword[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)]);
-        }
-      }
+    case RegSize_32:
+      m_emit->mov(GetHostReg32(result.host_reg), m_emit->dword[from]);
       break;
-    }
-  }
-  else
-  {
-    m_register_cache.InhibitAllocation();
 
-    // TODO: We could mask the LSBs here for unaligned protection.
-    EmitCopyValue(RARG1, address);
-    m_emit->mov(GetHostReg32(RARG2), GetHostReg32(RARG1));
-    m_emit->shr(GetHostReg32(RARG1), 12);
-    m_emit->and_(GetHostReg32(RARG2), HOST_PAGE_OFFSET_MASK);
-    m_emit->mov(GetHostReg64(RARG1), m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8]);
-    bpi.host_pc = GetCurrentNearCodePointer();
-
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->mov(GetHostReg8(result.host_reg), m_emit->byte[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-
-      case RegSize_16:
-        m_emit->mov(GetHostReg16(result.host_reg), m_emit->word[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-
-      case RegSize_32:
-        m_emit->mov(GetHostReg32(result.host_reg), m_emit->dword[GetHostReg64(RARG1) + GetHostReg64(RARG2)]);
-        break;
-    }
+    default:
+      break;
   }
 
   // insert nops, we need at least 5 bytes for a relative jump
   const uint32_t fastmem_size =
     static_cast<uint32_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc));
-  const uint32_t nops = (fastmem_size < 5 ? 5 - fastmem_size : 0);
+  const uint32_t nops = ((!use_lut && fastmem_size < 5) ? 5 - fastmem_size : 0);
   for (uint32_t i = 0; i < nops; i++)
     m_emit->nop();
 
@@ -1858,7 +1746,6 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
     static_cast<ptrdiff_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc)));
 
   // generate slowmem fallback
-  m_far_emitter.align(16);
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
 
@@ -1877,7 +1764,8 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!use_lut)
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -1953,7 +1841,15 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
 void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                 const Value& value)
 {
-  // fastmem
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+
+  m_register_cache.InhibitAllocation();
+  m_far_emitter.align(16);
+
+  // The table has how far RAM is from the address.
+  if (use_lut)
+    EmitFastmemLUTLookup(address.host_reg, true);
+
   LoadStoreBackpatchInfo bpi;
   bpi.host_pc = GetCurrentNearCodePointer();
   bpi.address_host_reg = HostReg_Invalid;
@@ -1961,164 +1857,39 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
+  const Xbyak::RegExp to =
+    (use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg()) + GetHostReg64(address.host_reg);
+  switch (size)
   {
-    // can't store displacements > 0x80000000 in-line
-    const Value* actual_address = &address;
-    Value temp_address;
-    if (address.IsConstant() && address.constant_value >= 0x80000000)
-    {
-      temp_address.SetHostReg(&m_register_cache, RRETURN, RegSize_32);
-      actual_address = &temp_address;
-      m_emit->mov(GetHostReg32(temp_address), address.constant_value);
-      bpi.host_pc = GetCurrentNearCodePointer();
-    }
-
-    m_register_cache.InhibitAllocation();
-
-    switch (size)
-    {
-      case RegSize_8:
-      {
-        if (actual_address->IsConstant())
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->byte[GetFastmemBasePtrReg() + actual_address->constant_value],
-                        value.constant_value & 0xFFu);
-          }
-          else
-          {
-            m_emit->mov(m_emit->byte[GetFastmemBasePtrReg() + actual_address->constant_value],
-                        GetHostReg8(value.host_reg));
-          }
-        }
-        else
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->byte[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        value.constant_value & 0xFFu);
-          }
-          else
-          {
-            m_emit->mov(m_emit->byte[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        GetHostReg8(value.host_reg));
-          }
-        }
-      }
+    case RegSize_8:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->byte[to], value.constant_value & 0xFFu);
+      else
+        m_emit->mov(m_emit->byte[to], GetHostReg8(value.host_reg));
       break;
 
-      case RegSize_16:
-      {
-        if (actual_address->IsConstant())
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->word[GetFastmemBasePtrReg() + actual_address->constant_value],
-                        value.constant_value & 0xFFFFu);
-          }
-          else
-          {
-            m_emit->mov(m_emit->word[GetFastmemBasePtrReg() + actual_address->constant_value],
-                        GetHostReg16(value.host_reg));
-          }
-        }
-        else
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->word[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        value.constant_value & 0xFFFFu);
-          }
-          else
-          {
-            m_emit->mov(m_emit->word[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        GetHostReg16(value.host_reg));
-          }
-        }
-      }
+    case RegSize_16:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->word[to], value.constant_value & 0xFFFFu);
+      else
+        m_emit->mov(m_emit->word[to], GetHostReg16(value.host_reg));
       break;
 
-      case RegSize_32:
-      {
-        if (actual_address->IsConstant())
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->dword[GetFastmemBasePtrReg() + actual_address->constant_value], value.constant_value);
-          }
-          else
-          {
-            m_emit->mov(m_emit->dword[GetFastmemBasePtrReg() + actual_address->constant_value],
-                        GetHostReg32(value.host_reg));
-          }
-        }
-        else
-        {
-          if (value.IsConstant())
-          {
-            m_emit->mov(m_emit->dword[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        value.constant_value);
-          }
-          else
-          {
-            m_emit->mov(m_emit->dword[GetFastmemBasePtrReg() + GetHostReg64(actual_address->host_reg)],
-                        GetHostReg32(value.host_reg));
-          }
-        }
-      }
-      break;
-    }
-  }
-  else
-  {
-    m_register_cache.InhibitAllocation();
-
-    // TODO: We could mask the LSBs here for unaligned protection.
-    EmitCopyValue(RARG1, address);
-    m_emit->mov(GetHostReg32(RARG2), GetHostReg32(RARG1));
-    m_emit->shr(GetHostReg32(RARG1), 12);
-    m_emit->and_(GetHostReg32(RARG2), HOST_PAGE_OFFSET_MASK);
-    m_emit->mov(GetHostReg64(RARG1),
-                m_emit->qword[GetFastmemBasePtrReg() + GetHostReg64(RARG1) * 8 + (FASTMEM_LUT_NUM_PAGES * 8)]);
-    bpi.host_pc = GetCurrentNearCodePointer();
-
-    switch (size)
-    {
-      case RegSize_8:
-      {
-        if (value.IsConstant())
-          m_emit->mov(m_emit->byte[GetHostReg64(RARG1) + GetHostReg64(RARG2)], value.constant_value & 0xFFu);
-        else
-          m_emit->mov(m_emit->byte[GetHostReg64(RARG1) + GetHostReg64(RARG2)], GetHostReg8(value.host_reg));
-      }
+    case RegSize_32:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->dword[to], value.constant_value);
+      else
+        m_emit->mov(m_emit->dword[to], GetHostReg32(value.host_reg));
       break;
 
-      case RegSize_16:
-      {
-        if (value.IsConstant())
-          m_emit->mov(m_emit->word[GetHostReg64(RARG1) + GetHostReg64(RARG2)], value.constant_value & 0xFFFFu);
-        else
-          m_emit->mov(m_emit->word[GetHostReg64(RARG1) + GetHostReg64(RARG2)], GetHostReg16(value.host_reg));
-      }
+    default:
       break;
-
-      case RegSize_32:
-      {
-        if (value.IsConstant())
-          m_emit->mov(m_emit->dword[GetHostReg64(RARG1) + GetHostReg64(RARG2)], value.constant_value);
-        else
-          m_emit->mov(m_emit->dword[GetHostReg64(RARG1) + GetHostReg64(RARG2)], GetHostReg32(value.host_reg));
-      }
-      break;
-    }
   }
 
   // insert nops, we need at least 5 bytes for a relative jump
   const uint32_t fastmem_size =
     static_cast<uint32_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc));
-  const uint32_t nops = (fastmem_size < 5 ? 5 - fastmem_size : 0);
+  const uint32_t nops = ((!use_lut && fastmem_size < 5) ? 5 - fastmem_size : 0);
   for (uint32_t i = 0; i < nops; i++)
     m_emit->nop();
 
@@ -2126,7 +1897,6 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
     static_cast<ptrdiff_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc)));
 
   // generate slowmem fallback
-  m_far_emitter.align();
   bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
 
@@ -2143,7 +1913,8 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!use_lut)
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,

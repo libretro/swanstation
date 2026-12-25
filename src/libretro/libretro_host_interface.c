@@ -591,6 +591,10 @@ static void fix_incompatible_settings(void)
             "mmap fastmem is not available on this platform, using LUT instead.");
       g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_LUT;
    }
+#else
+   /* Accesses that turn out not to be RAM have to be rewritten. */
+   if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP && !g_settings.cpu_fastmem_rewrite)
+      g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_LUT;
 #endif
 
 #if defined(__ANDROID__) && defined(__arm__) && !defined(__aarch64__)

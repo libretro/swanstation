@@ -115,10 +115,9 @@ static uint32_t s_ram_size_register;
 static const uint8_t *s_exp1_rom;
 static size_t s_exp1_rom_size;
 
-static memory_arena_t s_memory_arena = MEMORY_ARENA_INIT;
-
 static CPUFastmemMode s_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
-static uint8_t **s_fastmem_lut;
+/* The table, and as much again with nothing in it. */
+static uintptr_t *s_fastmem_lut;
 static const uint32_t s_fastmem_ram_mirrors[12] = {
    0x00000000u, 0x00200000u, 0x00400000u, 0x00600000u,
    0x80000000u, 0x80200000u, 0x80400000u, 0x80600000u,
@@ -126,6 +125,8 @@ static const uint32_t s_fastmem_ram_mirrors[12] = {
 };
 
 #ifdef WITH_MMAP_FASTMEM
+/* RAM, to be mapped for the fastmem as well. */
+static memory_arena_t s_memory_arena = MEMORY_ARENA_INIT;
 static uint8_t *s_fastmem_base;
 static uint8_t *s_fastmem_ram_views[FASTMEM_NUM_SEGMENTS];
 static uint32_t s_fastmem_ram_view_size;
@@ -196,10 +197,15 @@ static bool allocate_memory(bool enable_8mb_ram)
 {
    const uint32_t size = enable_8mb_ram ? RAM_8MB_SIZE : RAM_2MB_SIZE;
 
+#ifdef WITH_MMAP_FASTMEM
    if (!memory_arena_create(&s_memory_arena, RAM_8MB_SIZE, true, false))
       return false;
 
    g_ram = (uint8_t*)memory_arena_map(&s_memory_arena, 0, size, true, false, NULL);
+#else
+   /* What is behind it is for a word that starts in its last bytes. */
+   g_ram = (uint8_t*)calloc(1, size + sizeof(uint32_t));
+#endif
    if (!g_ram)
       return false;
 
@@ -212,19 +218,26 @@ static void release_memory(void)
 {
    if (g_ram)
    {
+#ifdef WITH_MMAP_FASTMEM
       memory_arena_unmap(g_ram, g_ram_size);
+#else
+      free(g_ram);
+#endif
       g_ram      = NULL;
       g_ram_size = 0;
       g_ram_mask = 0;
    }
 
+#ifdef WITH_MMAP_FASTMEM
    memory_arena_destroy(&s_memory_arena);
+#endif
 }
 
-static void set_lut_page(uint32_t address, uint8_t *page, bool writable)
+static void set_lut_page(uint32_t address, const uint8_t *page, bool writable)
 {
-   s_fastmem_lut[FASTMEM_LUT_PAGE(address)]                         = page;
-   s_fastmem_lut[FASTMEM_LUT_NUM_PAGES + FASTMEM_LUT_PAGE(address)] = writable ? page : NULL;
+   const uintptr_t distance = (uintptr_t)page - address;
+   s_fastmem_lut[FASTMEM_LUT_PAGE(address)]                         = distance;
+   s_fastmem_lut[FASTMEM_LUT_NUM_PAGES + FASTMEM_LUT_PAGE(address)] = writable ? distance : 0;
 }
 
 /* A page of RAM, everywhere it repeats. */
@@ -298,14 +311,14 @@ static void map_segment(uint32_t address, uint32_t last_address)
 }
 #endif
 
-uint8_t *bus_fastmem_base(void)
+uint8_t *bus_fastmem_base(bool cache_isolated)
 {
 #ifdef WITH_MMAP_FASTMEM
    if (s_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
-      return s_fastmem_base;
+      return cache_isolated ? NULL : s_fastmem_base;
 #endif
    if (s_fastmem_mode == CPU_FASTMEM_MODE_LUT)
-      return (uint8_t*)s_fastmem_lut;
+      return (uint8_t*)(cache_isolated ? s_fastmem_lut + FASTMEM_LUT_NUM_PAGES * 2 : s_fastmem_lut);
    return NULL;
 }
 
@@ -346,7 +359,7 @@ void bus_update_fastmem_views(CPUFastmemMode mode)
 
    if (!s_fastmem_lut)
    {
-      s_fastmem_lut = (uint8_t**)calloc(FASTMEM_LUT_NUM_PAGES * 2, sizeof(*s_fastmem_lut));
+      s_fastmem_lut = (uintptr_t*)calloc(FASTMEM_LUT_NUM_PAGES * 4, sizeof(*s_fastmem_lut));
       if (!s_fastmem_lut)
       {
          s_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
@@ -360,17 +373,7 @@ void bus_update_fastmem_views(CPUFastmemMode mode)
 
 bool bus_can_use_fastmem_for_address(VirtualMemoryAddress address)
 {
-   switch (s_fastmem_mode)
-   {
-#ifdef WITH_MMAP_FASTMEM
-      case CPU_FASTMEM_MODE_MMAP:
-         return PHYSICAL(address) < RAM_MIRROR_END;
-#endif
-      case CPU_FASTMEM_MODE_LUT:
-         return PHYSICAL(address) < g_ram_size;
-      default:
-         return false;
-   }
+   return s_fastmem_mode != CPU_FASTMEM_MODE_DISABLED && PHYSICAL(address) < RAM_MIRROR_END;
 }
 
 /* Whether writing to it is let through, or found out about. */

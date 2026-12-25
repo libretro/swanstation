@@ -22,6 +22,13 @@ void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
   m_load_delay_dirty = true;
 }
 
+// A constant address that gets here is not RAM's.
+bool CodeGenerator::CanUseFastmem(const Value& address, const SpeculativeValue& address_spec)
+{
+  return SETTINGS_USING_FASTMEM() && !address.IsConstant() && !SpeculativeIsCacheIsolated() &&
+         (!address_spec || bus_can_use_fastmem_for_address(*address_spec));
+}
+
 Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address,
                                          const SpeculativeValue& address_spec, RegSize size)
 {
@@ -37,13 +44,15 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
     {
       Value result = m_register_cache.AllocateScratch(size);
 
-      if (SETTINGS_USING_FASTMEM() && BUS_IS_RAM_ADDRESS(static_cast<uint32_t>(address.constant_value)))
+#ifdef WITH_MMAP_FASTMEM
+      if (SETTINGS_USING_FASTMEM() && g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP &&
+          BUS_IS_RAM_ADDRESS(static_cast<uint32_t>(address.constant_value)))
       {
         // have to mask away the high bits for mirrors, since we don't map them in fastmem
-        EmitLoadGuestRAMFastmem(Value::FromConstantU32(static_cast<uint32_t>(address.constant_value) & g_ram_mask),
-                                size, result);
+        EmitLoadGuestRAMFastmem(static_cast<uint32_t>(address.constant_value) & g_ram_mask, size, result);
       }
       else
+#endif
       {
         EmitLoadGlobal(result.GetHostRegister(), size, ptr);
       }
@@ -55,10 +64,7 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
 
   Value result = m_register_cache.AllocateScratch(HostPointerSize);
 
-  const bool use_fastmem =
-    (address_spec ? bus_can_use_fastmem_for_address(*address_spec) : true) && !SpeculativeIsCacheIsolated();
-
-  if (SETTINGS_USING_FASTMEM() && use_fastmem && g_settings.cpu_fastmem_rewrite)
+  if (CanUseFastmem(address, address_spec))
   {
     EmitLoadGuestMemoryFastmem(cbi, address, size, result);
   }
@@ -111,10 +117,7 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
     }
   }
 
-  const bool use_fastmem =
-    (address_spec ? bus_can_use_fastmem_for_address(*address_spec) : true) && !SpeculativeIsCacheIsolated();
-
-  if (SETTINGS_USING_FASTMEM() && use_fastmem && g_settings.cpu_fastmem_rewrite)
+  if (CanUseFastmem(address, address_spec))
   {
     EmitStoreGuestMemoryFastmem(cbi, address, size, value);
   }

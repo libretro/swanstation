@@ -137,10 +137,7 @@ bool DoState(state_wrapper_t* sw)
 
 void UpdateFastmemBase()
 {
-  if (g_state.cop0_regs.sr.Isc)
-    g_state.fastmem_base = nullptr;
-  else
-    g_state.fastmem_base = bus_fastmem_base();
+  g_state.fastmem_base = bus_fastmem_base(g_state.cop0_regs.sr.Isc);
 }
 
 ALWAYS_INLINE_RELEASE void SetPC(uint32_t new_pc)
@@ -386,6 +383,7 @@ ALWAYS_INLINE_RELEASE static void WriteCop0Reg(Cop0Reg reg, uint32_t value)
     {
       g_state.cop0_regs.sr.bits =
         (g_state.cop0_regs.sr.bits & ~CPU_COP0_SR_WRITE_MASK) | (value & CPU_COP0_SR_WRITE_MASK);
+      UpdateFastmemBase();
       CheckForPendingInterrupt();
     }
     break;

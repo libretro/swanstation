@@ -218,14 +218,14 @@ static void RemoveBlockFromHostCodeMap(CodeBlock* block);
 
 static bool InitializeFastmem();
 static void ShutdownFastmem();
-static bool LUTPageFaultHandler(void* exception_pc, void* fault_address, bool is_write);
 #ifdef WITH_MMAP_FASTMEM
 static bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write);
 #endif
 #endif // WITH_RECOMPILER
 
 #ifdef WITH_RECOMPILER
-// Without memory for code the cached interpreter runs, without page faults the recompiler goes without fastmem.
+// Without memory for code the cached interpreter runs. Where RAM cannot be mapped, or there are no page faults to be
+// had, there is still the lookup table.
 static void InitializeRecompiler()
 {
   if (!SETTINGS_USING_RECOMPILER())
@@ -248,7 +248,11 @@ static void InitializeRecompiler()
   AllocateFastMap();
 
   if (SETTINGS_USING_FASTMEM() && !InitializeFastmem())
-    g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
+  {
+    g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_LUT;
+    if (!InitializeFastmem())
+      g_settings.cpu_fastmem_mode = CPU_FASTMEM_MODE_DISABLED;
+  }
 
   CompileDispatcher();
   ResetFastMap();
@@ -950,26 +954,27 @@ bool InitializeFastmem()
   const CPUFastmemMode mode = g_settings.cpu_fastmem_mode;
 
 #ifdef WITH_MMAP_FASTMEM
-  const page_fault_callback_t handler =
-    (mode == CPU_FASTMEM_MODE_MMAP) ? MMapPageFaultHandler : LUTPageFaultHandler;
-#else
-  const page_fault_callback_t handler = LUTPageFaultHandler;
-#endif
-
-  if (!page_fault_handler_install(handler))
+  if (mode == CPU_FASTMEM_MODE_MMAP && !page_fault_handler_install(MMapPageFaultHandler))
   {
     Log_ErrorPrintf("Failed to install page fault handler");
     return false;
   }
+#endif
 
   bus_update_fastmem_views(mode);
   CPU::UpdateFastmemBase();
-  return true;
+  if (bus_fastmem_base(false))
+    return true;
+
+  ShutdownFastmem();
+  return false;
 }
 
 void ShutdownFastmem()
 {
+#ifdef WITH_MMAP_FASTMEM
   page_fault_handler_remove();
+#endif
   bus_update_fastmem_views(CPU_FASTMEM_MODE_DISABLED);
   CPU::UpdateFastmemBase();
 }
@@ -1042,48 +1047,6 @@ bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write
 }
 
 #endif
-
-bool LUTPageFaultHandler(void* exception_pc, void* fault_address, bool is_write)
-{
-  // use upper_bound to find the next block after the pc
-  HostCodeMap::iterator upper_iter =
-    s_host_code_map.upper_bound(reinterpret_cast<CodeBlock::HostCodePointer>(exception_pc));
-  if (upper_iter == s_host_code_map.begin())
-    return false;
-
-  // then decrement it by one to (hopefully) get the block we want
-  upper_iter--;
-
-  // find the loadstore info in the code block
-  CodeBlock* block = upper_iter->second;
-  for (auto bpi_iter = block->loadstore_backpatch_info.begin(); bpi_iter != block->loadstore_backpatch_info.end();
-       ++bpi_iter)
-  {
-    Recompiler::LoadStoreBackpatchInfo& lbi = *bpi_iter;
-    if (lbi.host_pc == exception_pc)
-    {
-      // found it, do fixup
-      jit_code_buffer_write_protect(false);
-      const bool backpatch_result = Recompiler::CodeGenerator::BackpatchLoadStore(lbi);
-      jit_code_buffer_write_protect(true);
-      if (backpatch_result)
-      {
-        // remove the backpatch entry since we won't be coming back to this one
-        block->loadstore_backpatch_info.erase(bpi_iter);
-        return true;
-      }
-      else
-      {
-        Log_ErrorPrintf("Failed to backpatch %p in block 0x%08X", exception_pc, block->GetPC());
-        return false;
-      }
-    }
-  }
-
-  // we didn't find the pc in our list..
-  Log_ErrorPrintf("Loadstore PC not found for %p in block 0x%08X", exception_pc, block->GetPC());
-  return false;
-}
 
 #endif // WITH_RECOMPILER
 

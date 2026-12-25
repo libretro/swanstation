@@ -109,14 +109,8 @@ void CodeGenerator::InitHostRegs()
 {
   // TODO: function calls mess up the parameter registers if we use them.. fix it
   // allocate nonvolatile before volatile
-#ifdef HOST_SWITCH
-  // x17 is gone after a page fault there, see switch_host.h.
-  m_register_cache.SetHostRegAllocationOrder(
-    {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16});
-#else
   m_register_cache.SetHostRegAllocationOrder(
     {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17});
-#endif
   m_register_cache.SetCallerSavedHostRegs({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
   m_register_cache.SetCalleeSavedHostRegs({19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30});
   m_register_cache.SetCPUPtrHostReg(RCPUPTR);
@@ -1212,64 +1206,48 @@ void CodeGenerator::EmitAddCPUStructField(uint32_t offset, const Value& value)
   }
 }
 
-void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result)
+#ifdef WITH_MMAP_FASTMEM
+void CodeGenerator::EmitLoadGuestRAMFastmem(uint32_t address, RegSize size, Value& result)
 {
-  HostReg address_reg;
-  a64::MemOperand actual_address;
-  if (address.IsConstant())
+  m_emit->Mov(GetHostReg32(result.host_reg), address);
+
+  const a64::MemOperand from(GetFastmemBasePtrReg(), GetHostReg32(result.host_reg));
+  switch (size)
   {
-    m_emit->Mov(GetHostReg32(result.host_reg), address.constant_value);
-    address_reg = result.host_reg;
+    case RegSize_8:
+      m_emit->ldrb(GetHostReg32(result.host_reg), from);
+      break;
+
+    case RegSize_16:
+      m_emit->ldrh(GetHostReg32(result.host_reg), from);
+      break;
+
+    case RegSize_32:
+      m_emit->ldr(GetHostReg32(result.host_reg), from);
+      break;
+
+    default:
+      break;
   }
-  else
+}
+#endif
+
+// Leaves what the lookup table has for the page of an address in RARG1, and goes on in far code if that is nothing.
+void CodeGenerator::EmitFastmemLUTLookup(HostReg address_reg, bool store)
+{
+  a64::Register base = GetFastmemBasePtrReg();
+  m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
+  if (store)
   {
-    address_reg = address.host_reg;
+    m_emit->add(GetHostReg64(RARG2), GetFastmemBasePtrReg(), FASTMEM_LUT_NUM_PAGES * sizeof(uintptr_t));
+    base = GetHostReg64(RARG2);
   }
+  m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(base, GetHostReg32(RARG1), a64::UXTW, 3));
 
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
-  {
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
-
-      case RegSize_16:
-        m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
-
-      case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
-
-      default:
-        break;
-    }
-  }
-  else
-  {
-    m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-    m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::LSL, 3));
-
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_16:
-        m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      default:
-        break;
-    }
-  }
+  a64::Label is_ram;
+  m_emit->Cbnz(GetHostReg64(RARG1), &is_ram);
+  EmitBranch(GetCurrentFarCodePointer());
+  m_emit->Bind(&is_ram);
 }
 
 void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -1282,66 +1260,33 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  HostReg address_reg;
-  if (address.IsConstant())
-  {
-    m_emit->Mov(GetHostReg32(result.host_reg), address.constant_value);
-    address_reg = result.host_reg;
-  }
-  else
-  {
-    address_reg = address.host_reg;
-  }
-
   m_register_cache.InhibitAllocation();
 
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
+  // The table has how far RAM is from the address.
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+  if (use_lut)
+    EmitFastmemLUTLookup(address.host_reg, false);
+
+  bpi.host_pc = GetCurrentNearCodePointer();
+
+  const a64::MemOperand from(use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(), GetHostReg32(address.host_reg),
+                            a64::UXTW);
+  switch (size)
   {
-    bpi.host_pc = GetCurrentNearCodePointer();
+    case RegSize_8:
+      m_emit->ldrb(GetHostReg32(result.host_reg), from);
+      break;
 
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
+    case RegSize_16:
+      m_emit->ldrh(GetHostReg32(result.host_reg), from);
+      break;
 
-      case RegSize_16:
-        m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
+    case RegSize_32:
+      m_emit->ldr(GetHostReg32(result.host_reg), from);
+      break;
 
-      case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
-
-      default:
-        break;
-    }
-  }
-  else
-  {
-    m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-    m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(RARG1), a64::LSL, 3));
-
-    bpi.host_pc = GetCurrentNearCodePointer();
-
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->ldrb(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_16:
-        m_emit->ldrh(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_32:
-        m_emit->ldr(GetHostReg32(result.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      default:
-        break;
-    }
+    default:
+      break;
   }
 
   bpi.host_code_size = static_cast<uint32_t>(
@@ -1366,7 +1311,8 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!use_lut)
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -1453,66 +1399,32 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   bpi.guest_pc = m_current_instruction->pc;
   bpi.fault_count = 0;
 
-  HostReg address_reg;
-  if (address.IsConstant())
-  {
-    m_emit->Mov(GetHostReg32(RSCRATCH), address.constant_value);
-    address_reg = RSCRATCH;
-  }
-  else
-  {
-    address_reg = address.host_reg;
-  }
-
   m_register_cache.InhibitAllocation();
-  if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP)
+  // The table has how far RAM is from the address.
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+  if (use_lut)
+    EmitFastmemLUTLookup(address.host_reg, true);
+
+  bpi.host_pc = GetCurrentNearCodePointer();
+
+  const a64::MemOperand to(use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(), GetHostReg32(address.host_reg),
+                            a64::UXTW);
+  switch (size)
   {
-    bpi.host_pc = GetCurrentNearCodePointer();
+    case RegSize_8:
+      m_emit->strb(GetHostReg32(value_in_hr.host_reg), to);
+      break;
 
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->strb(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
+    case RegSize_16:
+      m_emit->strh(GetHostReg32(value_in_hr.host_reg), to);
+      break;
 
-      case RegSize_16:
-        m_emit->strh(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
+    case RegSize_32:
+      m_emit->str(GetHostReg32(value_in_hr.host_reg), to);
+      break;
 
-      case RegSize_32:
-        m_emit->str(GetHostReg32(value_in_hr), a64::MemOperand(GetFastmemBasePtrReg(), GetHostReg32(address_reg)));
-        break;
-
-      default:
-        break;
-    }
-  }
-  else
-  {
-    m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-    m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
-    m_emit->add(GetHostReg64(RARG3), GetFastmemBasePtrReg(), FASTMEM_LUT_NUM_PAGES * sizeof(uint32_t*));
-    m_emit->ldr(GetHostReg64(RARG1), a64::MemOperand(GetHostReg64(RARG3), GetHostReg32(RARG1), a64::LSL, 3));
-
-    bpi.host_pc = GetCurrentNearCodePointer();
-
-    switch (size)
-    {
-      case RegSize_8:
-        m_emit->strb(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_16:
-        m_emit->strh(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      case RegSize_32:
-        m_emit->str(GetHostReg32(value_in_hr.host_reg), a64::MemOperand(GetHostReg64(RARG1), GetHostReg32(RARG2)));
-        break;
-
-      default:
-        break;
-    }
+    default:
+      break;
   }
 
   bpi.host_code_size = static_cast<uint32_t>(
@@ -1535,7 +1447,8 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  m_block->loadstore_backpatch_info.push_back(bpi);
+  if (!use_lut)
+    m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,

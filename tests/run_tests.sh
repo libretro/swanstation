@@ -39,6 +39,10 @@
 #   bus                               the memory control registers and what is next to them, a bus
 #                                     error on an instruction, endless debug output, and RAM and its
 #                                     mirrors in every width before and after a save state
+#   ram                               loads and stores from recompiled code to addresses that are
+#                                     somewhere else each time, over code and with the cache
+#                                     isolated: what they come to and how many cycles they take is
+#                                     the same however RAM is reached (tests/ram_access.expected)
 #   cheats                            the codes of tests/cheats.txt, compared with
 #                                     tests/cheats.expected
 #   exe                               PS-EXE and PSF programs, with libraries, longer than their file
@@ -111,12 +115,12 @@
 #                                     METAL_KEEP names a directory for the programs and the pictures,
 #                                     for tests/metal/mac_check.sh; METAL_ONLY picks pictures by name
 #
-# The Switch's memory for code and page faults (src/common/switch_host.c) are run
+# The Switch's memory for code (src/common/switch_host.c) is run
 # on Linux by a core for 64-bit ARM made with tests/switch, whose system.c says
 # what SWITCH_WAY and SWITCH_STATS do:
 #   make -f Makefile.libretro CPU_ARCH=aarch64 CC=aarch64-linux-gnu-gcc \
 #        CXX=aarch64-linux-gnu-g++ SWITCH_HOST_TEST=1
-#   CC=aarch64-linux-gnu-gcc FE_FASTMEM=LUT FE_OPTIONS=CPU_FastmemRewrite=true \
+#   CC=aarch64-linux-gnu-gcc FE_FASTMEM=LUT \
 #        RUN="qemu-aarch64-static -cpu cortex-a72 -L /usr/aarch64-linux-gnu" \
 #        tests/run_tests.sh swanstation_libretro.so bus
 #
@@ -660,6 +664,13 @@ case "$SUITE" in
         echo "bus: with $m the mirrors of RAM differ from it"
         exit 1
       fi
+    done
+    ;;
+
+  ram)
+    for m in Disabled:false LUT:false MMap:false MMap:true; do
+      echo "ram: ${m%%:*}, rewriting ${m#*:}"
+      FE_FASTMEM=${m%%:*} FE_OPTIONS=CPU_FastmemRewrite=${m#*:} run_golden ram_access 300 200 4
     done
     ;;
 

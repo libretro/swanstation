@@ -1075,101 +1075,51 @@ void CodeGenerator::EmitUpdateFastmemBase()
   }
 }
 
-void CodeGenerator::EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result)
+// Leaves what the lookup table has for the page of an address in RARG1, and goes on in far code if that is nothing.
+void CodeGenerator::EmitFastmemLUTLookup(HostReg address_reg, const Value& fastmem_base)
 {
-  Value fastmem_base = GetFastmemLoadBase();
-
-  HostReg address_reg;
-  if (address.IsConstant())
-  {
-    m_emit->Mov(GetHostReg32(RSCRATCH), static_cast<uint32_t>(address.constant_value));
-    address_reg = RSCRATCH;
-  }
-  else
-  {
-    address_reg = address.host_reg;
-  }
-
   m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-  m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
   m_emit->ldr(GetHostReg32(RARG1),
               a32::MemOperand(GetHostReg32(fastmem_base), GetHostReg32(RARG1), a32::LSL, 2)); // pointer load
 
-  switch (size)
-  {
-    case RegSize_8:
-      m_emit->ldrb(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
-      break;
-
-    case RegSize_16:
-      m_emit->ldrh(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
-      break;
-
-    case RegSize_32:
-      m_emit->ldr(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
-      break;
-
-    default:
-      break;
-  }
+  a32::Label is_ram;
+  m_emit->cmp(GetHostReg32(RARG1), 0);
+  m_emit->b(a32::ne, &is_ram);
+  EmitBranch(GetCurrentFarCodePointer());
+  m_emit->Bind(&is_ram);
 }
 
 void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                Value& result)
 {
-  // fastmem
-  LoadStoreBackpatchInfo bpi;
-  bpi.address_host_reg = HostReg_Invalid;
-  bpi.value_host_reg = result.host_reg;
-  bpi.guest_pc = m_current_instruction->pc;
-  bpi.fault_count = 0;
-
   Value fastmem_base = GetFastmemLoadBase();
 
-  HostReg address_reg;
-  if (address.IsConstant())
-  {
-    m_emit->Mov(GetHostReg32(RSCRATCH), static_cast<uint32_t>(address.constant_value));
-    address_reg = RSCRATCH;
-  }
-  else
-  {
-    address_reg = address.host_reg;
-  }
-
-  m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-  m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
-  m_emit->ldr(GetHostReg32(RARG1),
-              a32::MemOperand(GetHostReg32(fastmem_base), GetHostReg32(RARG1), a32::LSL, 2)); // pointer load
-
   m_register_cache.InhibitAllocation();
-  bpi.host_pc = GetCurrentNearCodePointer();
+  EmitFastmemLUTLookup(address.host_reg, fastmem_base);
 
+  // The table has how far RAM is from the address.
+  const a32::MemOperand from(GetHostReg32(RARG1), GetHostReg32(address.host_reg));
   switch (size)
   {
     case RegSize_8:
-      m_emit->ldrb(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->ldrb(GetHostReg32(result.host_reg), from);
       break;
 
     case RegSize_16:
-      m_emit->ldrh(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->ldrh(GetHostReg32(result.host_reg), from);
       break;
 
     case RegSize_32:
-      m_emit->ldr(GetHostReg32(result.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->ldr(GetHostReg32(result.host_reg), from);
       break;
 
     default:
       break;
   }
 
-  bpi.host_code_size = static_cast<uint32_t>(
-    static_cast<ptrdiff_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc)));
-
   const bool old_store_fastmem_base = m_fastmem_store_base_in_register;
 
   // generate slowmem fallback
-  bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
 
   // we add the ticks *after* the add here, since we counted incorrectly, then correct for it below
@@ -1191,8 +1141,6 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
-
-  m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -1271,61 +1219,35 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
 void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                 const Value& value)
 {
-  LoadStoreBackpatchInfo bpi;
-  bpi.address_host_reg = HostReg_Invalid;
-  bpi.value_host_reg = value.host_reg;
-  bpi.guest_pc = m_current_instruction->pc;
-  bpi.fault_count = 0;
-
   Value fastmem_base = GetFastmemStoreBase();
   Value actual_value = GetValueInHostRegister(value);
 
-  HostReg address_reg;
-  if (address.IsConstant())
-  {
-    m_emit->Mov(GetHostReg32(RSCRATCH), static_cast<uint32_t>(address.constant_value));
-    address_reg = RSCRATCH;
-  }
-  else
-  {
-    address_reg = address.host_reg;
-  }
-
-  // TODO: if this gets backpatched, these instructions are wasted
-
-  m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(address_reg), 12);
-  m_emit->and_(GetHostReg32(RARG2), GetHostReg32(address_reg), HOST_PAGE_OFFSET_MASK);
-  m_emit->ldr(GetHostReg32(RARG1),
-              a32::MemOperand(GetHostReg32(fastmem_base), GetHostReg32(RARG1), a32::LSL, 2)); // pointer load
-
   m_register_cache.InhibitAllocation();
-  bpi.host_pc = GetCurrentNearCodePointer();
+  EmitFastmemLUTLookup(address.host_reg, fastmem_base);
 
+  // The table has how far RAM is from the address.
+  const a32::MemOperand to(GetHostReg32(RARG1), GetHostReg32(address.host_reg));
   switch (size)
   {
     case RegSize_8:
-      m_emit->strb(GetHostReg32(actual_value.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->strb(GetHostReg32(actual_value.host_reg), to);
       break;
 
     case RegSize_16:
-      m_emit->strh(GetHostReg32(actual_value.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->strh(GetHostReg32(actual_value.host_reg), to);
       break;
 
     case RegSize_32:
-      m_emit->str(GetHostReg32(actual_value.host_reg), a32::MemOperand(GetHostReg32(RARG1), GetHostReg32(RARG2)));
+      m_emit->str(GetHostReg32(actual_value.host_reg), to);
       break;
 
     default:
       break;
   }
 
-  bpi.host_code_size = static_cast<uint32_t>(
-    static_cast<ptrdiff_t>(static_cast<uint8_t*>(GetCurrentNearCodePointer()) - static_cast<uint8_t*>(bpi.host_pc)));
-
   const bool old_load_fastmem_base = m_fastmem_load_base_in_register;
 
   // generate slowmem fallback
-  bpi.host_slowmem_pc = GetCurrentFarCodePointer();
   SwitchToFarCode();
 
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
@@ -1345,8 +1267,6 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
-
-  m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
 void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
@@ -1420,32 +1340,6 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
         break;
     }
   }
-}
-
-bool CodeGenerator::BackpatchLoadStore(const LoadStoreBackpatchInfo& lbi)
-{
-  // turn it into a jump to the slowmem handler
-  vixl::aarch32::MacroAssembler emit(static_cast<vixl::byte*>(lbi.host_pc), lbi.host_code_size, a32::A32);
-
-  // check jump distance
-  const int32_t displacement = GetPCDisplacement(lbi.host_pc, lbi.host_slowmem_pc);
-  if (!IsPCDisplacementInImmediateRange(displacement))
-  {
-    emit.Mov(GetHostReg32(RSCRATCH), reinterpret_cast<uintptr_t>(lbi.host_slowmem_pc));
-    emit.bx(GetHostReg32(RSCRATCH));
-  }
-  else
-  {
-    a32::Label label(displacement + emit.GetCursorOffset());
-    emit.b(&label);
-  }
-
-  const int32_t nops = (static_cast<int32_t>(lbi.host_code_size) - static_cast<int32_t>(emit.GetCursorOffset())) / 4;
-  for (int32_t i = 0; i < nops; i++)
-    emit.nop();
-
-  jit_code_buffer_flush_instruction_cache(lbi.host_pc, lbi.host_code_size);
-  return true;
 }
 
 void CodeGenerator::BackpatchReturn(void* pc, uint32_t pc_size)

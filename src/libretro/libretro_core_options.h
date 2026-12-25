@@ -1956,8 +1956,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"swanstation_CPU_FastmemMode",
    "CPU Recompiler Fast Memory Access",
    NULL,
-   "Uses page faults to determine hardware memory accesses at runtime. Can provide a significant performance "
-   "improvement in some games, but make the core more difficult to debug.",
+   "Recompiled code reads and writes RAM itself instead of calling the core for it. LUT looks up where an address is, "
+   "and works everywhere. MMap maps RAM where the CPU has it and tells other accesses by page faults; it needs "
+   "'CPU Recompiler Fast Memory Access Rewrite' enabled, and is LUT otherwise.",
    NULL,
    "advanced",
    {
@@ -1973,7 +1974,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"swanstation_CPU_FastmemRewrite",
    "CPU Recompiler Fast Memory Access Rewrite",
    NULL,
-   "Enables rewrites when CPU Recompiler Fast Memory Access is enabled. Can provide a measurable speed boost, "
+   "Lets MMap rewrite the accesses that cause page faults, which it cannot do without. Slightly faster than LUT, "
    "but may cause the core to segfault on certain platforms.",
    NULL,
    "advanced",

@@ -23,8 +23,9 @@ RETRO_BEGIN_DECLS
 
 /* What the mapped fastmem region covers: every 32-bit address. */
 #define FASTMEM_REGION_SIZE   ((uint64_t)1 << 32)
-/* The lookup table has a pointer for each page to read at, then one to write
- * at. NULL: not RAM, or for writing, a page with code in it. */
+/* The lookup table has for each page of addresses how far from them RAM is, to
+ * read there, then for each page the same to write. 0: not RAM, or for
+ * writing, a page with code in it. */
 #define FASTMEM_LUT_NUM_PAGES 0x100000u
 
 extern uint8_t *g_ram; /* 2 to 8 MB */
@@ -41,8 +42,9 @@ bool bus_do_state(state_wrapper_t *sw);
 /* A ROM in the expansion slot. It is borrowed; NULL takes it out. */
 void bus_set_expansion_rom(const uint8_t *data, size_t size);
 
-/* What generated code finds RAM with, NULL without fastmem. */
-uint8_t *bus_fastmem_base(void);
+/* What generated code finds RAM with, NULL without fastmem. While the cache is
+ * isolated, that is none of it. */
+uint8_t *bus_fastmem_base(bool cache_isolated);
 void bus_update_fastmem_views(CPUFastmemMode mode);
 bool bus_can_use_fastmem_for_address(VirtualMemoryAddress address);
 

@@ -5,17 +5,13 @@
  *    object   one block at two addresses, as from svcCreateCodeMemory()
  *    one      either written or run; what is run can be mapped again
  *    none     not at all
- * And RetroArch's part of a fault: the handler is called as libnx does,
- * with the registers in one place for all threads, on one stack of its own,
- * and has to find its own way back. SWITCH_STATS prints how many there were,
- * and how often code was made, each time that has doubled. */
+ * SWITCH_STATS prints how often code was published, each time that has
+ * doubled. */
 #define _GNU_SOURCE
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <ucontext.h>
 #include <unistd.h>
 
 #include <switch.h>
@@ -29,20 +25,11 @@ static int way(void)
       : !strcmp(name, "one") ? WAY_ONE : WAY_NONE;
 }
 
-/* Pages. All of a range has one permission, or the call is refused. */
-
-Result svcSetMemoryPermission(void *at, uint64_t size, uint32_t perm)
-{
-   if (((uintptr_t)at | size) & 0xfff || !size)
-      return 1;
-   return mprotect(at, size, perm == Perm_Rw ? PROT_READ | PROT_WRITE : perm == Perm_R ? PROT_READ : PROT_NONE) != 0;
-}
-
 /* Code: one jit is all the core asks for */
 
 static int fd = -1;
 static char *hidden;
-static unsigned long published, faults;
+static unsigned long published;
 
 static void count(unsigned long *n, const char *what)
 {
@@ -140,69 +127,4 @@ void armICacheInvalidate(void *at, size_t size)
    mprotect(page, pages, PROT_READ);
    mprotect(page, pages, PROT_READ | PROT_EXEC);
    __builtin___clear_cache((char *)at, (char *)at + size);
-}
-
-/* Faults */
-
-static bool (*fault_handler)(ThreadExceptionDump *ctx);
-static ThreadExceptionDump dump;
-static char stack[0x10000] __attribute__((aligned(16)));
-
-static void entry(ThreadExceptionDump *ctx)
-{
-   if (fault_handler)
-      fault_handler(ctx);
-   fprintf(stderr, "switch: fault at %lx, address %lx: the program ends\n",
-         (unsigned long)ctx->pc.x, (unsigned long)ctx->far.x);
-   _exit(139);
-}
-
-/* A record of its own after the vector registers' */
-static uint32_t esr_of(const ucontext_t *uc)
-{
-   const char *at = (const char *)uc->uc_mcontext.__reserved;
-   for (;;)
-   {
-      const struct _aarch64_ctx *head = (const struct _aarch64_ctx *)at;
-      if (!head->magic || !head->size)
-         return 0;
-      if (head->magic == ESR_MAGIC)
-         return (uint32_t)((const struct esr_context *)at)->esr;
-      at += head->size;
-   }
-}
-
-static void on_signal(int sig, siginfo_t *info, void *at)
-{
-   ucontext_t *uc = (ucontext_t *)at;
-   struct fpsimd_context *fp = (struct fpsimd_context *)uc->uc_mcontext.__reserved;
-   int i;
-   (void)sig;
-
-   for (i = 0; i < 29; i++)
-      dump.cpu_gprs[i].x = uc->uc_mcontext.regs[i];
-   dump.fp.x   = uc->uc_mcontext.regs[29];
-   dump.lr.x   = uc->uc_mcontext.regs[30];
-   dump.sp.x   = uc->uc_mcontext.sp;
-   dump.pc.x   = uc->uc_mcontext.pc;
-   dump.pstate = (uint32_t)uc->uc_mcontext.pstate;
-   dump.far.x  = (uintptr_t)info->si_addr;
-   dump.esr    = esr_of(uc);
-   if (fp->head.magic == FPSIMD_MAGIC)
-      for (i = 0; i < 32; i++)
-         dump.fpu_gprs[i].v = fp->vregs[i];
-   count(&faults, "faults");
-   uc->uc_mcontext.regs[0] = (uintptr_t)&dump;
-   uc->uc_mcontext.sp      = (uintptr_t)(stack + sizeof(stack));
-   uc->uc_mcontext.pc      = (uintptr_t)entry;
-}
-
-void libnx_set_fault_handler(bool (*handler)(ThreadExceptionDump *ctx))
-{
-   struct sigaction sa;
-   memset(&sa, 0, sizeof(sa));
-   sa.sa_flags     = SA_SIGINFO;
-   sa.sa_sigaction = on_signal;
-   sigaction(SIGSEGV, &sa, NULL);
-   fault_handler = handler;
 }

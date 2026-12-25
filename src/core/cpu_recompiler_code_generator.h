@@ -82,9 +82,17 @@ public:
   // Automatically generates an exception handler.
   Value GetFastmemLoadBase();
   Value GetFastmemStoreBase();
+  bool CanUseFastmem(const Value& address, const SpeculativeValue& address_spec);
   Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size);
-  void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result);
+#ifdef WITH_MMAP_FASTMEM
+  void EmitLoadGuestRAMFastmem(uint32_t address, RegSize size, Value& result);
+#endif
+#ifdef CPU_AARCH32
+  void EmitFastmemLUTLookup(HostReg address_reg, const Value& fastmem_base);
+#else
+  void EmitFastmemLUTLookup(HostReg address_reg, bool store);
+#endif
   void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result);
   void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
                                   bool in_far_code);
