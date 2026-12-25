@@ -275,11 +275,14 @@ INCFLAGS := \
    -I$(VULKAN_HEADERS_DIR)/include \
    -I$(OPENBIOS_DIR)
 
-# glsym is declared against the platform's OpenGL headers. Windows and
-# macOS toolchains always have them; elsewhere the bundled copies stand in
-# when the system has none.
+# glsym is declared against the platform's OpenGL headers. Windows
+# toolchains always have them; elsewhere the bundled copies stand in when the
+# system has none. Apple's end at OpenGL 4.1, before what the renderer names:
+# there the bundled ones are taken instead, under Apple's file names.
 ifeq ($(IS_WINDOWS),0)
-ifneq ($(platform), osx)
+ifeq ($(platform), osx)
+   INCFLAGS += -I$(GL_HEADERS_DIR)/apple -I$(GL_HEADERS_DIR)/include
+else
    INCFLAGS += -idirafter $(GL_HEADERS_DIR)/include
 endif
 endif

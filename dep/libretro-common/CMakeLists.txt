@@ -69,9 +69,14 @@ target_include_directories(libretro-common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR
 # The Vulkan headers vulkan_symbol_wrapper is declared against.
 target_include_directories(libretro-common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../vulkan-headers/include")
 
-# glsym is declared against the platform's OpenGL headers. Windows and
-# macOS toolchains always have them; elsewhere the bundled copies stand in
-# when the system has none.
-if(NOT WIN32 AND NOT APPLE)
+# glsym is declared against the platform's OpenGL headers. Windows
+# toolchains always have them; elsewhere the bundled copies stand in when the
+# system has none. Apple's end at OpenGL 4.1 and OpenGL ES 3.0, before what
+# the renderer names: there the bundled ones are taken instead, under Apple's
+# file names.
+if(APPLE)
+  target_include_directories(libretro-common BEFORE PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../gl-headers/apple"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../gl-headers/include")
+elseif(NOT WIN32)
   target_compile_options(libretro-common PUBLIC "-idirafter${CMAKE_CURRENT_SOURCE_DIR}/../gl-headers/include")
 endif()

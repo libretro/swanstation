@@ -75,7 +75,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build core
-        run: make -f Makefile.libretro -j"$(sysctl -n hw.ncpu)"
+        run: |
+          rc=0
+          make -f Makefile.libretro -j"$(sysctl -n hw.ncpu)" > build.txt 2>&1 || rc=$?
+          cat build.txt
+          # Where it is read without the log: the errors as an annotation
+          if [ "$rc" != 0 ]; then
+            echo "::error title=The core does not build on a Mac::$(grep -E 'error:|Error [0-9]|Undefined|ld:|"_' build.txt \
+              | head -n 60 | cut -c1-240 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          fi
+          exit "$rc"
 
       - name: The core links the Objective-C runtime, and not Metal
         run: |
