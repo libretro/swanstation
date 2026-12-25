@@ -12,21 +12,21 @@ bool IsBranchInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
-    case InstructionOp::beq:
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
-    case InstructionOp::bne:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
+    case CPU_OP_B:
+    case CPU_OP_BEQ:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
+    case CPU_OP_BNE:
       return true;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (instruction.r.funct)
       {
-        case InstructionFunct::jr:
-        case InstructionFunct::jalr:
+        case CPU_FUNCT_JR:
+        case CPU_FUNCT_JALR:
           return true;
 
         default:
@@ -43,26 +43,26 @@ bool IsUnconditionalBranchInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
+    case CPU_OP_B:
       return true;
 
-    case InstructionOp::beq:
+    case CPU_OP_BEQ:
     {
-      if (instruction.i.rs == Reg::zero && instruction.i.rt == Reg::zero)
+      if (instruction.i.rs == CPU_REG_ZERO && instruction.i.rt == CPU_REG_ZERO)
         return true;
       else
         return false;
     }
     break;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (instruction.r.funct)
       {
-        case InstructionFunct::jr:
-        case InstructionFunct::jalr:
+        case CPU_FUNCT_JR:
+        case CPU_FUNCT_JALR:
           return true;
 
         default:
@@ -79,13 +79,13 @@ bool IsDirectBranchInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
-    case InstructionOp::beq:
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
-    case InstructionOp::bne:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
+    case CPU_OP_B:
+    case CPU_OP_BEQ:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
+    case CPU_OP_BNE:
       return true;
 
     default:
@@ -99,16 +99,16 @@ VirtualMemoryAddress GetDirectBranchTarget(const Instruction& instruction, Virtu
 
   switch (instruction.op)
   {
-    case InstructionOp::j:
-    case InstructionOp::jal:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
       return (pc & UINT32_C(0xF0000000)) | (instruction.j.target << 2);
 
-    case InstructionOp::b:
-    case InstructionOp::beq:
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
-    case InstructionOp::bne:
-      return (pc + (instruction.i.imm_sext32() << 2));
+    case CPU_OP_B:
+    case CPU_OP_BEQ:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
+    case CPU_OP_BNE:
+      return (pc + (CPU_INSTRUCTION_IMM_SEXT32(instruction) << 2));
 
     default:
       return pc;
@@ -117,18 +117,18 @@ VirtualMemoryAddress GetDirectBranchTarget(const Instruction& instruction, Virtu
 
 bool IsCallInstruction(const Instruction& instruction)
 {
-  return (instruction.op == InstructionOp::funct && instruction.r.funct == InstructionFunct::jalr) ||
-         (instruction.op == InstructionOp::jal);
+  return (instruction.op == CPU_OP_FUNCT && instruction.r.funct == CPU_FUNCT_JALR) ||
+         (instruction.op == CPU_OP_JAL);
 }
 
 bool IsReturnInstruction(const Instruction& instruction)
 {
-  if (instruction.op != InstructionOp::funct)
+  if (instruction.op != CPU_OP_FUNCT)
     return false;
 
   // j(al)r ra
-  if (instruction.r.funct == InstructionFunct::jr || instruction.r.funct == InstructionFunct::jalr)
-    return (instruction.r.rs == Reg::ra);
+  if (instruction.r.funct == CPU_FUNCT_JR || instruction.r.funct == CPU_FUNCT_JALR)
+    return (instruction.r.rs == CPU_REG_RA);
 
   return false;
 }
@@ -137,16 +137,16 @@ bool IsMemoryLoadInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::lb:
-    case InstructionOp::lh:
-    case InstructionOp::lw:
-    case InstructionOp::lbu:
-    case InstructionOp::lhu:
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
+    case CPU_OP_LB:
+    case CPU_OP_LH:
+    case CPU_OP_LW:
+    case CPU_OP_LBU:
+    case CPU_OP_LHU:
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
       return true;
 
-    case InstructionOp::lwc2:
+    case CPU_OP_LWC2:
       return true;
 
     default:
@@ -158,14 +158,14 @@ bool IsMemoryStoreInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::sb:
-    case InstructionOp::sh:
-    case InstructionOp::sw:
-    case InstructionOp::swl:
-    case InstructionOp::swr:
+    case CPU_OP_SB:
+    case CPU_OP_SH:
+    case CPU_OP_SW:
+    case CPU_OP_SWL:
+    case CPU_OP_SWR:
       return true;
 
-    case InstructionOp::swc2:
+    case CPU_OP_SWC2:
       return true;
 
     default:
@@ -177,23 +177,23 @@ std::optional<VirtualMemoryAddress> GetLoadStoreEffectiveAddress(const Instructi
 {
   switch (instruction.op)
   {
-    case InstructionOp::lb:
-    case InstructionOp::lh:
-    case InstructionOp::lw:
-    case InstructionOp::lbu:
-    case InstructionOp::lhu:
-    case InstructionOp::lwc2:
-    case InstructionOp::sb:
-    case InstructionOp::sh:
-    case InstructionOp::sw:
-    case InstructionOp::swc2:
-      return (regs->r[static_cast<uint32_t>(instruction.i.rs.GetValue())] + instruction.i.imm_sext32());
+    case CPU_OP_LB:
+    case CPU_OP_LH:
+    case CPU_OP_LW:
+    case CPU_OP_LBU:
+    case CPU_OP_LHU:
+    case CPU_OP_LWC2:
+    case CPU_OP_SB:
+    case CPU_OP_SH:
+    case CPU_OP_SW:
+    case CPU_OP_SWC2:
+      return (regs->r[static_cast<uint32_t>(instruction.i.rs)] + CPU_INSTRUCTION_IMM_SEXT32(instruction));
 
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
-    case InstructionOp::swl:
-    case InstructionOp::swr:
-      return (regs->r[static_cast<uint32_t>(instruction.i.rs.GetValue())] + instruction.i.imm_sext32()) & ~UINT32_C(3);
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
+    case CPU_OP_SWL:
+    case CPU_OP_SWR:
+      return (regs->r[static_cast<uint32_t>(instruction.i.rs)] + CPU_INSTRUCTION_IMM_SEXT32(instruction)) & ~UINT32_C(3);
 
     default:
       return std::nullopt;
@@ -204,22 +204,22 @@ bool InstructionHasLoadDelay(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::lb:
-    case InstructionOp::lh:
-    case InstructionOp::lw:
-    case InstructionOp::lbu:
-    case InstructionOp::lhu:
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
+    case CPU_OP_LB:
+    case CPU_OP_LH:
+    case CPU_OP_LW:
+    case CPU_OP_LBU:
+    case CPU_OP_LHU:
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
       return true;
 
-    case InstructionOp::cop0:
-    case InstructionOp::cop2:
+    case CPU_OP_COP0:
+    case CPU_OP_COP2:
     {
-      if (instruction.cop.IsCommonInstruction())
+      if (CPU_INSTRUCTION_IS_COP_COMMON(instruction))
       {
-        const CopCommonInstruction common_op = instruction.cop.CommonOp();
-        return (common_op == CopCommonInstruction::cfcn || common_op == CopCommonInstruction::mfcn);
+        const CopCommonInstruction common_op = CPU_INSTRUCTION_COP_COMMON_OP(instruction);
+        return (common_op == CPU_COP_CFCN || common_op == CPU_COP_MFCN);
       }
 
       return false;
@@ -234,12 +234,12 @@ bool IsExitBlockInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
   {
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (instruction.r.funct)
       {
-        case InstructionFunct::syscall:
-        case InstructionFunct::break_:
+        case CPU_FUNCT_SYSCALL:
+        case CPU_FUNCT_BREAK:
           return true;
 
         default:
@@ -256,93 +256,93 @@ bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
 {
   switch (instruction.op)
   {
-    case InstructionOp::lui:
-    case InstructionOp::andi:
-    case InstructionOp::ori:
-    case InstructionOp::xori:
-    case InstructionOp::addiu:
-    case InstructionOp::slti:
-    case InstructionOp::sltiu:
+    case CPU_OP_LUI:
+    case CPU_OP_ANDI:
+    case CPU_OP_ORI:
+    case CPU_OP_XORI:
+    case CPU_OP_ADDIU:
+    case CPU_OP_SLTI:
+    case CPU_OP_SLTIU:
       return false;
 
-    case InstructionOp::cop0:
-    case InstructionOp::cop2:
-    case InstructionOp::lwc2:
-    case InstructionOp::swc2:
+    case CPU_OP_COP0:
+    case CPU_OP_COP2:
+    case CPU_OP_LWC2:
+    case CPU_OP_SWC2:
       return in_user_mode;
 
       // swc0/lwc0/cop1/cop3 are essentially no-ops
-    case InstructionOp::cop1:
-    case InstructionOp::cop3:
-    case InstructionOp::lwc0:
-    case InstructionOp::lwc1:
-    case InstructionOp::lwc3:
-    case InstructionOp::swc0:
-    case InstructionOp::swc1:
-    case InstructionOp::swc3:
+    case CPU_OP_COP1:
+    case CPU_OP_COP3:
+    case CPU_OP_LWC0:
+    case CPU_OP_LWC1:
+    case CPU_OP_LWC3:
+    case CPU_OP_SWC0:
+    case CPU_OP_SWC1:
+    case CPU_OP_SWC3:
       return false;
 
-    case InstructionOp::addi:
-    case InstructionOp::lb:
-    case InstructionOp::lh:
-    case InstructionOp::lw:
-    case InstructionOp::lbu:
-    case InstructionOp::lhu:
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
-    case InstructionOp::sb:
-    case InstructionOp::sh:
-    case InstructionOp::sw:
-    case InstructionOp::swl:
-    case InstructionOp::swr:
+    case CPU_OP_ADDI:
+    case CPU_OP_LB:
+    case CPU_OP_LH:
+    case CPU_OP_LW:
+    case CPU_OP_LBU:
+    case CPU_OP_LHU:
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
+    case CPU_OP_SB:
+    case CPU_OP_SH:
+    case CPU_OP_SW:
+    case CPU_OP_SWL:
+    case CPU_OP_SWR:
       return true;
 
       // These can fault on the branch address. Perhaps we should move this to the next instruction?
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
-    case InstructionOp::beq:
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
-    case InstructionOp::bne:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
+    case CPU_OP_B:
+    case CPU_OP_BEQ:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
+    case CPU_OP_BNE:
       return false;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (instruction.r.funct)
       {
-        case InstructionFunct::sll:
-        case InstructionFunct::srl:
-        case InstructionFunct::sra:
-        case InstructionFunct::sllv:
-        case InstructionFunct::srlv:
-        case InstructionFunct::srav:
-        case InstructionFunct::and_:
-        case InstructionFunct::or_:
-        case InstructionFunct::xor_:
-        case InstructionFunct::nor:
-        case InstructionFunct::addu:
-        case InstructionFunct::subu:
-        case InstructionFunct::slt:
-        case InstructionFunct::sltu:
-        case InstructionFunct::mfhi:
-        case InstructionFunct::mthi:
-        case InstructionFunct::mflo:
-        case InstructionFunct::mtlo:
-        case InstructionFunct::mult:
-        case InstructionFunct::multu:
-        case InstructionFunct::div:
-        case InstructionFunct::divu:
+        case CPU_FUNCT_SLL:
+        case CPU_FUNCT_SRL:
+        case CPU_FUNCT_SRA:
+        case CPU_FUNCT_SLLV:
+        case CPU_FUNCT_SRLV:
+        case CPU_FUNCT_SRAV:
+        case CPU_FUNCT_AND:
+        case CPU_FUNCT_OR:
+        case CPU_FUNCT_XOR:
+        case CPU_FUNCT_NOR:
+        case CPU_FUNCT_ADDU:
+        case CPU_FUNCT_SUBU:
+        case CPU_FUNCT_SLT:
+        case CPU_FUNCT_SLTU:
+        case CPU_FUNCT_MFHI:
+        case CPU_FUNCT_MTHI:
+        case CPU_FUNCT_MFLO:
+        case CPU_FUNCT_MTLO:
+        case CPU_FUNCT_MULT:
+        case CPU_FUNCT_MULTU:
+        case CPU_FUNCT_DIV:
+        case CPU_FUNCT_DIVU:
           return false;
 
-        case InstructionFunct::jr:
-        case InstructionFunct::jalr:
+        case CPU_FUNCT_JR:
+        case CPU_FUNCT_JALR:
           return true;
 
-        case InstructionFunct::add:
-        case InstructionFunct::sub:
-        case InstructionFunct::syscall:
-        case InstructionFunct::break_:
+        case CPU_FUNCT_ADD:
+        case CPU_FUNCT_SUB:
+        case CPU_FUNCT_SYSCALL:
+        case CPU_FUNCT_BREAK:
         default:
           return true;
       }

@@ -163,7 +163,7 @@ ALWAYS_INLINE_RELEASE PGXP_value* GetPtr(uint32_t addr)
   if ((addr & CPU::DCACHE_LOCATION_MASK) == CPU::DCACHE_LOCATION)
     return &Mem[PGXP_MEM_SCRATCH_OFFSET + ((addr & CPU::DCACHE_OFFSET_MASK) >> 2)];
 
-  const uint32_t paddr = (addr & CPU::PHYSICAL_MEMORY_ADDRESS_MASK);
+  const uint32_t paddr = (addr & CPU_PHYSICAL_MEMORY_ADDRESS_MASK);
   if (paddr < Bus::RAM_MIRROR_END)
     return &Mem[(paddr & Bus::g_ram_mask) >> 2];
   else

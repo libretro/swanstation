@@ -42,6 +42,9 @@
 #                                     an in-memory copy and under PPF patches of versions 1 to 3: every
 #                                     sector, the table of contents, sub-channel Q with an SBI file and
 #                                     files read through ISO 9660, with and without file mappings
+#   bitlayout                         every bit-field of the CPU and GTE registers set alone, against
+#                                     the mask it has on the console; build it with -DMSB_FIRST for
+#                                     a big-endian host (CC and RUN choose the compiler and runner)
 #   image                             a PNG (RGBA and palette), a BMP, a run-length TGA and a JPEG
 #                                     decoded with the decoders texture replacements are loaded
 #                                     with, against the texels each must give
@@ -367,6 +370,15 @@ case "$SUITE" in
       exit 1
     fi
     cat "$WORK/run.log"
+    ;;
+
+  bitlayout)
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" "$TESTS/harness/bitlayout.c" \
+      -o "$WORK/bitlayout"
+    if ! ${RUN:-} "$WORK/bitlayout"; then
+      echo "bitlayout: failed"
+      exit 1
+    fi
     ;;
 
   cdformats)

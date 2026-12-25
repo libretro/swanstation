@@ -67,25 +67,25 @@ ALWAYS_INLINE Segment GetSegmentForAddress(VirtualMemoryAddress address)
     case 0x01: // KUSEG 512M-1024M
     case 0x02: // KUSEG 1024M-1536M
     case 0x03: // KUSEG 1536M-2048M
-      return Segment::KUSEG;
+      return CPU_SEGMENT_KUSEG;
 
     case 0x04: // KSEG0 - physical memory cached
-      return Segment::KSEG0;
+      return CPU_SEGMENT_KSEG0;
 
     case 0x05: // KSEG1 - physical memory uncached
-      return Segment::KSEG1;
+      return CPU_SEGMENT_KSEG1;
 
     case 0x06: // KSEG2
     case 0x07: // KSEG2
     default:
       break;
   }
-  return Segment::KSEG2;
+  return CPU_SEGMENT_KSEG2;
 }
 
 ALWAYS_INLINE PhysicalMemoryAddress VirtualAddressToPhysical(VirtualMemoryAddress address)
 {
-  return (address & PHYSICAL_MEMORY_ADDRESS_MASK);
+  return (address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK);
 }
 
 // defined in bus.cpp - memory access functions which return false if an exception was thrown.

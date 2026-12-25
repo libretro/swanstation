@@ -91,7 +91,7 @@ void Value::Undiscard()
 
 RegisterCache::RegisterCache(CodeGenerator& code_generator) : m_code_generator(code_generator)
 {
-  m_state.guest_reg_order.fill(Reg::count);
+  m_state.guest_reg_order.fill(CPU_REG_COUNT);
 }
 
 RegisterCache::~RegisterCache()
@@ -399,7 +399,7 @@ Value RegisterCache::ReadGuestRegister(Reg guest_reg, bool cache /* = true */, b
                                        HostReg forced_host_reg /* = HostReg_Invalid */)
 {
   // register zero is always zero
-  if (guest_reg == Reg::zero)
+  if (guest_reg == CPU_REG_ZERO)
   {
     // return a scratch value of zero if it's forced
     if (force_host_register)
@@ -500,13 +500,13 @@ Value RegisterCache::ReadGuestRegisterToScratch(Reg guest_reg)
 Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
 {
   // ignore writes to register zero
-  if (guest_reg == Reg::zero)
+  if (guest_reg == CPU_REG_ZERO)
     return std::move(value);
 
   // cancel any load delay delay
   if (m_state.load_delay_register == guest_reg)
   {
-    m_state.load_delay_register = Reg::count;
+    m_state.load_delay_register = CPU_REG_COUNT;
     m_state.load_delay_value.ReleaseAndClear();
   }
 
@@ -552,13 +552,13 @@ Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
 void RegisterCache::WriteGuestRegisterDelayed(Reg guest_reg, Value&& value)
 {
   // ignore writes to register zero
-  if (guest_reg == Reg::zero)
+  if (guest_reg == CPU_REG_ZERO)
     return;
 
   // two load delays in a row? cancel the first one.
   if (guest_reg == m_state.load_delay_register)
   {
-    m_state.load_delay_register = Reg::count;
+    m_state.load_delay_register = CPU_REG_COUNT;
     m_state.load_delay_value.ReleaseAndClear();
   }
 
@@ -584,33 +584,33 @@ void RegisterCache::WriteGuestRegisterDelayed(Reg guest_reg, Value&& value)
 void RegisterCache::UpdateLoadDelay()
 {
   // flush current load delay
-  if (m_state.load_delay_register != Reg::count)
+  if (m_state.load_delay_register != CPU_REG_COUNT)
   {
     // have to clear first because otherwise it'll release the value
     Reg reg = m_state.load_delay_register;
     Value value = std::move(m_state.load_delay_value);
-    m_state.load_delay_register = Reg::count;
+    m_state.load_delay_register = CPU_REG_COUNT;
     WriteGuestRegister(reg, std::move(value));
   }
 
   // next load delay -> load delay
-  if (m_state.next_load_delay_register != Reg::count)
+  if (m_state.next_load_delay_register != CPU_REG_COUNT)
   {
     m_state.load_delay_register = m_state.next_load_delay_register;
     m_state.load_delay_value = std::move(m_state.next_load_delay_value);
-    m_state.next_load_delay_register = Reg::count;
+    m_state.next_load_delay_register = CPU_REG_COUNT;
   }
 }
 
 void RegisterCache::WriteLoadDelayToCPU(bool clear)
 {
   // There shouldn't be a flush at the same time as there's a new load delay.
-  if (m_state.load_delay_register != Reg::count)
+  if (m_state.load_delay_register != CPU_REG_COUNT)
   {
     m_code_generator.EmitStoreInterpreterLoadDelay(m_state.load_delay_register, m_state.load_delay_value);
     if (clear)
     {
-      m_state.load_delay_register = Reg::count;
+      m_state.load_delay_register = CPU_REG_COUNT;
       m_state.load_delay_value.ReleaseAndClear();
     }
   }
@@ -619,7 +619,7 @@ void RegisterCache::WriteLoadDelayToCPU(bool clear)
 void RegisterCache::FlushLoadDelay(bool clear)
 {
 
-  if (m_state.load_delay_register != Reg::count)
+  if (m_state.load_delay_register != CPU_REG_COUNT)
   {
     // if this is an exception exit, write the new value to the CPU register file, but keep it tracked for the next
     // non-exception-raised path. TODO: push/pop whole state would avoid this issue
@@ -627,7 +627,7 @@ void RegisterCache::FlushLoadDelay(bool clear)
 
     if (clear)
     {
-      m_state.load_delay_register = Reg::count;
+      m_state.load_delay_register = CPU_REG_COUNT;
       m_state.load_delay_value.ReleaseAndClear();
     }
   }
@@ -664,7 +664,7 @@ void RegisterCache::InvalidateGuestRegister(Reg guest_reg)
 
 void RegisterCache::InvalidateAllNonDirtyGuestRegisters()
 {
-  for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
+  for (uint8_t reg = 0; reg < static_cast<uint8_t>(CPU_REG_COUNT); reg++)
   {
     Value& cache_value = m_state.guest_reg_state[reg];
     if (cache_value.IsValid() && !cache_value.IsDirty())
@@ -674,13 +674,13 @@ void RegisterCache::InvalidateAllNonDirtyGuestRegisters()
 
 void RegisterCache::FlushAllGuestRegisters(bool invalidate, bool clear_dirty)
 {
-  for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
+  for (uint8_t reg = 0; reg < static_cast<uint8_t>(CPU_REG_COUNT); reg++)
     FlushGuestRegister(static_cast<Reg>(reg), invalidate, clear_dirty);
 }
 
 void RegisterCache::FlushCallerSavedGuestRegisters(bool invalidate, bool clear_dirty)
 {
-  for (uint8_t reg = 0; reg < static_cast<uint8_t>(Reg::count); reg++)
+  for (uint8_t reg = 0; reg < static_cast<uint8_t>(CPU_REG_COUNT); reg++)
   {
     const Value& gr = m_state.guest_reg_state[reg];
     if (!gr.IsInHostRegister() ||
@@ -716,7 +716,7 @@ void RegisterCache::ClearRegisterFromOrder(Reg reg)
       if (count_after > 0)
         std::memmove(&m_state.guest_reg_order[i], &m_state.guest_reg_order[i + 1], sizeof(Reg) * count_after);
       else
-        m_state.guest_reg_order[i] = Reg::count;
+        m_state.guest_reg_order[i] = CPU_REG_COUNT;
 
       m_state.guest_reg_order_count--;
       return;

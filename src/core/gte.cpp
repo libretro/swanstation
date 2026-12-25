@@ -172,7 +172,7 @@ void Reset()
 
 bool DoState(state_wrapper_t* sw)
 {
-  STATE_DO_ARRAY(sw, REGS.r32, NUM_DATA_REGS + NUM_CONTROL_REGS);
+  STATE_DO_ARRAY(sw, REGS.r32, GTE_NUM_DATA_REGS + GTE_NUM_CONTROL_REGS);
   return !sw->error;
 }
 
@@ -321,7 +321,7 @@ void WriteRegister(uint32_t index, uint32_t value)
     case 63: // FLAG
     {
       REGS.FLAG.bits = value & UINT32_C(0x7FFFF000);
-      REGS.FLAG.UpdateError();
+      GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
     }
     break;
 
@@ -512,7 +512,7 @@ static void MulMatVecBuggy(const int16_t M[3][3], const int32_t T[3], const int1
 
 static void Execute_MVMVA(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   // TODO: Remove memcpy..
   int16_t M[3][3];
@@ -572,28 +572,28 @@ static void Execute_MVMVA(Instruction inst)
   switch (inst.mvmva_translation_vector)
   {
     case 0:
-      MulMatVec(M, REGS.TR, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M, REGS.TR, Vx, Vy, Vz, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
       break;
     case 1:
-      MulMatVec(M, REGS.BK, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M, REGS.BK, Vx, Vy, Vz, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
       break;
     case 2:
-      MulMatVecBuggy(M, REGS.FC, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVecBuggy(M, REGS.FC, Vx, Vy, Vz, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
       break;
     default:
-      MulMatVec(M, zero_T, Vx, Vy, Vz, inst.GetShift(), inst.lm);
+      MulMatVec(M, zero_T, Vx, Vy, Vz, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
       break;
   }
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_SQR(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   // 32-bit multiply for speed - 16x16 isn't >32bit, and we know it won't overflow/underflow.
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   REGS.MAC1 = (int32_t(REGS.IR1) * int32_t(REGS.IR1)) >> shift;
   REGS.MAC2 = (int32_t(REGS.IR2) * int32_t(REGS.IR2)) >> shift;
   REGS.MAC3 = (int32_t(REGS.IR3) * int32_t(REGS.IR3)) >> shift;
@@ -603,15 +603,15 @@ static void Execute_SQR(Instruction inst)
   TruncateAndSetIR<2>(REGS.MAC2, lm);
   TruncateAndSetIR<3>(REGS.MAC3, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_OP(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   // Take copies since we overwrite them in each step.
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
   const int32_t D1 = int32_t(REGS.RT[0][0]);
   const int32_t D2 = int32_t(REGS.RT[1][1]);
@@ -626,7 +626,7 @@ static void Execute_OP(Instruction inst)
   TruncateAndSetMACAndIR<2>(int64_t(IR1 * D3) - int64_t(IR3 * D1), shift, lm);
   TruncateAndSetMACAndIR<3>(int64_t(IR2 * D1) - int64_t(IR1 * D2), shift, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
@@ -777,43 +777,43 @@ static void RTPS(const int16_t V[3], uint8_t shift, bool lm, bool last)
 
 static void Execute_RTPS(Instruction inst)
 {
-  REGS.FLAG.Clear();
-  RTPS(REGS.V0, inst.GetShift(), inst.lm, true);
-  REGS.FLAG.UpdateError();
+  REGS.FLAG.bits = 0;
+  RTPS(REGS.V0, GTE_INSTRUCTION_SHIFT(inst), inst.lm, true);
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_RTPT(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   RTPS(REGS.V0, shift, lm, false);
   RTPS(REGS.V1, shift, lm, false);
   RTPS(REGS.V2, shift, lm, true);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_NCLIP(Instruction inst)
 {
   // MAC0 =   SX0*SY1 + SX1*SY2 + SX2*SY0 - SX0*SY2 - SX1*SY0 - SX2*SY1
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   TruncateAndSetMAC<0>(int64_t(REGS.SXY0[0]) * int64_t(REGS.SXY1[1]) + int64_t(REGS.SXY1[0]) * int64_t(REGS.SXY2[1]) +
                          int64_t(REGS.SXY2[0]) * int64_t(REGS.SXY0[1]) - int64_t(REGS.SXY0[0]) * int64_t(REGS.SXY2[1]) -
                          int64_t(REGS.SXY1[0]) * int64_t(REGS.SXY0[1]) - int64_t(REGS.SXY2[0]) * int64_t(REGS.SXY1[1]),
                        0);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_NCLIP_PGXP(Instruction inst)
 {
   if (PGXP::GTE_NCLIP_valid(REGS.dr32[12], REGS.dr32[13], REGS.dr32[14]))
   {
-    REGS.FLAG.Clear();
+    REGS.FLAG.bits = 0;
     REGS.MAC0 = static_cast<int32_t>(PGXP::GTE_NCLIP());
   }
   else
@@ -824,24 +824,24 @@ static void Execute_NCLIP_PGXP(Instruction inst)
 
 static void Execute_AVSZ3(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   const int64_t result = int64_t(REGS.ZSF3) * int32_t(uint32_t(REGS.SZ1) + uint32_t(REGS.SZ2) + uint32_t(REGS.SZ3));
   TruncateAndSetMAC<0>(result, 0);
   SetOTZ(int32_t(result >> 12));
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_AVSZ4(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
   const int64_t result = int64_t(REGS.ZSF4) * int32_t(uint32_t(REGS.SZ0) + uint32_t(REGS.SZ1) + uint32_t(REGS.SZ2) + uint32_t(REGS.SZ3));
   TruncateAndSetMAC<0>(result, 0);
   SetOTZ(int32_t(result >> 12));
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static ALWAYS_INLINE void InterpolateColor(int64_t in_MAC1, int64_t in_MAC2, int64_t in_MAC3, uint8_t shift, bool lm)
@@ -873,25 +873,25 @@ static void NCS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCS(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  NCS(REGS.V0, inst.GetShift(), inst.lm);
+  NCS(REGS.V0, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_NCT(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   NCS(REGS.V0, shift, lm);
   NCS(REGS.V1, shift, lm);
   NCS(REGS.V2, shift, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void NCCS(const int16_t V[3], uint8_t shift, bool lm)
@@ -914,25 +914,25 @@ static void NCCS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCCS(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  NCCS(REGS.V0, inst.GetShift(), inst.lm);
+  NCCS(REGS.V0, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_NCCT(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   NCCS(REGS.V0, shift, lm);
   NCCS(REGS.V1, shift, lm);
   NCCS(REGS.V2, shift, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void NCDS(const int16_t V[3], uint8_t shift, bool lm)
@@ -958,32 +958,32 @@ static void NCDS(const int16_t V[3], uint8_t shift, bool lm)
 
 static void Execute_NCDS(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  NCDS(REGS.V0, inst.GetShift(), inst.lm);
+  NCDS(REGS.V0, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_NCDT(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   NCDS(REGS.V0, shift, lm);
   NCDS(REGS.V1, shift, lm);
   NCDS(REGS.V2, shift, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_CC(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
@@ -998,14 +998,14 @@ static void Execute_CC(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_CDP(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h + LCM*IR) SAR (sf*12)
@@ -1024,7 +1024,7 @@ static void Execute_CDP(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void DPCS(const uint8_t color[3], uint8_t shift, bool lm)
@@ -1044,31 +1044,31 @@ static void DPCS(const uint8_t color[3], uint8_t shift, bool lm)
 
 static void Execute_DPCS(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  DPCS(REGS.RGBC, inst.GetShift(), inst.lm);
+  DPCS(REGS.RGBC, GTE_INSTRUCTION_SHIFT(inst), inst.lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_DPCT(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   for (uint32_t i = 0; i < 3; i++)
     DPCS(REGS.RGB0, shift, lm);
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_DCPL(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // No need to assign these to MAC[1-3], as it'll never overflow.
@@ -1083,14 +1083,14 @@ static void Execute_DCPL(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_INTPL(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // No need to assign these to MAC[1-3], as it'll never overflow.
@@ -1101,14 +1101,14 @@ static void Execute_INTPL(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_GPL(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // [MAC1,MAC2,MAC3] = [MAC1,MAC2,MAC3] SHL (sf*12)       ;<--- for GPL only
@@ -1120,14 +1120,14 @@ static void Execute_GPL(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 static void Execute_GPF(Instruction inst)
 {
-  REGS.FLAG.Clear();
+  REGS.FLAG.bits = 0;
 
-  const uint8_t shift = inst.GetShift();
+  const uint8_t shift = GTE_INSTRUCTION_SHIFT(inst);
   const bool lm = inst.lm;
 
   // [MAC1,MAC2,MAC3] = [0,0,0]                            ;<--- for GPF only
@@ -1139,7 +1139,7 @@ static void Execute_GPF(Instruction inst)
   // Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE], [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]
   PushRGBFromMAC();
 
-  REGS.FLAG.UpdateError();
+  GTE_FLAGS_UPDATE_ERROR(REGS.FLAG);
 }
 
 void ExecuteInstruction(uint32_t inst_bits)

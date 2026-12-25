@@ -83,129 +83,129 @@ bool CodeGenerator::CompileInstruction(const CodeBlockInstruction& cbi)
   switch (cbi.instruction.op)
   {
 #if 1
-    case InstructionOp::ori:
-    case InstructionOp::andi:
-    case InstructionOp::xori:
+    case CPU_OP_ORI:
+    case CPU_OP_ANDI:
+    case CPU_OP_XORI:
       result = Compile_Bitwise(cbi);
       break;
 
-    case InstructionOp::lb:
-    case InstructionOp::lbu:
-    case InstructionOp::lh:
-    case InstructionOp::lhu:
-    case InstructionOp::lw:
+    case CPU_OP_LB:
+    case CPU_OP_LBU:
+    case CPU_OP_LH:
+    case CPU_OP_LHU:
+    case CPU_OP_LW:
       result = Compile_Load(cbi);
       break;
 
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
       result = Compile_LoadLeftRight(cbi);
       break;
 
-    case InstructionOp::swl:
-    case InstructionOp::swr:
+    case CPU_OP_SWL:
+    case CPU_OP_SWR:
       result = Compile_StoreLeftRight(cbi);
       break;
 
-    case InstructionOp::sb:
-    case InstructionOp::sh:
-    case InstructionOp::sw:
+    case CPU_OP_SB:
+    case CPU_OP_SH:
+    case CPU_OP_SW:
       result = Compile_Store(cbi);
       break;
 
-    case InstructionOp::j:
-    case InstructionOp::jal:
-    case InstructionOp::b:
-    case InstructionOp::beq:
-    case InstructionOp::bne:
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
+    case CPU_OP_B:
+    case CPU_OP_BEQ:
+    case CPU_OP_BNE:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
       result = Compile_Branch(cbi);
       break;
 
-    case InstructionOp::addi:
-    case InstructionOp::addiu:
+    case CPU_OP_ADDI:
+    case CPU_OP_ADDIU:
       result = Compile_Add(cbi);
       break;
 
-    case InstructionOp::slti:
-    case InstructionOp::sltiu:
+    case CPU_OP_SLTI:
+    case CPU_OP_SLTIU:
       result = Compile_SetLess(cbi);
       break;
 
-    case InstructionOp::lui:
+    case CPU_OP_LUI:
       result = Compile_lui(cbi);
       break;
 
-    case InstructionOp::cop0:
+    case CPU_OP_COP0:
       result = Compile_cop0(cbi);
       break;
 
-    case InstructionOp::cop2:
-    case InstructionOp::lwc2:
-    case InstructionOp::swc2:
+    case CPU_OP_COP2:
+    case CPU_OP_LWC2:
+    case CPU_OP_SWC2:
       result = Compile_cop2(cbi);
       break;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (cbi.instruction.r.funct)
       {
-        case InstructionFunct::and_:
-        case InstructionFunct::or_:
-        case InstructionFunct::xor_:
-        case InstructionFunct::nor:
+        case CPU_FUNCT_AND:
+        case CPU_FUNCT_OR:
+        case CPU_FUNCT_XOR:
+        case CPU_FUNCT_NOR:
           result = Compile_Bitwise(cbi);
           break;
 
-        case InstructionFunct::sll:
-        case InstructionFunct::srl:
-        case InstructionFunct::sra:
-        case InstructionFunct::sllv:
-        case InstructionFunct::srlv:
-        case InstructionFunct::srav:
+        case CPU_FUNCT_SLL:
+        case CPU_FUNCT_SRL:
+        case CPU_FUNCT_SRA:
+        case CPU_FUNCT_SLLV:
+        case CPU_FUNCT_SRLV:
+        case CPU_FUNCT_SRAV:
           result = Compile_Shift(cbi);
           break;
 
-        case InstructionFunct::mfhi:
-        case InstructionFunct::mflo:
-        case InstructionFunct::mthi:
-        case InstructionFunct::mtlo:
+        case CPU_FUNCT_MFHI:
+        case CPU_FUNCT_MFLO:
+        case CPU_FUNCT_MTHI:
+        case CPU_FUNCT_MTLO:
           result = Compile_MoveHiLo(cbi);
           break;
 
-        case InstructionFunct::add:
-        case InstructionFunct::addu:
+        case CPU_FUNCT_ADD:
+        case CPU_FUNCT_ADDU:
           result = Compile_Add(cbi);
           break;
 
-        case InstructionFunct::sub:
-        case InstructionFunct::subu:
+        case CPU_FUNCT_SUB:
+        case CPU_FUNCT_SUBU:
           result = Compile_Subtract(cbi);
           break;
 
-        case InstructionFunct::mult:
-        case InstructionFunct::multu:
+        case CPU_FUNCT_MULT:
+        case CPU_FUNCT_MULTU:
           result = Compile_Multiply(cbi);
           break;
 
-        case InstructionFunct::div:
+        case CPU_FUNCT_DIV:
           result = Compile_SignedDivide(cbi);
           break;
 
-        case InstructionFunct::divu:
+        case CPU_FUNCT_DIVU:
           result = Compile_Divide(cbi);
           break;
 
-        case InstructionFunct::slt:
-        case InstructionFunct::sltu:
+        case CPU_FUNCT_SLT:
+        case CPU_FUNCT_SLTU:
           result = Compile_SetLess(cbi);
           break;
 
-        case InstructionFunct::jr:
-        case InstructionFunct::jalr:
-        case InstructionFunct::syscall:
-        case InstructionFunct::break_:
+        case CPU_FUNCT_JR:
+        case CPU_FUNCT_JALR:
+        case CPU_FUNCT_SYSCALL:
+        case CPU_FUNCT_BREAK:
           result = Compile_Branch(cbi);
           break;
 
@@ -904,7 +904,7 @@ void CodeGenerator::GenerateExceptionExit(const CodeBlockInstruction& cbi, Excep
                                           Condition condition /* = Condition::Always */)
 {
   const Value CAUSE_bits = Value::FromConstantU32(
-    Cop0Registers::CAUSE::MakeValueForException(excode, cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n));
+    CPU_COP0_CAUSE_FOR_EXCEPTION(excode, cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n));
 
   if (condition == Condition::Always)
   {
@@ -1114,7 +1114,7 @@ Value CodeGenerator::GetCurrentInstructionPC(uint32_t offset /* = 0 */)
 void CodeGenerator::WriteNewPC(const Value& value, bool commit)
 {
   // TODO: This _could_ be moved into the register cache, but would it gain anything?
-  EmitStoreGuestRegister(Reg::pc, value);
+  EmitStoreGuestRegister(CPU_REG_PC, value);
   if (commit)
   {
     m_pc_valid = value.IsConstant();
@@ -1173,15 +1173,15 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
   SpeculativeValue spec_lhs, spec_rhs;
   SpeculativeValue spec_value;
 
-  if (op != InstructionOp::funct)
+  if (op != CPU_OP_FUNCT)
   {
     // rt <- rs op zext(imm)
     lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-    rhs = Value::FromConstantU32(cbi.instruction.i.imm_zext32());
+    rhs = Value::FromConstantU32(CPU_INSTRUCTION_IMM_ZEXT32(cbi.instruction));
     dest = cbi.instruction.i.rt;
 
     spec_lhs = SpeculativeReadReg(cbi.instruction.i.rs);
-    spec_rhs = cbi.instruction.i.imm_zext32();
+    spec_rhs = CPU_INSTRUCTION_IMM_ZEXT32(cbi.instruction);
   }
   else
   {
@@ -1196,7 +1196,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
   Value result;
   switch (cbi.instruction.op)
   {
-    case InstructionOp::ori:
+    case CPU_OP_ORI:
     {
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_ORI, Value::FromConstantU32(cbi.instruction.bits), lhs);
@@ -1207,7 +1207,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::andi:
+    case CPU_OP_ANDI:
     {
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_ANDI, Value::FromConstantU32(cbi.instruction.bits), lhs);
@@ -1218,7 +1218,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::xori:
+    case CPU_OP_XORI:
     {
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_XORI, Value::FromConstantU32(cbi.instruction.bits), lhs);
@@ -1229,11 +1229,11 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (cbi.instruction.r.funct)
       {
-        case InstructionFunct::or_:
+        case CPU_FUNCT_OR:
         {
           if (g_settings.UsingPGXPCPUMode())
             EmitFunctionCall(nullptr, &PGXP::CPU_OR_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
@@ -1244,7 +1244,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         }
         break;
 
-        case InstructionFunct::and_:
+        case CPU_FUNCT_AND:
         {
           if (g_settings.UsingPGXPCPUMode())
             EmitFunctionCall(nullptr, &PGXP::CPU_AND_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
@@ -1255,7 +1255,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         }
         break;
 
-        case InstructionFunct::xor_:
+        case CPU_FUNCT_XOR:
         {
           if (g_settings.UsingPGXPCPUMode())
             EmitFunctionCall(nullptr, &PGXP::CPU_XOR_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
@@ -1266,7 +1266,7 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
         }
         break;
 
-        case InstructionFunct::nor:
+        case CPU_FUNCT_NOR:
         {
           if (g_settings.UsingPGXPCPUMode())
             EmitFunctionCall(nullptr, &PGXP::CPU_NOR, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
@@ -1303,7 +1303,7 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
   SpeculativeValue rt_spec = SpeculativeReadReg(cbi.instruction.r.rt);
   Value shamt;
   SpeculativeValue shamt_spec;
-  if (funct == InstructionFunct::sll || funct == InstructionFunct::srl || funct == InstructionFunct::sra)
+  if (funct == CPU_FUNCT_SLL || funct == CPU_FUNCT_SRL || funct == CPU_FUNCT_SRA)
   {
     // rd <- rt op shamt
     shamt = Value::FromConstantU32(cbi.instruction.r.shamt);
@@ -1320,14 +1320,14 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
   SpeculativeValue result_spec;
   switch (cbi.instruction.r.funct)
   {
-    case InstructionFunct::sll:
-    case InstructionFunct::sllv:
+    case CPU_FUNCT_SLL:
+    case CPU_FUNCT_SLLV:
     {
       if (g_settings.UsingPGXPCPUMode())
       {
-        if (cbi.instruction.r.funct == InstructionFunct::sll)
+        if (cbi.instruction.r.funct == CPU_FUNCT_SLL)
           EmitFunctionCall(nullptr, &PGXP::CPU_SLL, Value::FromConstantU32(cbi.instruction.bits), rt);
-        else // if (cbi.instruction.r.funct == InstructionFunct::sllv)
+        else // if (cbi.instruction.r.funct == CPU_FUNCT_SLLV)
           EmitFunctionCall(nullptr, &PGXP::CPU_SLLV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
       }
 
@@ -1337,14 +1337,14 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionFunct::srl:
-    case InstructionFunct::srlv:
+    case CPU_FUNCT_SRL:
+    case CPU_FUNCT_SRLV:
     {
       if (g_settings.UsingPGXPCPUMode())
       {
-        if (cbi.instruction.r.funct == InstructionFunct::srl)
+        if (cbi.instruction.r.funct == CPU_FUNCT_SRL)
           EmitFunctionCall(nullptr, &PGXP::CPU_SRL, Value::FromConstantU32(cbi.instruction.bits), rt);
-        else // if (cbi.instruction.r.funct == InstructionFunct::srlv)
+        else // if (cbi.instruction.r.funct == CPU_FUNCT_SRLV)
           EmitFunctionCall(nullptr, &PGXP::CPU_SRLV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
       }
 
@@ -1354,14 +1354,14 @@ bool CodeGenerator::Compile_Shift(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionFunct::sra:
-    case InstructionFunct::srav:
+    case CPU_FUNCT_SRA:
+    case CPU_FUNCT_SRAV:
     {
       if (g_settings.UsingPGXPCPUMode())
       {
-        if (cbi.instruction.r.funct == InstructionFunct::sra)
+        if (cbi.instruction.r.funct == CPU_FUNCT_SRA)
           EmitFunctionCall(nullptr, &PGXP::CPU_SRA, Value::FromConstantU32(cbi.instruction.bits), rt);
-        else // if (cbi.instruction.r.funct == InstructionFunct::srav)
+        else // if (cbi.instruction.r.funct == CPU_FUNCT_SRAV)
           EmitFunctionCall(nullptr, &PGXP::CPU_SRAV, Value::FromConstantU32(cbi.instruction.bits), rt, shamt);
       }
 
@@ -1388,22 +1388,22 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
 
   // rt <- mem[rs + sext(imm)]
   Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+  Value offset = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
   Value address = AddValues(base, offset, false);
 
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   SpeculativeValue value_spec;
   if (address_spec)
-    address_spec = *address_spec + cbi.instruction.i.imm_sext32();
+    address_spec = *address_spec + CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
 
   Value result;
   switch (cbi.instruction.op)
   {
-    case InstructionOp::lb:
-    case InstructionOp::lbu:
+    case CPU_OP_LB:
+    case CPU_OP_LBU:
     {
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_8);
-      ConvertValueSizeInPlace(&result, RegSize_32, (cbi.instruction.op == InstructionOp::lb));
+      ConvertValueSizeInPlace(&result, RegSize_32, (cbi.instruction.op == CPU_OP_LB));
       if (g_settings.gpu_pgxp_enable)
         EmitFunctionCall(nullptr, PGXP::CPU_LBx, Value::FromConstantU32(cbi.instruction.bits), result, address);
 
@@ -1416,11 +1416,11 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::lh:
-    case InstructionOp::lhu:
+    case CPU_OP_LH:
+    case CPU_OP_LHU:
     {
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_16);
-      ConvertValueSizeInPlace(&result, RegSize_32, (cbi.instruction.op == InstructionOp::lh));
+      ConvertValueSizeInPlace(&result, RegSize_32, (cbi.instruction.op == CPU_OP_LH));
 
       if (g_settings.gpu_pgxp_enable)
         EmitFunctionCall(nullptr, PGXP::CPU_LHx, Value::FromConstantU32(cbi.instruction.bits), result, address);
@@ -1434,7 +1434,7 @@ bool CodeGenerator::Compile_Load(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::lw:
+    case CPU_OP_LW:
     {
       result = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_32);
       if (g_settings.gpu_pgxp_enable)
@@ -1462,18 +1462,18 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
 
   // mem[rs + sext(imm)] <- rt
   Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+  Value offset = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
   Value address = AddValues(base, offset, false);
   Value value = m_register_cache.ReadGuestRegister(cbi.instruction.i.rt);
 
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   SpeculativeValue value_spec = SpeculativeReadReg(cbi.instruction.i.rt);
   if (address_spec)
-    address_spec = *address_spec + cbi.instruction.i.imm_sext32();
+    address_spec = *address_spec + CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
 
   switch (cbi.instruction.op)
   {
-    case InstructionOp::sb:
+    case CPU_OP_SB:
     {
       if (g_settings.gpu_pgxp_enable)
       {
@@ -1504,7 +1504,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::sh:
+    case CPU_OP_SH:
     {
       if (g_settings.gpu_pgxp_enable)
       {
@@ -1535,7 +1535,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionOp::sw:
+    case CPU_OP_SW:
     {
       if (g_settings.gpu_pgxp_enable)
         EmitFunctionCall(nullptr, PGXP::CPU_SW, Value::FromConstantU32(cbi.instruction.bits), value, address);
@@ -1556,7 +1556,7 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
   if (address_spec)
   {
     const CPU::Segment seg = GetSegmentForAddress(*address_spec);
-    if (seg == Segment::KUSEG || seg == Segment::KSEG0 || seg == Segment::KSEG1)
+    if (seg == CPU_SEGMENT_KUSEG || seg == CPU_SEGMENT_KSEG0 || seg == CPU_SEGMENT_KSEG1)
     {
       const PhysicalMemoryAddress phys_addr = VirtualAddressToPhysical(*address_spec);
       const PhysicalMemoryAddress block_start = VirtualAddressToPhysical(m_block->GetPC());
@@ -1579,13 +1579,13 @@ bool CodeGenerator::Compile_LoadLeftRight(const CodeBlockInstruction& cbi)
   InstructionPrologue(cbi, 1);
 
   Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+  Value offset = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
   Value address = AddValues(base, offset, false);
   base.ReleaseAndClear();
 
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   if (address_spec)
-    address_spec = *address_spec + cbi.instruction.i.imm_sext32();
+    address_spec = *address_spec + CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
 
   Value shift = ShlValues(AndValues(address, Value::FromConstantU32(3)), Value::FromConstantU32(3)); // * 8
   address = AndValues(address, Value::FromConstantU32(~uint32_t(3)));
@@ -1615,7 +1615,7 @@ bool CodeGenerator::Compile_LoadLeftRight(const CodeBlockInstruction& cbi)
   }
 
   Value mem;
-  if (cbi.instruction.op == InstructionOp::lwl)
+  if (cbi.instruction.op == CPU_OP_LWL)
   {
     Value lhs = ShrValues(Value::FromConstantU32(0x00FFFFFF), shift);
     AndValueInPlace(lhs, value);
@@ -1656,7 +1656,7 @@ bool CodeGenerator::Compile_StoreLeftRight(const CodeBlockInstruction& cbi)
   InstructionPrologue(cbi, 1);
 
   Value base = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-  Value offset = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+  Value offset = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
   Value address = AddValues(base, offset, false);
   base.ReleaseAndClear();
 
@@ -1664,7 +1664,7 @@ bool CodeGenerator::Compile_StoreLeftRight(const CodeBlockInstruction& cbi)
   SpeculativeValue address_spec = SpeculativeReadReg(cbi.instruction.i.rs);
   if (address_spec)
   {
-    address_spec = *address_spec + cbi.instruction.i.imm_sext32();
+    address_spec = *address_spec + CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
     SpeculativeWriteMemory(*address_spec & ~3u, std::nullopt);
   }
 
@@ -1672,7 +1672,7 @@ bool CodeGenerator::Compile_StoreLeftRight(const CodeBlockInstruction& cbi)
   address = AndValues(address, Value::FromConstantU32(~uint32_t(3)));
 
   Value mem;
-  if (cbi.instruction.op == InstructionOp::swl)
+  if (cbi.instruction.op == CPU_OP_SWL)
   {
     Value mask = ShlValues(Value::FromConstantU32(0xFFFFFF00), shift);
     mem = EmitLoadGuestMemory(cbi, address, address_spec, RegSize_32);
@@ -1715,9 +1715,9 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
 
   switch (cbi.instruction.r.funct)
   {
-    case InstructionFunct::mfhi:
+    case CPU_FUNCT_MFHI:
     {
-      Value hi = m_register_cache.ReadGuestRegister(Reg::hi);
+      Value hi = m_register_cache.ReadGuestRegister(CPU_REG_HI);
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_MFHI, Value::FromConstantU32(cbi.instruction.bits), hi);
 
@@ -1726,19 +1726,19 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionFunct::mthi:
+    case CPU_FUNCT_MTHI:
     {
       Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_MTHI, Value::FromConstantU32(cbi.instruction.bits), rs);
 
-      m_register_cache.WriteGuestRegister(Reg::hi, std::move(rs));
+      m_register_cache.WriteGuestRegister(CPU_REG_HI, std::move(rs));
     }
     break;
 
-    case InstructionFunct::mflo:
+    case CPU_FUNCT_MFLO:
     {
-      Value lo = m_register_cache.ReadGuestRegister(Reg::lo);
+      Value lo = m_register_cache.ReadGuestRegister(CPU_REG_LO);
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_MFLO, Value::FromConstantU32(cbi.instruction.bits), lo);
 
@@ -1747,13 +1747,13 @@ bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
     }
     break;
 
-    case InstructionFunct::mtlo:
+    case CPU_FUNCT_MTLO:
     {
       Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
       if (g_settings.UsingPGXPCPUMode())
         EmitFunctionCall(nullptr, &PGXP::CPU_MTLO, Value::FromConstantU32(cbi.instruction.bits), rs);
 
-      m_register_cache.WriteGuestRegister(Reg::lo, std::move(rs));
+      m_register_cache.WriteGuestRegister(CPU_REG_LO, std::move(rs));
     }
     break;
 
@@ -1770,8 +1770,8 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
   InstructionPrologue(cbi, 1);
 
   const bool check_overflow =
-    (cbi.instruction.op == InstructionOp::addi ||
-     (cbi.instruction.op == InstructionOp::funct && cbi.instruction.r.funct == InstructionFunct::add));
+    (cbi.instruction.op == CPU_OP_ADDI ||
+     (cbi.instruction.op == CPU_OP_FUNCT && cbi.instruction.r.funct == CPU_FUNCT_ADD));
 
   Value lhs, rhs;
   Reg lhs_src;
@@ -1780,21 +1780,21 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
 
   switch (cbi.instruction.op)
   {
-    case InstructionOp::addi:
-    case InstructionOp::addiu:
+    case CPU_OP_ADDI:
+    case CPU_OP_ADDIU:
     {
       // rt <- rs + sext(imm)
       dest = cbi.instruction.i.rt;
       lhs_src = cbi.instruction.i.rs;
       lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs);
-      rhs = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+      rhs = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
 
       lhs_spec = SpeculativeReadReg(cbi.instruction.i.rs);
-      rhs_spec = cbi.instruction.i.imm_sext32();
+      rhs_spec = CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
     }
     break;
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       dest = cbi.instruction.r.rd;
       lhs_src = cbi.instruction.r.rs;
@@ -1817,7 +1817,7 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
   }
   else if (g_settings.UsingPGXPCPUMode())
   {
-    if (cbi.instruction.op != InstructionOp::funct)
+    if (cbi.instruction.op != CPU_OP_FUNCT)
       EmitFunctionCall(nullptr, &PGXP::CPU_ADDI, Value::FromConstantU32(cbi.instruction.bits), lhs);
     else
       EmitFunctionCall(nullptr, &PGXP::CPU_ADD, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
@@ -1825,7 +1825,7 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
 
   Value result = AddValues(lhs, rhs, check_overflow);
   if (check_overflow)
-    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
+    GenerateExceptionExit(cbi, CPU_EXCEPTION_OV, Condition::Overflow);
 
   m_register_cache.WriteGuestRegister(dest, std::move(result));
 
@@ -1842,7 +1842,7 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
 
-  const bool check_overflow = (cbi.instruction.r.funct == InstructionFunct::sub);
+  const bool check_overflow = (cbi.instruction.r.funct == CPU_FUNCT_SUB);
 
   Value lhs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
   Value rhs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
@@ -1855,7 +1855,7 @@ bool CodeGenerator::Compile_Subtract(const CodeBlockInstruction& cbi)
 
   Value result = SubValues(lhs, rhs, check_overflow);
   if (check_overflow)
-    GenerateExceptionExit(cbi, Exception::Ov, Condition::Overflow);
+    GenerateExceptionExit(cbi, CPU_EXCEPTION_OV, Condition::Overflow);
 
   m_register_cache.WriteGuestRegister(cbi.instruction.r.rd, std::move(result));
 
@@ -1872,7 +1872,7 @@ bool CodeGenerator::Compile_Multiply(const CodeBlockInstruction& cbi)
 {
   InstructionPrologue(cbi, 1);
 
-  const bool signed_multiply = (cbi.instruction.r.funct == InstructionFunct::mult);
+  const bool signed_multiply = (cbi.instruction.r.funct == CPU_FUNCT_MULT);
   Value rs = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
   Value rt = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
   if (g_settings.UsingPGXPCPUMode())
@@ -1884,8 +1884,8 @@ bool CodeGenerator::Compile_Multiply(const CodeBlockInstruction& cbi)
   std::pair<Value, Value> result = MulValues(rs, rt, signed_multiply);
   rs.ReleaseAndClear();
   rt.ReleaseAndClear();
-  m_register_cache.WriteGuestRegister(Reg::hi, std::move(result.first));
-  m_register_cache.WriteGuestRegister(Reg::lo, std::move(result.second));
+  m_register_cache.WriteGuestRegister(CPU_REG_HI, std::move(result.first));
+  m_register_cache.WriteGuestRegister(CPU_REG_LO, std::move(result.second));
 
   InstructionEpilogue(cbi);
   return true;
@@ -1947,16 +1947,16 @@ bool CodeGenerator::Compile_Divide(const CodeBlockInstruction& cbi)
   if (num.IsConstant() && denom.IsConstant())
   {
     const auto [lo, hi] = MIPSDivide(static_cast<uint32_t>(num.constant_value), static_cast<uint32_t>(denom.constant_value));
-    m_register_cache.WriteGuestRegister(Reg::lo, Value::FromConstantU32(lo));
-    m_register_cache.WriteGuestRegister(Reg::hi, Value::FromConstantU32(hi));
+    m_register_cache.WriteGuestRegister(CPU_REG_LO, Value::FromConstantU32(lo));
+    m_register_cache.WriteGuestRegister(CPU_REG_HI, Value::FromConstantU32(hi));
   }
   else
   {
     Value num_reg = GetValueInHostRegister(num, false);
     Value denom_reg = GetValueInHostRegister(denom, false);
 
-    m_register_cache.InvalidateGuestRegister(Reg::lo);
-    m_register_cache.InvalidateGuestRegister(Reg::hi);
+    m_register_cache.InvalidateGuestRegister(CPU_REG_LO);
+    m_register_cache.InvalidateGuestRegister(CPU_REG_HI);
 
     Value lo = m_register_cache.AllocateScratch(RegSize_32);
     Value hi = m_register_cache.AllocateScratch(RegSize_32);
@@ -1987,8 +1987,8 @@ bool CodeGenerator::Compile_Divide(const CodeBlockInstruction& cbi)
     EmitBindLabel(&done);
 
     m_register_cache.UninhibitAllocation();
-    m_register_cache.WriteGuestRegister(Reg::lo, std::move(lo));
-    m_register_cache.WriteGuestRegister(Reg::hi, std::move(hi));
+    m_register_cache.WriteGuestRegister(CPU_REG_LO, std::move(lo));
+    m_register_cache.WriteGuestRegister(CPU_REG_HI, std::move(hi));
   }
 
   InstructionEpilogue(cbi);
@@ -2008,16 +2008,16 @@ bool CodeGenerator::Compile_SignedDivide(const CodeBlockInstruction& cbi)
   if (num.IsConstant() && denom.IsConstant())
   {
     const auto [lo, hi] = MIPSDivide(num.GetS32ConstantValue(), denom.GetS32ConstantValue());
-    m_register_cache.WriteGuestRegister(Reg::lo, Value::FromConstantU32(static_cast<uint32_t>(lo)));
-    m_register_cache.WriteGuestRegister(Reg::hi, Value::FromConstantU32(static_cast<uint32_t>(hi)));
+    m_register_cache.WriteGuestRegister(CPU_REG_LO, Value::FromConstantU32(static_cast<uint32_t>(lo)));
+    m_register_cache.WriteGuestRegister(CPU_REG_HI, Value::FromConstantU32(static_cast<uint32_t>(hi)));
   }
   else
   {
     Value num_reg = GetValueInHostRegister(num, false);
     Value denom_reg = GetValueInHostRegister(denom, false);
 
-    m_register_cache.InvalidateGuestRegister(Reg::lo);
-    m_register_cache.InvalidateGuestRegister(Reg::hi);
+    m_register_cache.InvalidateGuestRegister(CPU_REG_LO);
+    m_register_cache.InvalidateGuestRegister(CPU_REG_HI);
 
     Value lo = m_register_cache.AllocateScratch(RegSize_32);
     Value hi = m_register_cache.AllocateScratch(RegSize_32);
@@ -2073,8 +2073,8 @@ bool CodeGenerator::Compile_SignedDivide(const CodeBlockInstruction& cbi)
     EmitBindLabel(&done);
 
     m_register_cache.UninhibitAllocation();
-    m_register_cache.WriteGuestRegister(Reg::lo, std::move(lo));
-    m_register_cache.WriteGuestRegister(Reg::hi, std::move(hi));
+    m_register_cache.WriteGuestRegister(CPU_REG_LO, std::move(lo));
+    m_register_cache.WriteGuestRegister(CPU_REG_HI, std::move(hi));
   }
 
   InstructionEpilogue(cbi);
@@ -2086,20 +2086,20 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
   InstructionPrologue(cbi, 1);
 
   const bool signed_comparison =
-    (cbi.instruction.op == InstructionOp::slti ||
-     (cbi.instruction.op == InstructionOp::funct && cbi.instruction.r.funct == InstructionFunct::slt));
+    (cbi.instruction.op == CPU_OP_SLTI ||
+     (cbi.instruction.op == CPU_OP_FUNCT && cbi.instruction.r.funct == CPU_FUNCT_SLT));
 
   Reg dest;
   Value lhs, rhs;
   SpeculativeValue lhs_spec, rhs_spec;
-  if (cbi.instruction.op == InstructionOp::slti || cbi.instruction.op == InstructionOp::sltiu)
+  if (cbi.instruction.op == CPU_OP_SLTI || cbi.instruction.op == CPU_OP_SLTIU)
   {
     // rt <- rs < {z,s}ext(imm)
     dest = cbi.instruction.i.rt;
     lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs, true, true);
-    rhs = Value::FromConstantU32(cbi.instruction.i.imm_sext32());
+    rhs = Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction));
     lhs_spec = SpeculativeReadReg(cbi.instruction.i.rs);
-    rhs_spec = cbi.instruction.i.imm_sext32();
+    rhs_spec = CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
 
     // flush the old value which might free up a register
     if (dest != cbi.instruction.r.rs)
@@ -2121,13 +2121,13 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
 
   if (g_settings.UsingPGXPCPUMode())
   {
-    if (cbi.instruction.op == InstructionOp::slti)
+    if (cbi.instruction.op == CPU_OP_SLTI)
       EmitFunctionCall(nullptr, &PGXP::CPU_SLTI, Value::FromConstantU32(cbi.instruction.bits), lhs);
-    else if (cbi.instruction.op == InstructionOp::sltiu)
+    else if (cbi.instruction.op == CPU_OP_SLTIU)
       EmitFunctionCall(nullptr, &PGXP::CPU_SLTIU, Value::FromConstantU32(cbi.instruction.bits), lhs);
-    else if (cbi.instruction.r.funct == InstructionFunct::slt)
+    else if (cbi.instruction.r.funct == CPU_FUNCT_SLT)
       EmitFunctionCall(nullptr, &PGXP::CPU_SLT, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
-    else // if (cbi.instruction.r.funct == InstructionFunct::sltu)
+    else // if (cbi.instruction.r.funct == CPU_FUNCT_SLTU)
       EmitFunctionCall(nullptr, &PGXP::CPU_SLTU, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
   }
 
@@ -2159,7 +2159,7 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 
     // ensure the lr register is flushed, since we want it's correct value after the branch
     // we don't want to invalidate it yet because of "jalr r0, r0", branch_target could be the lr_reg.
-    if (lr_reg != Reg::count && lr_reg != Reg::zero)
+    if (lr_reg != CPU_REG_COUNT && lr_reg != CPU_REG_ZERO)
       m_register_cache.FlushGuestRegister(lr_reg, false, true);
 
     // compute return address, which is also set as the new pc when the branch isn't taken
@@ -2223,7 +2223,7 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
     }
 
     // save the old PC if we want to
-    if (lr_reg != Reg::count && lr_reg != Reg::zero)
+    if (lr_reg != CPU_REG_COUNT && lr_reg != CPU_REG_ZERO)
     {
       // Can't cache because we have two branches. Load delay cancel is due to the immediate flush afterwards,
       // if we don't cancel it, at the end of the instruction the value we write can be overridden.
@@ -2263,7 +2263,7 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       EmitStoreCPUStructField(offsetof(State, cop0_regs.BadVaddr), branch_target);
       EmitFunctionCall(
         nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException),
-        Value::FromConstantU32(Cop0Registers::CAUSE::MakeValueForException(Exception::AdEL, false, false, 0)),
+        Value::FromConstantU32(CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_ADEL, false, false, 0)),
         branch_target);
       EmitExceptionExit();
       SwitchToNearCode();
@@ -2387,32 +2387,32 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
   // This depends on the form of the instruction.
   switch (cbi.instruction.op)
   {
-    case InstructionOp::j:
-    case InstructionOp::jal:
+    case CPU_OP_J:
+    case CPU_OP_JAL:
     {
       // npc = (pc & 0xF0000000) | (target << 2)
       Value branch_target = OrValues(AndValues(CalculatePC(), Value::FromConstantU32(0xF0000000)),
                                      Value::FromConstantU32(cbi.instruction.j.target << 2));
 
       return DoBranch(Condition::Always, Value(), Value(),
-                      (cbi.instruction.op == InstructionOp::jal) ? Reg::ra : Reg::count, std::move(branch_target));
+                      (cbi.instruction.op == CPU_OP_JAL) ? CPU_REG_RA : CPU_REG_COUNT, std::move(branch_target));
     }
 
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
-      if (cbi.instruction.r.funct == InstructionFunct::jr || cbi.instruction.r.funct == InstructionFunct::jalr)
+      if (cbi.instruction.r.funct == CPU_FUNCT_JR || cbi.instruction.r.funct == CPU_FUNCT_JALR)
       {
         // npc = rs, link to rt
         Value branch_target = m_register_cache.ReadGuestRegister(cbi.instruction.r.rs);
         return DoBranch(Condition::Always, Value(), Value(),
-                        (cbi.instruction.r.funct == InstructionFunct::jalr) ? cbi.instruction.r.rd : Reg::count,
+                        (cbi.instruction.r.funct == CPU_FUNCT_JALR) ? cbi.instruction.r.rd : CPU_REG_COUNT,
                         std::move(branch_target));
       }
-      else if (cbi.instruction.r.funct == InstructionFunct::syscall ||
-               cbi.instruction.r.funct == InstructionFunct::break_)
+      else if (cbi.instruction.r.funct == CPU_FUNCT_SYSCALL ||
+               cbi.instruction.r.funct == CPU_FUNCT_BREAK)
       {
         const Exception excode =
-          (cbi.instruction.r.funct == InstructionFunct::syscall) ? Exception::Syscall : Exception::BP;
+          (cbi.instruction.r.funct == CPU_FUNCT_SYSCALL) ? CPU_EXCEPTION_SYSCALL : CPU_EXCEPTION_BP;
         GenerateExceptionExit(cbi, excode);
         InstructionEpilogue(cbi);
         return true;
@@ -2420,50 +2420,50 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       return false;
     }
 
-    case InstructionOp::beq:
-    case InstructionOp::bne:
+    case CPU_OP_BEQ:
+    case CPU_OP_BNE:
     {
       // npc = pc + (sext(imm) << 2)
-      Value branch_target = CalculatePC(cbi.instruction.i.imm_sext32() << 2);
+      Value branch_target = CalculatePC(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction) << 2);
 
       // beq zero, zero, addr -> unconditional branch
-      if (cbi.instruction.op == InstructionOp::beq && cbi.instruction.i.rs == Reg::zero &&
-          cbi.instruction.i.rt == Reg::zero)
+      if (cbi.instruction.op == CPU_OP_BEQ && cbi.instruction.i.rs == CPU_REG_ZERO &&
+          cbi.instruction.i.rt == CPU_REG_ZERO)
       {
-        return DoBranch(Condition::Always, Value(), Value(), Reg::count, std::move(branch_target));
+        return DoBranch(Condition::Always, Value(), Value(), CPU_REG_COUNT, std::move(branch_target));
       }
       else
       {
         // branch <- rs op rt
         Value lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs, true, true);
         Value rhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rt);
-        const Condition condition = (cbi.instruction.op == InstructionOp::beq) ? Condition::Equal : Condition::NotEqual;
-        return DoBranch(condition, lhs, rhs, Reg::count, std::move(branch_target));
+        const Condition condition = (cbi.instruction.op == CPU_OP_BEQ) ? Condition::Equal : Condition::NotEqual;
+        return DoBranch(condition, lhs, rhs, CPU_REG_COUNT, std::move(branch_target));
       }
     }
 
-    case InstructionOp::bgtz:
-    case InstructionOp::blez:
+    case CPU_OP_BGTZ:
+    case CPU_OP_BLEZ:
     {
       // npc = pc + (sext(imm) << 2)
-      Value branch_target = CalculatePC(cbi.instruction.i.imm_sext32() << 2);
+      Value branch_target = CalculatePC(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction) << 2);
 
       // branch <- rs op 0
       Value lhs = m_register_cache.ReadGuestRegister(cbi.instruction.i.rs, true, true);
 
       const Condition condition =
-        (cbi.instruction.op == InstructionOp::bgtz) ? Condition::Greater : Condition::LessEqual;
-      return DoBranch(condition, lhs, Value::FromConstantU32(0), Reg::count, std::move(branch_target));
+        (cbi.instruction.op == CPU_OP_BGTZ) ? Condition::Greater : Condition::LessEqual;
+      return DoBranch(condition, lhs, Value::FromConstantU32(0), CPU_REG_COUNT, std::move(branch_target));
     }
 
-    case InstructionOp::b:
+    case CPU_OP_B:
     {
       // npc = pc + (sext(imm) << 2)
-      Value branch_target = CalculatePC(cbi.instruction.i.imm_sext32() << 2);
+      Value branch_target = CalculatePC(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction) << 2);
 
-      const uint8_t rt = static_cast<uint8_t>(cbi.instruction.i.rt.GetValue());
+      const uint8_t rt = static_cast<uint8_t>(cbi.instruction.i.rt);
       const bool bgez = static_cast<bool>(rt & uint8_t(1));
-      const Condition condition = (bgez && cbi.instruction.r.rs == Reg::zero) ?
+      const Condition condition = (bgez && cbi.instruction.r.rs == CPU_REG_ZERO) ?
                                     Condition::Always :
                                     (bgez ? Condition::PositiveOrZero : Condition::Negative);
       const bool link = (rt & uint8_t(0x1E)) == uint8_t(0x10);
@@ -2476,11 +2476,11 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       // The return address is always written if link is set, regardless of whether the branch is taken.
       if (link)
       {
-        EmitCancelInterpreterLoadDelayForReg(Reg::ra);
-        m_register_cache.WriteGuestRegister(Reg::ra, CalculatePC(4));
+        EmitCancelInterpreterLoadDelayForReg(CPU_REG_RA);
+        m_register_cache.WriteGuestRegister(CPU_REG_RA, CalculatePC(4));
       }
 
-      return DoBranch(condition, lhs, Value(), Reg::count, std::move(branch_target));
+      return DoBranch(condition, lhs, Value(), CPU_REG_COUNT, std::move(branch_target));
     }
 
     default:
@@ -2496,7 +2496,7 @@ bool CodeGenerator::Compile_lui(const CodeBlockInstruction& cbi)
     EmitFunctionCall(nullptr, &PGXP::CPU_LUI, Value::FromConstantU32(cbi.instruction.bits));
 
   // rt <- (imm << 16)
-  const uint32_t value = cbi.instruction.i.imm_zext32() << 16;
+  const uint32_t value = CPU_INSTRUCTION_IMM_ZEXT32(cbi.instruction) << 16;
   m_register_cache.WriteGuestRegister(cbi.instruction.i.rt, Value::FromConstantU32(value));
   SpeculativeWriteReg(cbi.instruction.i.rt, value);
 
@@ -2506,66 +2506,66 @@ bool CodeGenerator::Compile_lui(const CodeBlockInstruction& cbi)
 
 bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
 {
-  if (cbi.instruction.cop.IsCommonInstruction())
+  if (CPU_INSTRUCTION_IS_COP_COMMON(cbi.instruction))
   {
-    switch (cbi.instruction.cop.CommonOp())
+    switch (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction))
     {
-      case CopCommonInstruction::mfcn:
-      case CopCommonInstruction::mtcn:
+      case CPU_COP_MFCN:
+      case CPU_COP_MTCN:
       {
         uint32_t offset;
         uint32_t write_mask = UINT32_C(0xFFFFFFFF);
 
-        const Cop0Reg reg = static_cast<Cop0Reg>(cbi.instruction.r.rd.GetValue());
+        const Cop0Reg reg = static_cast<Cop0Reg>(cbi.instruction.r.rd);
         switch (reg)
         {
-          case Cop0Reg::BPC:
+          case CPU_COP0_REG_BPC:
             offset = offsetof(State, cop0_regs.BPC);
             break;
 
-          case Cop0Reg::BPCM:
+          case CPU_COP0_REG_BPCM:
             offset = offsetof(State, cop0_regs.BPCM);
             break;
 
-          case Cop0Reg::BDA:
+          case CPU_COP0_REG_BDA:
             offset = offsetof(State, cop0_regs.BDA);
             break;
 
-          case Cop0Reg::BDAM:
+          case CPU_COP0_REG_BDAM:
             offset = offsetof(State, cop0_regs.BDAM);
             break;
 
-          case Cop0Reg::DCIC:
+          case CPU_COP0_REG_DCIC:
             offset = offsetof(State, cop0_regs.dcic.bits);
-            write_mask = Cop0Registers::DCIC::WRITE_MASK;
+            write_mask = CPU_COP0_DCIC_WRITE_MASK;
             break;
 
-          case Cop0Reg::JUMPDEST:
+          case CPU_COP0_REG_JUMPDEST:
             offset = offsetof(State, cop0_regs.TAR);
             write_mask = 0;
             break;
 
-          case Cop0Reg::BadVaddr:
+          case CPU_COP0_REG_BADVADDR:
             offset = offsetof(State, cop0_regs.BadVaddr);
             write_mask = 0;
             break;
 
-          case Cop0Reg::SR:
+          case CPU_COP0_REG_SR:
             offset = offsetof(State, cop0_regs.sr.bits);
-            write_mask = Cop0Registers::SR::WRITE_MASK;
+            write_mask = CPU_COP0_SR_WRITE_MASK;
             break;
 
-          case Cop0Reg::CAUSE:
+          case CPU_COP0_REG_CAUSE:
             offset = offsetof(State, cop0_regs.cause.bits);
-            write_mask = Cop0Registers::CAUSE::WRITE_MASK;
+            write_mask = CPU_COP0_CAUSE_WRITE_MASK;
             break;
 
-          case Cop0Reg::EPC:
+          case CPU_COP0_REG_EPC:
             offset = offsetof(State, cop0_regs.EPC);
             write_mask = 0;
             break;
 
-          case Cop0Reg::PRID:
+          case CPU_COP0_REG_PRID:
             offset = offsetof(State, cop0_regs.PRID);
             write_mask = 0;
             break;
@@ -2576,7 +2576,7 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
 
         InstructionPrologue(cbi, 1);
 
-        if (cbi.instruction.cop.CommonOp() == CopCommonInstruction::mfcn)
+        if (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_MFCN)
         {
           // coprocessor loads are load-delayed
           Value value = m_register_cache.AllocateScratch(RegSize_32);
@@ -2587,7 +2587,7 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
 
           m_register_cache.WriteGuestRegisterDelayed(cbi.instruction.r.rt, std::move(value));
 
-          if (reg == Cop0Reg::SR)
+          if (reg == CPU_COP0_REG_SR)
             SpeculativeWriteReg(cbi.instruction.r.rt, m_speculative_constants.cop0_sr);
           else
             SpeculativeWriteReg(cbi.instruction.r.rt, std::nullopt);
@@ -2622,11 +2622,11 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
                 EmitFunctionCall(nullptr, &PGXP::CPU_MTC0, Value::FromConstantU32(cbi.instruction.bits), value, value);
             }
 
-            if (reg == Cop0Reg::SR)
+            if (reg == CPU_COP0_REG_SR)
               m_speculative_constants.cop0_sr = SpeculativeReadReg(cbi.instruction.r.rt);
 
             // changing SR[Isc] needs to update fastmem views
-            if (reg == Cop0Reg::SR && g_settings.IsUsingFastmem())
+            if (reg == CPU_COP0_REG_SR && g_settings.IsUsingFastmem())
             {
               LabelType skip_fastmem_update;
               Value old_value = m_register_cache.AllocateScratch(RegSize_32);
@@ -2647,9 +2647,9 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
           }
         }
 
-        if (cbi.instruction.cop.CommonOp() == CopCommonInstruction::mtcn)
+        if (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_MTCN)
         {
-          if (reg == Cop0Reg::CAUSE || reg == Cop0Reg::SR)
+          if (reg == CPU_COP0_REG_CAUSE || reg == CPU_COP0_REG_SR)
           {
             // Emit an interrupt check on load of CAUSE/SR.
             Value sr_value = m_register_cache.AllocateScratch(RegSize_32);
@@ -2668,7 +2668,7 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
             EmitBindLabel(&no_interrupt);
             m_register_cache.UninhibitAllocation();
           }
-          else if (reg == Cop0Reg::DCIC && g_settings.cpu_recompiler_memory_exceptions)
+          else if (reg == CPU_COP0_REG_DCIC && g_settings.cpu_recompiler_memory_exceptions)
           {
             Value dcic_value = m_register_cache.AllocateScratch(RegSize_32);
             m_register_cache.InhibitAllocation();
@@ -2677,14 +2677,14 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
             LabelType not_enabled;
             EmitLoadCPUStructField(dcic_value.GetHostRegister(), dcic_value.size, offsetof(State, cop0_regs.dcic.bits));
             EmitAnd(dcic_value.GetHostRegister(), dcic_value.GetHostRegister(),
-                    Value::FromConstantU32(Cop0Registers::DCIC::MASTER_ENABLE_BITS));
+                    Value::FromConstantU32(CPU_COP0_DCIC_MASTER_ENABLE_BITS));
             EmitConditionalBranch(Condition::NotEqual, false, dcic_value.host_reg,
-                                  Value::FromConstantU32(Cop0Registers::DCIC::MASTER_ENABLE_BITS), &not_enabled);
+                                  Value::FromConstantU32(CPU_COP0_DCIC_MASTER_ENABLE_BITS), &not_enabled);
 
             // if ((dcic & breakpoint_bits) == 0) goto not_enabled;
             EmitLoadCPUStructField(dcic_value.GetHostRegister(), dcic_value.size, offsetof(State, cop0_regs.dcic.bits));
             EmitTest(dcic_value.GetHostRegister(),
-                     Value::FromConstantU32(Cop0Registers::DCIC::ANY_BREAKPOINTS_ENABLED_BITS));
+                     Value::FromConstantU32(CPU_COP0_DCIC_ANY_BREAKPOINTS_ENABLED_BITS));
             EmitConditionalBranch(Condition::Zero, false, &not_enabled);
 
             // update dispatcher flag, if enabled, exit block
@@ -2716,9 +2716,9 @@ bool CodeGenerator::Compile_cop0(const CodeBlockInstruction& cbi)
   }
   else
   {
-    switch (cbi.instruction.cop.Cop0Op())
+    switch (CPU_INSTRUCTION_COP0_OP(cbi.instruction))
     {
-      case Cop0Instruction::rfe:
+      case CPU_COP0_RFE:
       {
         InstructionPrologue(cbi, 1);
 
@@ -2780,7 +2780,7 @@ Value CodeGenerator::DoGTERegisterRead(uint32_t index)
 
     default:
     {
-      EmitLoadCPUStructField(value.host_reg, RegSize_32, State::GTERegisterOffset(index));
+      EmitLoadCPUStructField(value.host_reg, RegSize_32, CPU_STATE_GTE_OFFSET(index));
     }
     break;
   }
@@ -2809,7 +2809,7 @@ void CodeGenerator::DoGTERegisterWrite(uint32_t index, const Value& value)
     {
       // sign-extend z component of vector registers
       Value temp = ConvertValueSize(value.ViewAsSize(RegSize_16), RegSize_32, true);
-      EmitStoreCPUStructField(State::GTERegisterOffset(index), temp);
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(index), temp);
       return;
     }
     break;
@@ -2822,7 +2822,7 @@ void CodeGenerator::DoGTERegisterWrite(uint32_t index, const Value& value)
     {
       // zero-extend unsigned values
       Value temp = ConvertValueSize(value.ViewAsSize(RegSize_16), RegSize_32, false);
-      EmitStoreCPUStructField(State::GTERegisterOffset(index), temp);
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(index), temp);
       return;
     }
     break;
@@ -2833,15 +2833,15 @@ void CodeGenerator::DoGTERegisterWrite(uint32_t index, const Value& value)
       Value temp = m_register_cache.AllocateScratch(RegSize_32);
 
       // SXY0 <- SXY1
-      EmitLoadCPUStructField(temp.host_reg, RegSize_32, State::GTERegisterOffset(13));
-      EmitStoreCPUStructField(State::GTERegisterOffset(12), temp);
+      EmitLoadCPUStructField(temp.host_reg, RegSize_32, CPU_STATE_GTE_OFFSET(13));
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(12), temp);
 
       // SXY1 <- SXY2
-      EmitLoadCPUStructField(temp.host_reg, RegSize_32, State::GTERegisterOffset(14));
-      EmitStoreCPUStructField(State::GTERegisterOffset(13), temp);
+      EmitLoadCPUStructField(temp.host_reg, RegSize_32, CPU_STATE_GTE_OFFSET(14));
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(13), temp);
 
       // SXY2 <- SXYP
-      EmitStoreCPUStructField(State::GTERegisterOffset(14), value);
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(14), value);
       return;
     }
     break;
@@ -2864,7 +2864,7 @@ void CodeGenerator::DoGTERegisterWrite(uint32_t index, const Value& value)
     default:
     {
       // written as-is, 2x16 or 1x32 bits
-      EmitStoreCPUStructField(State::GTERegisterOffset(index), value);
+      EmitStoreCPUStructField(CPU_STATE_GTE_OFFSET(index), value);
       return;
     }
   }
@@ -2872,19 +2872,19 @@ void CodeGenerator::DoGTERegisterWrite(uint32_t index, const Value& value)
 
 bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
 {
-  if (cbi.instruction.op == InstructionOp::lwc2 || cbi.instruction.op == InstructionOp::swc2)
+  if (cbi.instruction.op == CPU_OP_LWC2 || cbi.instruction.op == CPU_OP_SWC2)
   {
     StallUntilGTEComplete();
     InstructionPrologue(cbi, 1);
 
-    const uint32_t reg = static_cast<uint32_t>(cbi.instruction.i.rt.GetValue());
+    const uint32_t reg = static_cast<uint32_t>(cbi.instruction.i.rt);
     Value address = AddValues(m_register_cache.ReadGuestRegister(cbi.instruction.i.rs),
-                              Value::FromConstantU32(cbi.instruction.i.imm_sext32()), false);
+                              Value::FromConstantU32(CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction)), false);
     SpeculativeValue spec_address = SpeculativeReadReg(cbi.instruction.i.rs);
     if (spec_address)
-      spec_address = *spec_address + cbi.instruction.i.imm_sext32();
+      spec_address = *spec_address + CPU_INSTRUCTION_IMM_SEXT32(cbi.instruction);
 
-    if (cbi.instruction.op == InstructionOp::lwc2)
+    if (cbi.instruction.op == CPU_OP_LWC2)
     {
       Value value = EmitLoadGuestMemory(cbi, address, spec_address, RegSize_32);
       DoGTERegisterWrite(reg, value);
@@ -2908,15 +2908,15 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
     return true;
   }
 
-  if (cbi.instruction.cop.IsCommonInstruction())
+  if (CPU_INSTRUCTION_IS_COP_COMMON(cbi.instruction))
   {
-    switch (cbi.instruction.cop.CommonOp())
+    switch (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction))
     {
-      case CopCommonInstruction::mfcn:
-      case CopCommonInstruction::cfcn:
+      case CPU_COP_MFCN:
+      case CPU_COP_CFCN:
       {
-        const uint32_t reg = static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()) +
-                        ((cbi.instruction.cop.CommonOp() == CopCommonInstruction::cfcn) ? 32 : 0);
+        const uint32_t reg = static_cast<uint32_t>(cbi.instruction.r.rd) +
+                        ((CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_CFCN) ? 32 : 0);
 
         StallUntilGTEComplete();
         InstructionPrologue(cbi, 1);
@@ -2927,7 +2927,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
         if (g_settings.gpu_pgxp_enable)
         {
           EmitFunctionCall(
-            nullptr, (cbi.instruction.cop.CommonOp() == CopCommonInstruction::cfcn) ? PGXP::CPU_CFC2 : PGXP::CPU_MFC2,
+            nullptr, (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_CFCN) ? PGXP::CPU_CFC2 : PGXP::CPU_MFC2,
             Value::FromConstantU32(cbi.instruction.bits), value, value);
         }
 
@@ -2938,11 +2938,11 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
         return true;
       }
 
-      case CopCommonInstruction::mtcn:
-      case CopCommonInstruction::ctcn:
+      case CPU_COP_MTCN:
+      case CPU_COP_CTCN:
       {
-        const uint32_t reg = static_cast<uint32_t>(cbi.instruction.r.rd.GetValue()) +
-                        ((cbi.instruction.cop.CommonOp() == CopCommonInstruction::ctcn) ? 32 : 0);
+        const uint32_t reg = static_cast<uint32_t>(cbi.instruction.r.rd) +
+                        ((CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_CTCN) ? 32 : 0);
 
         StallUntilGTEComplete();
         InstructionPrologue(cbi, 1);
@@ -2953,7 +2953,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
         if (g_settings.gpu_pgxp_enable)
         {
           EmitFunctionCall(
-            nullptr, (cbi.instruction.cop.CommonOp() == CopCommonInstruction::ctcn) ? PGXP::CPU_CTC2 : PGXP::CPU_MTC2,
+            nullptr, (CPU_INSTRUCTION_COP_COMMON_OP(cbi.instruction) == CPU_COP_CTCN) ? PGXP::CPU_CTC2 : PGXP::CPU_MTC2,
             Value::FromConstantU32(cbi.instruction.bits), value, value);
         }
 
@@ -2974,7 +2974,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
     StallUntilGTEComplete();
     InstructionPrologue(cbi, 1);
 
-    Value instruction_bits = Value::FromConstantU32(cbi.instruction.bits & GTE::Instruction::REQUIRED_BITS_MASK);
+    Value instruction_bits = Value::FromConstantU32(cbi.instruction.bits & GTE_INSTRUCTION_REQUIRED_BITS_MASK);
     EmitFunctionCall(nullptr, func, instruction_bits);
     AddGTETicks(func_ticks);
 
@@ -2985,7 +2985,7 @@ bool CodeGenerator::Compile_cop2(const CodeBlockInstruction& cbi)
 
 void CodeGenerator::InitSpeculativeRegs()
 {
-  for (uint8_t i = 0; i < static_cast<uint8_t>(Reg::count); i++)
+  for (uint8_t i = 0; i < static_cast<uint8_t>(CPU_REG_COUNT); i++)
     m_speculative_constants.regs[i] = g_state.regs.r[i];
 
   m_speculative_constants.cop0_sr = g_state.cop0_regs.sr.bits;
@@ -3010,7 +3010,7 @@ void CodeGenerator::SpeculativeWriteReg(Reg reg, SpeculativeValue value)
 
 CodeGenerator::SpeculativeValue CodeGenerator::SpeculativeReadMemory(VirtualMemoryAddress address)
 {
-  PhysicalMemoryAddress phys_addr = address & PHYSICAL_MEMORY_ADDRESS_MASK;
+  PhysicalMemoryAddress phys_addr = address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   auto it = m_speculative_constants.memory.find(address);
   if (it != m_speculative_constants.memory.end())
@@ -3036,7 +3036,7 @@ CodeGenerator::SpeculativeValue CodeGenerator::SpeculativeReadMemory(VirtualMemo
 
 void CodeGenerator::SpeculativeWriteMemory(uint32_t address, SpeculativeValue value)
 {
-  PhysicalMemoryAddress phys_addr = address & PHYSICAL_MEMORY_ADDRESS_MASK;
+  PhysicalMemoryAddress phys_addr = address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   auto it = m_speculative_constants.memory.find(address);
   if (it != m_speculative_constants.memory.end())
@@ -3054,7 +3054,7 @@ bool CodeGenerator::SpeculativeIsCacheIsolated()
   if (!m_speculative_constants.cop0_sr.has_value())
     return false;
 
-  const Cop0Registers::SR sr{m_speculative_constants.cop0_sr.value()};
+  const cpu_cop0_sr_t sr{m_speculative_constants.cop0_sr.value()};
   return sr.Isc;
 }
 

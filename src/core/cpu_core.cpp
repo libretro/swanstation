@@ -18,7 +18,11 @@ static void UpdateLoadDelay();
 static void Branch(uint32_t target);
 static void FlushPipeline();
 
-State g_state;
+} // namespace CPU
+
+cpu_state_t g_state;
+
+namespace CPU {
 bool g_using_interpreter = false;
 
 static constexpr uint32_t INVALID_BREAKPOINT_PC = UINT32_C(0xFFFFFFFF);
@@ -60,8 +64,8 @@ void Reset()
   g_state.cop0_regs.cause.bits = 0;
 
   // SetPC() flushes delayed loads; discard any stale or partially loaded register indices first.
-  g_state.load_delay_reg = Reg::count;
-  g_state.next_load_delay_reg = Reg::count;
+  g_state.load_delay_reg = CPU_REG_COUNT;
+  g_state.next_load_delay_reg = CPU_REG_COUNT;
 
   ClearICache();
   UpdateFastmemBase();
@@ -101,7 +105,7 @@ bool DoState(state_wrapper_t* sw)
   STATE_DO(sw, g_state.next_load_delay_reg);
   STATE_DO(sw, g_state.next_load_delay_value);
   STATE_DO(sw, g_state.cache_control.bits);
-  state_do_bytes(sw, g_state.dcache.data(), g_state.dcache.size());
+  STATE_DO(sw, g_state.dcache);
 
   if (!GTE::DoState(sw))
     return false;
@@ -119,7 +123,7 @@ bool DoState(state_wrapper_t* sw)
     /* Execution never leaves the PC unaligned (a jump there raises an address error first); the
      * recompiler's block lookup relies on it. Pending ticks are consumed at every event, so they
      * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
-    if (g_state.load_delay_reg > Reg::count || g_state.next_load_delay_reg > Reg::count ||
+    if (g_state.load_delay_reg > CPU_REG_COUNT || g_state.next_load_delay_reg > CPU_REG_COUNT ||
         (g_state.regs.pc & 3u) != 0 || (g_state.regs.npc & 3u) != 0 || g_state.pending_ticks < 0 ||
         g_state.pending_ticks > System::MASTER_CLOCK)
     {
@@ -153,7 +157,7 @@ ALWAYS_INLINE_RELEASE void Branch(uint32_t target)
   {
     // The BadVaddr and EPC must be set to the fetching address, not the instruction about to execute.
     g_state.cop0_regs.BadVaddr = target;
-    RaiseException(Cop0Registers::CAUSE::MakeValueForException(Exception::AdEL, false, false, 0), target);
+    RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_ADEL, false, false, 0), target);
     return;
   }
 
@@ -170,8 +174,8 @@ ALWAYS_INLINE static uint32_t GetExceptionVector(bool debug_exception = false)
 ALWAYS_INLINE_RELEASE static void RaiseException(uint32_t CAUSE_bits, uint32_t EPC, uint32_t vector)
 {
   g_state.cop0_regs.EPC = EPC;
-  g_state.cop0_regs.cause.bits = (g_state.cop0_regs.cause.bits & ~Cop0Registers::CAUSE::EXCEPTION_WRITE_MASK) |
-                                 (CAUSE_bits & Cop0Registers::CAUSE::EXCEPTION_WRITE_MASK);
+  g_state.cop0_regs.cause.bits = (g_state.cop0_regs.cause.bits & ~CPU_COP0_CAUSE_EXCEPTION_WRITE_MASK) |
+                                 (CAUSE_bits & CPU_COP0_CAUSE_EXCEPTION_WRITE_MASK);
 
   if (g_state.cop0_regs.cause.BD)
   {
@@ -196,8 +200,8 @@ ALWAYS_INLINE_RELEASE static void DispatchCop0Breakpoint()
   // The Excode value in the CAUSE register is set to 09h (same as BREAK opcode), and EPC contains the return address,
   // as usually. One of the first things to be done in the exception handler is to disable breakpoints (eg. if the
   // any-jump break is enabled, then it must be disabled BEFORE jumping from 80000040h to the actual exception handler).
-  RaiseException(Cop0Registers::CAUSE::MakeValueForException(
-                   Exception::BP, g_state.current_instruction_in_branch_delay_slot,
+  RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(
+                   CPU_EXCEPTION_BP, g_state.current_instruction_in_branch_delay_slot,
                    g_state.current_instruction_was_branch_taken, g_state.current_instruction.cop.cop_n),
                  g_state.current_instruction_pc, GetExceptionVector(true));
 }
@@ -209,7 +213,7 @@ void RaiseException(uint32_t CAUSE_bits, uint32_t EPC)
 
 void RaiseException(Exception excode)
 {
-  RaiseException(Cop0Registers::CAUSE::MakeValueForException(excode, g_state.current_instruction_in_branch_delay_slot,
+  RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(excode, g_state.current_instruction_in_branch_delay_slot,
                                                              g_state.current_instruction_was_branch_taken,
                                                              g_state.current_instruction.cop.cop_n),
                  g_state.current_instruction_pc, GetExceptionVector());
@@ -238,22 +242,22 @@ void ClearExternalInterrupt(uint8_t bit)
 ALWAYS_INLINE_RELEASE static void UpdateLoadDelay()
 {
   // the old value is needed in case the delay slot instruction overwrites the same register
-  if (g_state.load_delay_reg != Reg::count)
+  if (g_state.load_delay_reg != CPU_REG_COUNT)
     g_state.regs.r[static_cast<uint8_t>(g_state.load_delay_reg)] = g_state.load_delay_value;
 
   g_state.load_delay_reg = g_state.next_load_delay_reg;
   g_state.load_delay_value = g_state.next_load_delay_value;
-  g_state.next_load_delay_reg = Reg::count;
+  g_state.next_load_delay_reg = CPU_REG_COUNT;
 }
 
 ALWAYS_INLINE_RELEASE static void FlushPipeline()
 {
   // loads are flushed
-  g_state.next_load_delay_reg = Reg::count;
-  if (g_state.load_delay_reg != Reg::count)
+  g_state.next_load_delay_reg = CPU_REG_COUNT;
+  if (g_state.load_delay_reg != CPU_REG_COUNT)
   {
     g_state.regs.r[static_cast<uint8_t>(g_state.load_delay_reg)] = g_state.load_delay_value;
-    g_state.load_delay_reg = Reg::count;
+    g_state.load_delay_reg = CPU_REG_COUNT;
   }
 
   // not in a branch delay slot
@@ -278,7 +282,7 @@ ALWAYS_INLINE static uint32_t ReadReg(Reg rs)
 ALWAYS_INLINE static void WriteReg(Reg rd, uint32_t value)
 {
   g_state.regs.r[static_cast<uint8_t>(rd)] = value;
-  g_state.load_delay_reg = (rd == g_state.load_delay_reg) ? Reg::count : g_state.load_delay_reg;
+  g_state.load_delay_reg = (rd == g_state.load_delay_reg) ? CPU_REG_COUNT : g_state.load_delay_reg;
 
   // prevent writes to $zero from going through - better than branching/cmov
   g_state.regs.zero = 0;
@@ -286,12 +290,12 @@ ALWAYS_INLINE static void WriteReg(Reg rd, uint32_t value)
 
 ALWAYS_INLINE_RELEASE static void WriteRegDelayed(Reg rd, uint32_t value)
 {
-  if (rd == Reg::zero)
+  if (rd == CPU_REG_ZERO)
     return;
 
   // double load delays ignore the first value
   if (g_state.load_delay_reg == rd)
-    g_state.load_delay_reg = Reg::count;
+    g_state.load_delay_reg = CPU_REG_COUNT;
 
   // save the old value, if something else overwrites this reg we want to preserve it
   g_state.next_load_delay_reg = rd;
@@ -302,37 +306,37 @@ ALWAYS_INLINE_RELEASE static uint32_t ReadCop0Reg(Cop0Reg reg)
 {
   switch (reg)
   {
-    case Cop0Reg::BPC:
+    case CPU_COP0_REG_BPC:
       return g_state.cop0_regs.BPC;
 
-    case Cop0Reg::BPCM:
+    case CPU_COP0_REG_BPCM:
       return g_state.cop0_regs.BPCM;
 
-    case Cop0Reg::BDA:
+    case CPU_COP0_REG_BDA:
       return g_state.cop0_regs.BDA;
 
-    case Cop0Reg::BDAM:
+    case CPU_COP0_REG_BDAM:
       return g_state.cop0_regs.BDAM;
 
-    case Cop0Reg::DCIC:
+    case CPU_COP0_REG_DCIC:
       return g_state.cop0_regs.dcic.bits;
 
-    case Cop0Reg::JUMPDEST:
+    case CPU_COP0_REG_JUMPDEST:
       return g_state.cop0_regs.TAR;
 
-    case Cop0Reg::BadVaddr:
+    case CPU_COP0_REG_BADVADDR:
       return g_state.cop0_regs.BadVaddr;
 
-    case Cop0Reg::SR:
+    case CPU_COP0_REG_SR:
       return g_state.cop0_regs.sr.bits;
 
-    case Cop0Reg::CAUSE:
+    case CPU_COP0_REG_CAUSE:
       return g_state.cop0_regs.cause.bits;
 
-    case Cop0Reg::EPC:
+    case CPU_COP0_REG_EPC:
       return g_state.cop0_regs.EPC;
 
-    case Cop0Reg::PRID:
+    case CPU_COP0_REG_PRID:
       return g_state.cop0_regs.PRID;
 
     default:
@@ -344,55 +348,55 @@ ALWAYS_INLINE_RELEASE static void WriteCop0Reg(Cop0Reg reg, uint32_t value)
 {
   switch (reg)
   {
-    case Cop0Reg::BPC:
+    case CPU_COP0_REG_BPC:
     {
       g_state.cop0_regs.BPC = value;
     }
     break;
 
-    case Cop0Reg::BPCM:
+    case CPU_COP0_REG_BPCM:
     {
       g_state.cop0_regs.BPCM = value;
     }
     break;
 
-    case Cop0Reg::BDA:
+    case CPU_COP0_REG_BDA:
     {
       g_state.cop0_regs.BDA = value;
     }
     break;
 
-    case Cop0Reg::BDAM:
+    case CPU_COP0_REG_BDAM:
     {
       g_state.cop0_regs.BDAM = value;
     }
     break;
 
-    case Cop0Reg::JUMPDEST:
+    case CPU_COP0_REG_JUMPDEST:
     {
     }
     break;
 
-    case Cop0Reg::DCIC:
+    case CPU_COP0_REG_DCIC:
     {
       g_state.cop0_regs.dcic.bits =
-        (g_state.cop0_regs.dcic.bits & ~Cop0Registers::DCIC::WRITE_MASK) | (value & Cop0Registers::DCIC::WRITE_MASK);
+        (g_state.cop0_regs.dcic.bits & ~CPU_COP0_DCIC_WRITE_MASK) | (value & CPU_COP0_DCIC_WRITE_MASK);
       UpdateDebugDispatcherFlag();
     }
     break;
 
-    case Cop0Reg::SR:
+    case CPU_COP0_REG_SR:
     {
       g_state.cop0_regs.sr.bits =
-        (g_state.cop0_regs.sr.bits & ~Cop0Registers::SR::WRITE_MASK) | (value & Cop0Registers::SR::WRITE_MASK);
+        (g_state.cop0_regs.sr.bits & ~CPU_COP0_SR_WRITE_MASK) | (value & CPU_COP0_SR_WRITE_MASK);
       CheckForPendingInterrupt();
     }
     break;
 
-    case Cop0Reg::CAUSE:
+    case CPU_COP0_REG_CAUSE:
     {
       g_state.cop0_regs.cause.bits =
-        (g_state.cop0_regs.cause.bits & ~Cop0Registers::CAUSE::WRITE_MASK) | (value & Cop0Registers::CAUSE::WRITE_MASK);
+        (g_state.cop0_regs.cause.bits & ~CPU_COP0_CAUSE_WRITE_MASK) | (value & CPU_COP0_CAUSE_WRITE_MASK);
       CheckForPendingInterrupt();
     }
     break;
@@ -404,7 +408,7 @@ ALWAYS_INLINE_RELEASE static void WriteCop0Reg(Cop0Reg reg, uint32_t value)
 
 ALWAYS_INLINE_RELEASE void Cop0ExecutionBreakpointCheck()
 {
-  if (!g_state.cop0_regs.dcic.ExecutionBreakpointsEnabled())
+  if (!CPU_COP0_DCIC_EXECUTION_BREAKPOINTS_ENABLED(g_state.cop0_regs.dcic))
     return;
 
   const uint32_t pc = g_state.current_instruction_pc;
@@ -425,12 +429,12 @@ ALWAYS_INLINE_RELEASE void Cop0DataBreakpointCheck(VirtualMemoryAddress address)
 {
   if constexpr (type == MemoryAccessType::Read)
   {
-    if (!g_state.cop0_regs.dcic.DataReadBreakpointsEnabled())
+    if (!CPU_COP0_DCIC_DATA_READ_BREAKPOINTS_ENABLED(g_state.cop0_regs.dcic))
       return;
   }
   else
   {
-    if (!g_state.cop0_regs.dcic.DataWriteBreakpointsEnabled())
+    if (!CPU_COP0_DCIC_DATA_WRITE_BREAKPOINTS_ENABLED(g_state.cop0_regs.dcic))
       return;
   }
 
@@ -472,11 +476,11 @@ restart_instruction:
 
   switch (inst.op)
   {
-    case InstructionOp::funct:
+    case CPU_OP_FUNCT:
     {
       switch (inst.r.funct)
       {
-        case InstructionFunct::sll:
+        case CPU_FUNCT_SLL:
         {
           const uint32_t new_value = ReadReg(inst.r.rt) << inst.r.shamt;
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -486,7 +490,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::srl:
+        case CPU_FUNCT_SRL:
         {
           const uint32_t new_value = ReadReg(inst.r.rt) >> inst.r.shamt;
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -496,7 +500,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::sra:
+        case CPU_FUNCT_SRA:
         {
           const uint32_t new_value = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rt)) >> inst.r.shamt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -506,7 +510,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::sllv:
+        case CPU_FUNCT_SLLV:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = ReadReg(inst.r.rt) << shift_amount;
@@ -517,7 +521,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::srlv:
+        case CPU_FUNCT_SRLV:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = ReadReg(inst.r.rt) >> shift_amount;
@@ -528,7 +532,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::srav:
+        case CPU_FUNCT_SRAV:
         {
           const uint32_t shift_amount = ReadReg(inst.r.rs) & UINT32_C(0x1F);
           const uint32_t new_value = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rt)) >> shift_amount);
@@ -539,7 +543,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::and_:
+        case CPU_FUNCT_AND:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) & ReadReg(inst.r.rt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -549,7 +553,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::or_:
+        case CPU_FUNCT_OR:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) | ReadReg(inst.r.rt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -559,7 +563,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::xor_:
+        case CPU_FUNCT_XOR:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) ^ ReadReg(inst.r.rt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -569,7 +573,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::nor:
+        case CPU_FUNCT_NOR:
         {
           const uint32_t new_value = ~(ReadReg(inst.r.rs) | ReadReg(inst.r.rt));
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -579,14 +583,14 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::add:
+        case CPU_FUNCT_ADD:
         {
           const uint32_t old_value = ReadReg(inst.r.rs);
           const uint32_t add_value = ReadReg(inst.r.rt);
           const uint32_t new_value = old_value + add_value;
           if (AddOverflow(old_value, add_value, new_value))
           {
-            RaiseException(Exception::Ov);
+            RaiseException(CPU_EXCEPTION_OV);
             return;
           }
 
@@ -596,7 +600,7 @@ restart_instruction:
           {
             if (add_value == 0)
             {
-              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rs.GetValue()),
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd) << 8) | static_cast<uint32_t>(inst.r.rs),
                              old_value);
             }
           }
@@ -605,7 +609,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::addu:
+        case CPU_FUNCT_ADDU:
         {
           const uint32_t old_value = ReadReg(inst.r.rs);
           const uint32_t add_value = ReadReg(inst.r.rt);
@@ -616,7 +620,7 @@ restart_instruction:
           {
             if (add_value == 0)
             {
-              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rs.GetValue()),
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd) << 8) | static_cast<uint32_t>(inst.r.rs),
                              old_value);
             }
           }
@@ -625,14 +629,14 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::sub:
+        case CPU_FUNCT_SUB:
         {
           const uint32_t old_value = ReadReg(inst.r.rs);
           const uint32_t sub_value = ReadReg(inst.r.rt);
           const uint32_t new_value = old_value - sub_value;
           if (SubOverflow(old_value, sub_value, new_value))
           {
-            RaiseException(Exception::Ov);
+            RaiseException(CPU_EXCEPTION_OV);
             return;
           }
 
@@ -643,7 +647,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::subu:
+        case CPU_FUNCT_SUBU:
         {
           const uint32_t new_value = ReadReg(inst.r.rs) - ReadReg(inst.r.rt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -653,7 +657,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::slt:
+        case CPU_FUNCT_SLT:
         {
           const uint32_t result = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.r.rs)) < static_cast<int32_t>(ReadReg(inst.r.rt)));
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -663,7 +667,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::sltu:
+        case CPU_FUNCT_SLTU:
         {
           const uint32_t result = static_cast<uint32_t>(ReadReg(inst.r.rs) < ReadReg(inst.r.rt));
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -673,7 +677,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::mfhi:
+        case CPU_FUNCT_MFHI:
         {
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MFHI(inst.bits, g_state.regs.hi);
@@ -682,7 +686,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::mthi:
+        case CPU_FUNCT_MTHI:
         {
           const uint32_t value = ReadReg(inst.r.rs);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -692,7 +696,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::mflo:
+        case CPU_FUNCT_MFLO:
         {
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MFLO(inst.bits, g_state.regs.lo);
@@ -701,7 +705,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::mtlo:
+        case CPU_FUNCT_MTLO:
         {
           const uint32_t value = ReadReg(inst.r.rs);
           if constexpr (pgxp_mode == PGXPMode::CPU)
@@ -711,7 +715,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::mult:
+        case CPU_FUNCT_MULT:
         {
           const uint32_t lhs = ReadReg(inst.r.rs);
           const uint32_t rhs = ReadReg(inst.r.rt);
@@ -726,7 +730,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::multu:
+        case CPU_FUNCT_MULTU:
         {
           const uint32_t lhs = ReadReg(inst.r.rs);
           const uint32_t rhs = ReadReg(inst.r.rt);
@@ -740,7 +744,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::div:
+        case CPU_FUNCT_DIV:
         {
           const int32_t num = static_cast<int32_t>(ReadReg(inst.r.rs));
           const int32_t denom = static_cast<int32_t>(ReadReg(inst.r.rt));
@@ -768,7 +772,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::divu:
+        case CPU_FUNCT_DIVU:
         {
           const uint32_t num = ReadReg(inst.r.rs);
           const uint32_t denom = ReadReg(inst.r.rt);
@@ -790,7 +794,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::jr:
+        case CPU_FUNCT_JR:
         {
           g_state.next_instruction_is_branch_delay_slot = true;
           const uint32_t target = ReadReg(inst.r.rs);
@@ -798,7 +802,7 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::jalr:
+        case CPU_FUNCT_JALR:
         {
           g_state.next_instruction_is_branch_delay_slot = true;
           const uint32_t target = ReadReg(inst.r.rs);
@@ -807,30 +811,30 @@ restart_instruction:
         }
         break;
 
-        case InstructionFunct::syscall:
+        case CPU_FUNCT_SYSCALL:
         {
-          RaiseException(Exception::Syscall);
+          RaiseException(CPU_EXCEPTION_SYSCALL);
         }
         break;
 
-        case InstructionFunct::break_:
+        case CPU_FUNCT_BREAK:
         {
-          RaiseException(Exception::BP);
+          RaiseException(CPU_EXCEPTION_BP);
         }
         break;
 
         default:
         {
-          RaiseException(Exception::RI);
+          RaiseException(CPU_EXCEPTION_RI);
           break;
         }
       }
     }
     break;
 
-    case InstructionOp::lui:
+    case CPU_OP_LUI:
     {
-      const uint32_t value = inst.i.imm_zext32() << 16;
+      const uint32_t value = CPU_INSTRUCTION_IMM_ZEXT32(inst) << 16;
       WriteReg(inst.i.rt, value);
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -838,9 +842,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::andi:
+    case CPU_OP_ANDI:
     {
-      const uint32_t new_value = ReadReg(inst.i.rs) & inst.i.imm_zext32();
+      const uint32_t new_value = ReadReg(inst.i.rs) & CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
         PGXP::CPU_ANDI(inst.bits, ReadReg(inst.i.rs));
@@ -849,9 +853,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::ori:
+    case CPU_OP_ORI:
     {
-      const uint32_t new_value = ReadReg(inst.i.rs) | inst.i.imm_zext32();
+      const uint32_t new_value = ReadReg(inst.i.rs) | CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
         PGXP::CPU_ORI(inst.bits, ReadReg(inst.i.rs));
@@ -860,9 +864,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::xori:
+    case CPU_OP_XORI:
     {
-      const uint32_t new_value = ReadReg(inst.i.rs) ^ inst.i.imm_zext32();
+      const uint32_t new_value = ReadReg(inst.i.rs) ^ CPU_INSTRUCTION_IMM_ZEXT32(inst);
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
         PGXP::CPU_XORI(inst.bits, ReadReg(inst.i.rs));
@@ -871,14 +875,14 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::addi:
+    case CPU_OP_ADDI:
     {
       const uint32_t old_value = ReadReg(inst.i.rs);
-      const uint32_t add_value = inst.i.imm_sext32();
+      const uint32_t add_value = CPU_INSTRUCTION_IMM_SEXT32(inst);
       const uint32_t new_value = old_value + add_value;
       if (AddOverflow(old_value, add_value, new_value))
       {
-        RaiseException(Exception::Ov);
+        RaiseException(CPU_EXCEPTION_OV);
         return;
       }
 
@@ -888,7 +892,7 @@ restart_instruction:
       {
         if (add_value == 0)
         {
-          PGXP::CPU_MOVE((static_cast<uint32_t>(inst.i.rt.GetValue()) << 8) | static_cast<uint32_t>(inst.i.rs.GetValue()),
+          PGXP::CPU_MOVE((static_cast<uint32_t>(inst.i.rt) << 8) | static_cast<uint32_t>(inst.i.rs),
                          old_value);
         }
       }
@@ -897,10 +901,10 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::addiu:
+    case CPU_OP_ADDIU:
     {
       const uint32_t old_value = ReadReg(inst.i.rs);
-      const uint32_t add_value = inst.i.imm_sext32();
+      const uint32_t add_value = CPU_INSTRUCTION_IMM_SEXT32(inst);
       const uint32_t new_value = old_value + add_value;
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
@@ -909,7 +913,7 @@ restart_instruction:
       {
         if (add_value == 0)
         {
-          PGXP::CPU_MOVE((static_cast<uint32_t>(inst.i.rt.GetValue()) << 8) | static_cast<uint32_t>(inst.i.rs.GetValue()),
+          PGXP::CPU_MOVE((static_cast<uint32_t>(inst.i.rt) << 8) | static_cast<uint32_t>(inst.i.rs),
                          old_value);
         }
       }
@@ -918,9 +922,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::slti:
+    case CPU_OP_SLTI:
     {
-      const uint32_t result = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.i.rs)) < static_cast<int32_t>(inst.i.imm_sext32()));
+      const uint32_t result = static_cast<uint32_t>(static_cast<int32_t>(ReadReg(inst.i.rs)) < static_cast<int32_t>(CPU_INSTRUCTION_IMM_SEXT32(inst)));
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
         PGXP::CPU_SLTI(inst.bits, ReadReg(inst.i.rs));
@@ -929,9 +933,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::sltiu:
+    case CPU_OP_SLTIU:
     {
-      const uint32_t result = static_cast<uint32_t>(ReadReg(inst.i.rs) < inst.i.imm_sext32());
+      const uint32_t result = static_cast<uint32_t>(ReadReg(inst.i.rs) < CPU_INSTRUCTION_IMM_SEXT32(inst));
 
       if constexpr (pgxp_mode >= PGXPMode::CPU)
         PGXP::CPU_SLTIU(inst.bits, ReadReg(inst.i.rs));
@@ -940,9 +944,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lb:
+    case CPU_OP_LB:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
 
@@ -959,9 +963,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lh:
+    case CPU_OP_LH:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
 
@@ -977,9 +981,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lw:
+    case CPU_OP_LW:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
 
@@ -994,9 +998,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lbu:
+    case CPU_OP_LBU:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
 
@@ -1012,9 +1016,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lhu:
+    case CPU_OP_LHU:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
 
@@ -1030,10 +1034,10 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lwl:
-    case InstructionOp::lwr:
+    case CPU_OP_LWL:
+    case CPU_OP_LWR:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       const VirtualMemoryAddress aligned_addr = addr & ~UINT32_C(3);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Read>(addr);
@@ -1046,7 +1050,7 @@ restart_instruction:
       const uint32_t existing_value = (inst.i.rt == g_state.load_delay_reg) ? g_state.load_delay_value : ReadReg(inst.i.rt);
       const uint8_t shift = (static_cast<uint8_t>(addr) & uint8_t(3)) * uint8_t(8);
       uint32_t new_value;
-      if (inst.op == InstructionOp::lwl)
+      if (inst.op == CPU_OP_LWL)
       {
         const uint32_t mask = UINT32_C(0x00FFFFFF) >> shift;
         new_value = (existing_value & mask) | (aligned_value << (24 - shift));
@@ -1064,9 +1068,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::sb:
+    case CPU_OP_SB:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
 
@@ -1078,9 +1082,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::sh:
+    case CPU_OP_SH:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
 
@@ -1092,9 +1096,9 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::sw:
+    case CPU_OP_SW:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Write>(addr);
 
@@ -1106,10 +1110,10 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::swl:
-    case InstructionOp::swr:
+    case CPU_OP_SWL:
+    case CPU_OP_SWR:
     {
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       const VirtualMemoryAddress aligned_addr = addr & ~UINT32_C(3);
       if constexpr (debug)
         Cop0DataBreakpointCheck<MemoryAccessType::Write>(aligned_addr);
@@ -1121,7 +1125,7 @@ restart_instruction:
         return;
 
       uint32_t new_value;
-      if (inst.op == InstructionOp::swl)
+      if (inst.op == CPU_OP_SWL)
       {
         const uint32_t mem_mask = UINT32_C(0xFFFFFF00) << shift;
         new_value = (mem_value & mem_mask) | (reg_value >> (24 - shift));
@@ -1139,62 +1143,62 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::j:
+    case CPU_OP_J:
     {
       g_state.next_instruction_is_branch_delay_slot = true;
       Branch((g_state.regs.pc & UINT32_C(0xF0000000)) | (inst.j.target << 2));
     }
     break;
 
-    case InstructionOp::jal:
+    case CPU_OP_JAL:
     {
-      WriteReg(Reg::ra, g_state.regs.npc);
+      WriteReg(CPU_REG_RA, g_state.regs.npc);
       g_state.next_instruction_is_branch_delay_slot = true;
       Branch((g_state.regs.pc & UINT32_C(0xF0000000)) | (inst.j.target << 2));
     }
     break;
 
-    case InstructionOp::beq:
+    case CPU_OP_BEQ:
     {
       // We're still flagged as a branch delay slot even if the branch isn't taken.
       g_state.next_instruction_is_branch_delay_slot = true;
       const bool branch = (ReadReg(inst.i.rs) == ReadReg(inst.i.rt));
       if (branch)
-        Branch(g_state.regs.pc + (inst.i.imm_sext32() << 2));
+        Branch(g_state.regs.pc + (CPU_INSTRUCTION_IMM_SEXT32(inst) << 2));
     }
     break;
 
-    case InstructionOp::bne:
+    case CPU_OP_BNE:
     {
       g_state.next_instruction_is_branch_delay_slot = true;
       const bool branch = (ReadReg(inst.i.rs) != ReadReg(inst.i.rt));
       if (branch)
-        Branch(g_state.regs.pc + (inst.i.imm_sext32() << 2));
+        Branch(g_state.regs.pc + (CPU_INSTRUCTION_IMM_SEXT32(inst) << 2));
     }
     break;
 
-    case InstructionOp::bgtz:
+    case CPU_OP_BGTZ:
     {
       g_state.next_instruction_is_branch_delay_slot = true;
       const bool branch = (static_cast<int32_t>(ReadReg(inst.i.rs)) > 0);
       if (branch)
-        Branch(g_state.regs.pc + (inst.i.imm_sext32() << 2));
+        Branch(g_state.regs.pc + (CPU_INSTRUCTION_IMM_SEXT32(inst) << 2));
     }
     break;
 
-    case InstructionOp::blez:
+    case CPU_OP_BLEZ:
     {
       g_state.next_instruction_is_branch_delay_slot = true;
       const bool branch = (static_cast<int32_t>(ReadReg(inst.i.rs)) <= 0);
       if (branch)
-        Branch(g_state.regs.pc + (inst.i.imm_sext32() << 2));
+        Branch(g_state.regs.pc + (CPU_INSTRUCTION_IMM_SEXT32(inst) << 2));
     }
     break;
 
-    case InstructionOp::b:
+    case CPU_OP_B:
     {
       g_state.next_instruction_is_branch_delay_slot = true;
-      const uint8_t rt = static_cast<uint8_t>(inst.i.rt.GetValue());
+      const uint8_t rt = static_cast<uint8_t>(inst.i.rt);
 
       // bgez is the inverse of bltz, so simply do ltz and xor the result
       const bool bgez = static_cast<bool>(rt & uint8_t(1));
@@ -1203,28 +1207,28 @@ restart_instruction:
       // register is still linked even if the branch isn't taken
       const bool link = (rt & uint8_t(0x1E)) == uint8_t(0x10);
       if (link)
-        WriteReg(Reg::ra, g_state.regs.npc);
+        WriteReg(CPU_REG_RA, g_state.regs.npc);
 
       if (branch)
-        Branch(g_state.regs.pc + (inst.i.imm_sext32() << 2));
+        Branch(g_state.regs.pc + (CPU_INSTRUCTION_IMM_SEXT32(inst) << 2));
     }
     break;
 
-    case InstructionOp::cop0:
+    case CPU_OP_COP0:
     {
       if (InUserMode() && !g_state.cop0_regs.sr.CU0)
       {
-        RaiseException(Exception::CpU);
+        RaiseException(CPU_EXCEPTION_CPU);
         return;
       }
 
-      if (inst.cop.IsCommonInstruction())
+      if (CPU_INSTRUCTION_IS_COP_COMMON(inst))
       {
-        switch (inst.cop.CommonOp())
+        switch (CPU_INSTRUCTION_COP_COMMON_OP(inst))
         {
-          case CopCommonInstruction::mfcn:
+          case CPU_COP_MFCN:
           {
-            const uint32_t value = ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd.GetValue()));
+            const uint32_t value = ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd));
 
             if constexpr (pgxp_mode == PGXPMode::CPU)
               PGXP::CPU_MFC0(inst.bits, value);
@@ -1233,12 +1237,12 @@ restart_instruction:
           }
           break;
 
-          case CopCommonInstruction::mtcn:
+          case CPU_COP_MTCN:
           {
-            WriteCop0Reg(static_cast<Cop0Reg>(inst.r.rd.GetValue()), ReadReg(inst.r.rt));
+            WriteCop0Reg(static_cast<Cop0Reg>(inst.r.rd), ReadReg(inst.r.rt));
 
             if constexpr (pgxp_mode == PGXPMode::CPU)
-              PGXP::CPU_MTC0(inst.bits, ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd.GetValue())), ReadReg(inst.i.rt));
+              PGXP::CPU_MTC0(inst.bits, ReadCop0Reg(static_cast<Cop0Reg>(inst.r.rd)), ReadReg(inst.i.rt));
           }
           break;
 
@@ -1248,9 +1252,9 @@ restart_instruction:
       }
       else
       {
-        switch (inst.cop.Cop0Op())
+        switch (CPU_INSTRUCTION_COP0_OP(inst))
         {
-          case Cop0Instruction::rfe:
+          case CPU_COP0_RFE:
           {
             // restore mode
             g_state.cop0_regs.sr.mode_bits =
@@ -1259,11 +1263,11 @@ restart_instruction:
           }
           break;
 
-          case Cop0Instruction::tlbr:
-          case Cop0Instruction::tlbwi:
-          case Cop0Instruction::tlbwr:
-          case Cop0Instruction::tlbp:
-            RaiseException(Exception::RI);
+          case CPU_COP0_TLBR:
+          case CPU_COP0_TLBWI:
+          case CPU_COP0_TLBWR:
+          case CPU_COP0_TLBP:
+            RaiseException(CPU_EXCEPTION_RI);
             break;
 
           default:
@@ -1273,24 +1277,24 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::cop2:
+    case CPU_OP_COP2:
     {
       if (!g_state.cop0_regs.sr.CE2)
       {
-        RaiseException(Exception::CpU);
+        RaiseException(CPU_EXCEPTION_CPU);
         return;
       }
 
       StallUntilGTEComplete();
 
-      if (inst.cop.IsCommonInstruction())
+      if (CPU_INSTRUCTION_IS_COP_COMMON(inst))
       {
         // TODO: Combine with cop0.
-        switch (inst.cop.CommonOp())
+        switch (CPU_INSTRUCTION_COP_COMMON_OP(inst))
         {
-          case CopCommonInstruction::cfcn:
+          case CPU_COP_CFCN:
           {
-            const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd.GetValue()) + 32);
+            const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd) + 32);
             WriteRegDelayed(inst.r.rt, value);
 
             if constexpr (pgxp_mode >= PGXPMode::Memory)
@@ -1298,19 +1302,19 @@ restart_instruction:
           }
           break;
 
-          case CopCommonInstruction::ctcn:
+          case CPU_COP_CTCN:
           {
             const uint32_t value = ReadReg(inst.r.rt);
-            GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd.GetValue()) + 32, value);
+            GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd) + 32, value);
 
             if constexpr (pgxp_mode >= PGXPMode::Memory)
               PGXP::CPU_CTC2(inst.bits, value, value);
           }
           break;
 
-          case CopCommonInstruction::mfcn:
+          case CPU_COP_MFCN:
           {
-            const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd.GetValue()));
+            const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(inst.r.rd));
             WriteRegDelayed(inst.r.rt, value);
 
             if constexpr (pgxp_mode >= PGXPMode::Memory)
@@ -1318,10 +1322,10 @@ restart_instruction:
           }
           break;
 
-          case CopCommonInstruction::mtcn:
+          case CPU_COP_MTCN:
           {
             const uint32_t value = ReadReg(inst.r.rt);
-            GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd.GetValue()), value);
+            GTE::WriteRegister(static_cast<uint32_t>(inst.r.rd), value);
 
             if constexpr (pgxp_mode >= PGXPMode::Memory)
               PGXP::CPU_MTC2(inst.bits, value, value);
@@ -1339,39 +1343,39 @@ restart_instruction:
     }
     break;
 
-    case InstructionOp::lwc2:
+    case CPU_OP_LWC2:
     {
       if (!g_state.cop0_regs.sr.CE2)
       {
-        RaiseException(Exception::CpU);
+        RaiseException(CPU_EXCEPTION_CPU);
         return;
       }
 
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
       uint32_t value;
       if (!ReadMemoryWord(addr, &value))
         return;
 
       StallUntilGTEComplete();
-      GTE::WriteRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt.GetValue())), value);
+      GTE::WriteRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt)), value);
 
       if constexpr (pgxp_mode >= PGXPMode::Memory)
         PGXP::CPU_LWC2(inst.bits, value, addr);
     }
     break;
 
-    case InstructionOp::swc2:
+    case CPU_OP_SWC2:
     {
       if (!g_state.cop0_regs.sr.CE2)
       {
-        RaiseException(Exception::CpU);
+        RaiseException(CPU_EXCEPTION_CPU);
         return;
       }
 
       StallUntilGTEComplete();
 
-      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + inst.i.imm_sext32();
-      const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt.GetValue())));
+      const VirtualMemoryAddress addr = ReadReg(inst.i.rs) + CPU_INSTRUCTION_IMM_SEXT32(inst);
+      const uint32_t value = GTE::ReadRegister(static_cast<uint32_t>(static_cast<uint8_t>(inst.i.rt)));
       WriteMemoryWord(addr, value);
 
       if constexpr (pgxp_mode >= PGXPMode::Memory)
@@ -1380,14 +1384,14 @@ restart_instruction:
     break;
 
       // swc0/lwc0/cop1/cop3 are essentially no-ops
-    case InstructionOp::cop1:
-    case InstructionOp::cop3:
-    case InstructionOp::lwc0:
-    case InstructionOp::lwc1:
-    case InstructionOp::lwc3:
-    case InstructionOp::swc0:
-    case InstructionOp::swc1:
-    case InstructionOp::swc3:
+    case CPU_OP_COP1:
+    case CPU_OP_COP3:
+    case CPU_OP_LWC0:
+    case CPU_OP_LWC1:
+    case CPU_OP_LWC3:
+    case CPU_OP_SWC0:
+    case CPU_OP_SWC1:
+    case CPU_OP_SWC3:
     {
     }
     break;
@@ -1403,7 +1407,7 @@ restart_instruction:
         goto restart_instruction;
       }
 
-      RaiseException(Exception::RI);
+      RaiseException(CPU_EXCEPTION_RI);
     }
     break;
   }
@@ -1414,7 +1418,7 @@ void DispatchInterrupt()
   // If the instruction we're about to execute is a GTE instruction, delay dispatching the interrupt until the next
   // instruction. For some reason, if we don't do this, we end up with incorrectly sorted polygons and flickering..
   SafeReadInstruction(g_state.regs.pc, &g_state.next_instruction.bits);
-  if (g_state.next_instruction.op == InstructionOp::cop2 && !g_state.next_instruction.cop.IsCommonInstruction())
+  if (g_state.next_instruction.op == CPU_OP_COP2 && !CPU_INSTRUCTION_IS_COP_COMMON(g_state.next_instruction))
   {
     StallUntilGTEComplete();
     GTE::ExecuteInstruction(g_state.next_instruction.bits);
@@ -1422,7 +1426,7 @@ void DispatchInterrupt()
 
   // Interrupt raising occurs before the start of the instruction.
   RaiseException(
-    Cop0Registers::CAUSE::MakeValueForException(Exception::INT, g_state.next_instruction_is_branch_delay_slot,
+    CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_INT, g_state.next_instruction_is_branch_delay_slot,
                                                 g_state.branch_was_taken, g_state.next_instruction.cop.cop_n),
     g_state.regs.pc);
 }

@@ -26,7 +26,7 @@ union CodeBlockKey
   ALWAYS_INLINE uint32_t GetPC() const { return aligned_pc << 2; }
   ALWAYS_INLINE void SetPC(uint32_t pc) { aligned_pc = pc >> 2; }
 
-  ALWAYS_INLINE uint32_t GetPCPhysicalAddress() const { return (aligned_pc << 2) & PHYSICAL_MEMORY_ADDRESS_MASK; }
+  ALWAYS_INLINE uint32_t GetPCPhysicalAddress() const { return (aligned_pc << 2) & CPU_PHYSICAL_MEMORY_ADDRESS_MASK; }
 
   ALWAYS_INLINE CodeBlockKey() = default;
   ALWAYS_INLINE CodeBlockKey(const CodeBlockKey&) = default;

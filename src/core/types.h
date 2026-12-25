@@ -1,9 +1,7 @@
 #pragma once
 #include "common/types.h"
 
-// Physical memory addresses are 32-bits wide
-using PhysicalMemoryAddress = uint32_t;
-using VirtualMemoryAddress = uint32_t;
+#include "c_types.h"
 
 enum class MemoryAccessType : uint32_t
 {
@@ -16,8 +14,6 @@ enum class MemoryAccessSize : uint32_t
   HalfWord,
   Word
 };
-
-using TickCount = int32_t;
 
 enum class ConsoleRegion
 {

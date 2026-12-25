@@ -1,5 +1,6 @@
 #pragma once
 #include "gte_types.h"
+#include "types.h"
 
 #include "common/state_wrapper.h"
 

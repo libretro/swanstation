@@ -499,7 +499,7 @@ void UpdateFastmemViews(CPUFastmemMode mode)
 
 bool CanUseFastmemForAddress(VirtualMemoryAddress address)
 {
-  const PhysicalMemoryAddress paddr = address & CPU::PHYSICAL_MEMORY_ADDRESS_MASK;
+  const PhysicalMemoryAddress paddr = address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   switch (m_fastmem_mode)
   {
@@ -1041,7 +1041,7 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
 {
   using namespace Bus;
 
-  address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+  address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   if (address < RAM_MIRROR_END)
   {
@@ -1060,7 +1060,7 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
     return true;
   }
   if (raise_exceptions)
-    CPU::RaiseException(address, Cop0Registers::CAUSE::MakeValueForException(Exception::IBE, false, false, 0));
+    CPU::RaiseException(address, CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_IBE, false, false, 0));
 
   std::memset(data, 0, sizeof(uint32_t) * word_count);
   return false;
@@ -1070,7 +1070,7 @@ TickCount GetInstructionReadTicks(VirtualMemoryAddress address)
 {
   using namespace Bus;
 
-  address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+  address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   if (address < RAM_MIRROR_END)
     return RAM_READ_TICKS;
@@ -1083,7 +1083,7 @@ TickCount GetICacheFillTicks(VirtualMemoryAddress address)
 {
   using namespace Bus;
 
-  address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+  address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
 
   if (address < RAM_MIRROR_END)
     return 1 * ((ICACHE_LINE_SIZE - (address & (ICACHE_LINE_SIZE - 1))) / sizeof(uint32_t));
@@ -1151,8 +1151,9 @@ uint32_t FillICache(VirtualMemoryAddress address)
 
 void ClearICache()
 {
-  std::memset(g_state.icache_data.data(), 0, ICACHE_SIZE);
-  g_state.icache_tags.fill(ICACHE_INVALID_BITS);
+  std::memset(g_state.icache_data, 0, sizeof(g_state.icache_data));
+  for (uint32_t i = 0; i < CPU_ICACHE_LINES; i++)
+    g_state.icache_tags[i] = ICACHE_INVALID_BITS;
 }
 
 ALWAYS_INLINE_RELEASE static uint32_t ReadICache(VirtualMemoryAddress address)
@@ -1233,7 +1234,7 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
         }
       }
 
-      address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+      address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
       if ((address & DCACHE_LOCATION_MASK) == DCACHE_LOCATION)
         return DoScratchpadAccess<type, size>(address, value);
     }
@@ -1252,7 +1253,7 @@ static ALWAYS_INLINE TickCount DoMemoryAccess(VirtualMemoryAddress address, uint
 
     case 0x05: // KSEG1 - physical memory uncached
     {
-      address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+      address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
     }
     break;
 
@@ -1336,7 +1337,7 @@ static bool DoAlignmentCheck(VirtualMemoryAddress address)
     return true;
 
   g_state.cop0_regs.BadVaddr = address;
-  RaiseException(type == MemoryAccessType::Read ? Exception::AdEL : Exception::AdES);
+  RaiseException(type == MemoryAccessType::Read ? CPU_EXCEPTION_ADEL : CPU_EXCEPTION_ADES);
   return false;
 }
 
@@ -1367,7 +1368,7 @@ bool FetchInstruction()
     case 0x07: // KSEG2
     default:
     {
-      CPU::RaiseException(Cop0Registers::CAUSE::MakeValueForException(Exception::IBE,
+      CPU::RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_IBE,
                                                                       g_state.current_instruction_in_branch_delay_slot,
                                                                       g_state.current_instruction_was_branch_taken, 0),
                           address);
@@ -1402,7 +1403,7 @@ bool FetchInstructionForInterpreterFallback()
     case 0x07: // KSEG2
     default:
     {
-      CPU::RaiseException(Cop0Registers::CAUSE::MakeValueForException(Exception::IBE,
+      CPU::RaiseException(CPU_COP0_CAUSE_FOR_EXCEPTION(CPU_EXCEPTION_IBE,
                                                                       g_state.current_instruction_in_branch_delay_slot,
                                                                       g_state.current_instruction_was_branch_taken, 0),
                           address);
@@ -1442,7 +1443,7 @@ bool ReadMemoryByte(VirtualMemoryAddress addr, uint8_t* value)
   *value = static_cast<uint8_t>(temp);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1460,7 +1461,7 @@ bool ReadMemoryHalfWord(VirtualMemoryAddress addr, uint16_t* value)
   *value = static_cast<uint16_t>(temp);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1476,7 +1477,7 @@ bool ReadMemoryWord(VirtualMemoryAddress addr, uint32_t* value)
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(addr, *value);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1489,7 +1490,7 @@ bool WriteMemoryByte(VirtualMemoryAddress addr, uint32_t value)
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(addr, value);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1504,7 +1505,7 @@ bool WriteMemoryHalfWord(VirtualMemoryAddress addr, uint32_t value)
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(addr, value);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1519,7 +1520,7 @@ bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
   if (cycles < 0)
   {
-    RaiseException(Exception::DBE);
+    RaiseException(CPU_EXCEPTION_DBE);
     return false;
   }
 
@@ -1536,7 +1537,7 @@ static ALWAYS_INLINE bool DoSafeMemoryAccess(VirtualMemoryAddress address, uint3
     case 0x00: // KUSEG 0M-512M
     case 0x04: // KSEG0 - physical memory cached
     {
-      address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+      address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
       if ((address & DCACHE_LOCATION_MASK) == DCACHE_LOCATION)
       {
         DoScratchpadAccess<type, size>(address, value);
@@ -1557,7 +1558,7 @@ static ALWAYS_INLINE bool DoSafeMemoryAccess(VirtualMemoryAddress address, uint3
 
     case 0x05: // KSEG1 - physical memory uncached
     {
-      address &= PHYSICAL_MEMORY_ADDRESS_MASK;
+      address &= CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
     }
     break;
   }
@@ -1655,7 +1656,7 @@ void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize 
   if (seg != 0 && seg != 4 && seg != 5)
     return nullptr;
 
-  const PhysicalMemoryAddress paddr = address & PHYSICAL_MEMORY_ADDRESS_MASK;
+  const PhysicalMemoryAddress paddr = address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
   if (paddr < RAM_MIRROR_END)
   {
     if (read_ticks)
@@ -1691,7 +1692,7 @@ void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize
   if (seg != 0 && seg != 4 && seg != 5)
     return nullptr;
 
-  const PhysicalMemoryAddress paddr = address & PHYSICAL_MEMORY_ADDRESS_MASK;
+  const PhysicalMemoryAddress paddr = address & CPU_PHYSICAL_MEMORY_ADDRESS_MASK;
   if ((paddr & DCACHE_LOCATION_MASK) == DCACHE_LOCATION)
     return &g_state.dcache[paddr & DCACHE_OFFSET_MASK];
 
@@ -1705,7 +1706,7 @@ uint64_t ReadMemoryByte(uint32_t address)
   uint32_t temp;
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Byte>(address, temp);
   if (cycles < 0)
-    return static_cast<uint64_t>(-static_cast<int64_t>(Exception::DBE));
+    return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
   g_state.pending_ticks += cycles;
   return static_cast<uint64_t>(temp);
@@ -1716,13 +1717,13 @@ uint64_t ReadMemoryHalfWord(uint32_t address)
   if (!Common::IsAlignedPow2(address, 2))
   {
     g_state.cop0_regs.BadVaddr = address;
-    return static_cast<uint64_t>(-static_cast<int64_t>(Exception::AdEL));
+    return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_ADEL));
   }
 
   uint32_t temp;
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::HalfWord>(address, temp);
   if (cycles < 0)
-    return static_cast<uint64_t>(-static_cast<int64_t>(Exception::DBE));
+    return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
   g_state.pending_ticks += cycles;
   return static_cast<uint64_t>(temp);
@@ -1733,13 +1734,13 @@ uint64_t ReadMemoryWord(uint32_t address)
   if (!Common::IsAlignedPow2(address, 4))
   {
     g_state.cop0_regs.BadVaddr = address;
-    return static_cast<uint64_t>(-static_cast<int64_t>(Exception::AdEL));
+    return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_ADEL));
   }
 
   uint32_t temp;
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Read, MemoryAccessSize::Word>(address, temp);
   if (cycles < 0)
-    return static_cast<uint64_t>(-static_cast<int64_t>(Exception::DBE));
+    return static_cast<uint64_t>(-static_cast<int64_t>(CPU_EXCEPTION_DBE));
 
   g_state.pending_ticks += cycles;
   return static_cast<uint64_t>(temp);
@@ -1749,7 +1750,7 @@ uint32_t WriteMemoryByte(uint32_t address, uint32_t value)
 {
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Byte>(address, value);
   if (cycles < 0)
-    return static_cast<uint32_t>(Exception::DBE);
+    return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
   return 0;
 }
@@ -1759,12 +1760,12 @@ uint32_t WriteMemoryHalfWord(uint32_t address, uint32_t value)
   if (!Common::IsAlignedPow2(address, 2))
   {
     g_state.cop0_regs.BadVaddr = address;
-    return static_cast<uint32_t>(Exception::AdES);
+    return static_cast<uint32_t>(CPU_EXCEPTION_ADES);
   }
 
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::HalfWord>(address, value);
   if (cycles < 0)
-    return static_cast<uint32_t>(Exception::DBE);
+    return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
   return 0;
 }
@@ -1774,12 +1775,12 @@ uint32_t WriteMemoryWord(uint32_t address, uint32_t value)
   if (!Common::IsAlignedPow2(address, 4))
   {
     g_state.cop0_regs.BadVaddr = address;
-    return static_cast<uint32_t>(Exception::AdES);
+    return static_cast<uint32_t>(CPU_EXCEPTION_ADES);
   }
 
   const TickCount cycles = DoMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(address, value);
   if (cycles < 0)
-    return static_cast<uint32_t>(Exception::DBE);
+    return static_cast<uint32_t>(CPU_EXCEPTION_DBE);
 
   return 0;
 }

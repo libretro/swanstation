@@ -1235,7 +1235,7 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
     m_emit->rsb(GetHostReg32(result.host_reg), GetHostReg32(result.host_reg), 0);
     m_emit->lsl(GetHostReg32(result.host_reg), GetHostReg32(result.host_reg), 2);
     EmitOr(result.host_reg, result.host_reg,
-           Value::FromConstantU32(Cop0Registers::CAUSE::MakeValueForException(
+           Value::FromConstantU32(CPU_COP0_CAUSE_FOR_EXCEPTION(
              static_cast<Exception>(0), cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n)));
     EmitFunctionCall(nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException), result, GetCurrentInstructionPC());
 
@@ -1390,7 +1390,7 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     // cause_bits = (result << 2) | BD | cop_n
     m_emit->lsl(GetHostReg32(result.host_reg), GetHostReg32(result.host_reg), 2);
     EmitOr(result.host_reg, result.host_reg,
-           Value::FromConstantU32(Cop0Registers::CAUSE::MakeValueForException(
+           Value::FromConstantU32(CPU_COP0_CAUSE_FOR_EXCEPTION(
              static_cast<Exception>(0), cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n)));
     EmitFunctionCall(nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException), result, GetCurrentInstructionPC());
 
@@ -1545,8 +1545,8 @@ void CodeGenerator::EmitFlushInterpreterLoadDelay()
   // reg = load_delay_reg
   m_emit->Ldrb(GetHostReg32(reg), load_delay_reg);
 
-  // if load_delay_reg == Reg::count goto skip_flush
-  m_emit->Cmp(GetHostReg32(reg), static_cast<uint8_t>(Reg::count));
+  // if load_delay_reg == CPU_REG_COUNT goto skip_flush
+  m_emit->Cmp(GetHostReg32(reg), static_cast<uint8_t>(CPU_REG_COUNT));
   m_emit->B(a32::eq, &skip_flush);
 
   // value = load_delay_value
@@ -1559,8 +1559,8 @@ void CodeGenerator::EmitFlushInterpreterLoadDelay()
   // r[reg] = value
   m_emit->Str(GetHostReg32(value), a32::MemOperand(GetCPUPtrReg(), GetHostReg32(reg)));
 
-  // load_delay_reg = Reg::count
-  m_emit->Mov(GetHostReg32(reg), static_cast<uint8_t>(Reg::count));
+  // load_delay_reg = CPU_REG_COUNT
+  m_emit->Mov(GetHostReg32(reg), static_cast<uint8_t>(CPU_REG_COUNT));
   m_emit->Strb(GetHostReg32(reg), load_delay_reg);
 
   m_emit->Bind(&skip_flush);
@@ -1580,7 +1580,7 @@ void CodeGenerator::EmitMoveNextInterpreterLoadDelay()
   m_emit->ldr(GetHostReg32(value), next_load_delay_value);
   m_emit->strb(GetHostReg32(reg), load_delay_reg);
   m_emit->str(GetHostReg32(value), load_delay_value);
-  m_emit->Mov(GetHostReg32(reg), static_cast<uint8_t>(Reg::count));
+  m_emit->Mov(GetHostReg32(reg), static_cast<uint8_t>(CPU_REG_COUNT));
   m_emit->strb(GetHostReg32(reg), next_load_delay_reg);
 }
 
@@ -1599,8 +1599,8 @@ void CodeGenerator::EmitCancelInterpreterLoadDelayForReg(Reg reg)
   m_emit->cmp(GetHostReg8(temp), static_cast<uint8_t>(reg));
   m_emit->B(a32::ne, &skip_cancel);
 
-  // load_delay_reg = Reg::count
-  m_emit->Mov(GetHostReg8(temp), static_cast<uint8_t>(Reg::count));
+  // load_delay_reg = CPU_REG_COUNT
+  m_emit->Mov(GetHostReg8(temp), static_cast<uint8_t>(CPU_REG_COUNT));
   m_emit->strb(GetHostReg8(temp), load_delay_reg);
 
   m_emit->Bind(&skip_cancel);
@@ -1608,7 +1608,7 @@ void CodeGenerator::EmitCancelInterpreterLoadDelayForReg(Reg reg)
 
 void CodeGenerator::EmitICacheCheckAndUpdate()
 {
-  if (GetSegmentForAddress(m_pc) >= Segment::KSEG1)
+  if (GetSegmentForAddress(m_pc) >= CPU_SEGMENT_KSEG1)
   {
     EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_block->uncached_fetch_ticks)));
   }

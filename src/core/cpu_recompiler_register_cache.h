@@ -1,6 +1,7 @@
 #pragma once
 #include "cpu_recompiler_types.h"
 #include "cpu_types.h"
+#include "types.h"
 
 #include <array>
 #include <optional>
@@ -270,7 +271,7 @@ public:
   //////////////////////////////////////////////////////////////////////////
 
   /// Returns true if there is a load delay which will be stored at the end of the instruction.
-  bool HasLoadDelay() const { return m_state.load_delay_register != Reg::count; }
+  bool HasLoadDelay() const { return m_state.load_delay_register != CPU_REG_COUNT; }
 
   Value ReadGuestRegister(Reg guest_reg, bool cache = true, bool force_host_register = false,
                           HostReg forced_host_reg = HostReg_Invalid);
@@ -285,7 +286,7 @@ public:
   /// Stores the specified value to the guest register after the next instruction (load delay).
   void WriteGuestRegisterDelayed(Reg guest_reg, Value&& value);
 
-  /// Returns the current target for a load delay, or Reg::count.
+  /// Returns the current target for a load delay, or CPU_REG_COUNT.
   Reg GetLoadDelayRegister() const { return m_state.load_delay_register; }
   const Value& GetLoadDelayValue() const { return m_state.load_delay_value; }
 
@@ -325,7 +326,7 @@ private:
   {
     std::array<HostRegState, HostReg_Count> host_reg_state{};
     std::array<HostReg, HostReg_Count> callee_saved_order{};
-    std::array<Value, static_cast<uint8_t>(Reg::count)> guest_reg_state{};
+    std::array<Value, static_cast<uint8_t>(CPU_REG_COUNT)> guest_reg_state{};
     std::array<Reg, HostReg_Count> guest_reg_order{};
 
     uint32_t available_count = 0;
@@ -333,10 +334,10 @@ private:
     uint32_t guest_reg_order_count = 0;
     uint32_t allocator_inhibit_count = 0;
 
-    Reg load_delay_register = Reg::count;
+    Reg load_delay_register = CPU_REG_COUNT;
     Value load_delay_value{};
 
-    Reg next_load_delay_register = Reg::count;
+    Reg next_load_delay_register = CPU_REG_COUNT;
     Value next_load_delay_value{};
   } m_state;
 

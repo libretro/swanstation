@@ -1,7 +1,109 @@
-#pragma once
-#include "common/bitfield.h"
+#ifndef SWANSTATION_CORE_CPU_CORE_H
+#define SWANSTATION_CORE_CPU_CORE_H
+
+#include <stddef.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
 #include "cpu_types.h"
 #include "gte_types.h"
+
+#define CPU_DCACHE_SIZE      0x00000400u
+#define CPU_ICACHE_SIZE      0x00001000u
+#define CPU_ICACHE_LINE_SIZE 16u
+#define CPU_ICACHE_LINES     (CPU_ICACHE_SIZE / CPU_ICACHE_LINE_SIZE)
+
+typedef union cpu_cache_control
+{
+   uint32_t bits;
+   struct
+   {
+#ifdef MSB_FIRST
+      uint32_t                   : 20;
+      uint32_t icache_enable     : 1;
+      uint32_t                   : 1;
+      uint32_t icache_fill_size  : 2;
+      uint32_t dcache_enable     : 1;
+      uint32_t                   : 3;
+      uint32_t dcache_scratchpad : 1;
+      uint32_t tag_test_mode     : 1;
+      uint32_t invalidate_mode   : 1;
+      uint32_t lock_mode         : 1;
+#else
+      uint32_t lock_mode         : 1;
+      uint32_t invalidate_mode   : 1;
+      uint32_t tag_test_mode     : 1;
+      uint32_t dcache_scratchpad : 1;
+      uint32_t                   : 3;
+      uint32_t dcache_enable     : 1;
+      uint32_t icache_fill_size  : 2;
+      uint32_t                   : 1;
+      uint32_t icache_enable     : 1;
+      uint32_t                   : 20;
+#endif
+   };
+} cpu_cache_control_t;
+
+/* Everything the CPU holds. Generated code addresses it from a base register, so what it uses
+ * most comes first. */
+typedef struct cpu_state
+{
+   /* ticks the CPU has executed */
+   TickCount           downcount;
+   TickCount           pending_ticks;
+   TickCount           gte_completion_tick;
+
+   cpu_registers_t      regs;
+   cpu_cop0_registers_t cop0_regs;
+   cpu_instruction_t    next_instruction;
+
+   /* the instruction being executed, and where it is */
+   cpu_instruction_t    current_instruction;
+   uint32_t             current_instruction_pc;
+   bool                 current_instruction_in_branch_delay_slot;
+   bool                 current_instruction_was_branch_taken;
+   bool                 next_instruction_is_branch_delay_slot;
+   bool                 branch_was_taken;
+   bool                 exception_raised;
+   bool                 interrupt_delay;
+   bool                 frame_done;
+
+   /* load delays; CPU_REG_COUNT when there is none */
+   cpu_reg_t            load_delay_reg;
+   uint32_t             load_delay_value;
+   cpu_reg_t            next_load_delay_reg;
+   uint32_t             next_load_delay_value;
+
+   cpu_cache_control_t  cache_control;
+
+   /* Kept here so that ARM reaches the GTE registers with a single instruction. */
+   gte_regs_t           gte_regs;
+
+   bool                 use_debug_dispatcher;
+
+   uint8_t             *fastmem_base;
+
+   /* The data cache is used as the scratchpad. */
+   uint8_t              dcache[CPU_DCACHE_SIZE];
+   uint32_t             icache_tags[CPU_ICACHE_LINES];
+   uint8_t              icache_data[CPU_ICACHE_SIZE];
+} cpu_state_t;
+
+/* Where a register is in the state, for generated code. */
+#define CPU_STATE_GPR_OFFSET(index) \
+   ((uint32_t)(offsetof(cpu_state_t, regs) + (sizeof(uint32_t) * (index))))
+#define CPU_STATE_GTE_OFFSET(index) \
+   ((uint32_t)(offsetof(cpu_state_t, gte_regs) + (sizeof(uint32_t) * (index))))
+
+RETRO_BEGIN_DECLS
+
+extern cpu_state_t g_state;
+
+RETRO_END_DECLS
+
+#ifdef __cplusplus
+#include "common/bitfield.h"
 #include "types.h"
 #include <array>
 #include <optional>
@@ -15,99 +117,14 @@ inline constexpr VirtualMemoryAddress RESET_VECTOR = UINT32_C(0xBFC00000);
 
 inline constexpr PhysicalMemoryAddress DCACHE_LOCATION = UINT32_C(0x1F800000),
                                        DCACHE_LOCATION_MASK = UINT32_C(0xFFFFFC00),
-                                       DCACHE_OFFSET_MASK = UINT32_C(0x000003FF), DCACHE_SIZE = UINT32_C(0x00000400),
-                                       ICACHE_SIZE = UINT32_C(0x00001000),
-                                       ICACHE_LINE_SIZE = 16, ICACHE_LINES = ICACHE_SIZE / ICACHE_LINE_SIZE,
+                                       DCACHE_OFFSET_MASK = UINT32_C(0x000003FF), DCACHE_SIZE = CPU_DCACHE_SIZE,
+                                       ICACHE_SIZE = CPU_ICACHE_SIZE,
+                                       ICACHE_LINE_SIZE = CPU_ICACHE_LINE_SIZE, ICACHE_LINES = ICACHE_SIZE / ICACHE_LINE_SIZE,
                                        ICACHE_TAG_ADDRESS_MASK = 0xFFFFFFF0u, ICACHE_INVALID_BITS = 0x0Fu;
 
-union CacheControl
-{
-  uint32_t bits;
-
-  BitField<uint32_t, bool, 0, 1> lock_mode;
-  BitField<uint32_t, bool, 1, 1> invalidate_mode;
-  BitField<uint32_t, bool, 2, 1> tag_test_mode;
-  BitField<uint32_t, bool, 3, 1> dcache_scratchpad;
-  BitField<uint32_t, bool, 7, 1> dcache_enable;
-  BitField<uint32_t, uint8_t, 8, 2> icache_fill_size; // actually dcache? icache always fills to 16 bytes
-  BitField<uint32_t, bool, 11, 1> icache_enable;
-};
-
-struct State
-{
-  // ticks the CPU has executed
-  TickCount downcount = 0;
-  TickCount pending_ticks = 0;
-  TickCount gte_completion_tick = 0;
-
-  Registers regs = {};
-  Cop0Registers cop0_regs = {};
-  Instruction next_instruction = {};
-
-  // address of the instruction currently being executed
-  Instruction current_instruction = {};
-  uint32_t current_instruction_pc = 0;
-  bool current_instruction_in_branch_delay_slot = false;
-  bool current_instruction_was_branch_taken = false;
-  bool next_instruction_is_branch_delay_slot = false;
-  bool branch_was_taken = false;
-  bool exception_raised = false;
-  bool interrupt_delay = false;
-  bool frame_done = false;
-
-  // load delays
-  Reg load_delay_reg = Reg::count;
-  uint32_t load_delay_value = 0;
-  Reg next_load_delay_reg = Reg::count;
-  uint32_t next_load_delay_value = 0;
-
-  CacheControl cache_control{0};
-
-  // GTE registers are stored here so we can access them on ARM with a single instruction
-  GTE::Regs gte_regs = {};
-
-  // 4 bytes of padding here on x64
-  bool use_debug_dispatcher = false;
-
-  uint8_t* fastmem_base = nullptr;
-
-  // data cache (used as scratchpad)
-  std::array<uint8_t, DCACHE_SIZE> dcache = {};
-  std::array<uint32_t, ICACHE_LINES> icache_tags = {};
-  std::array<uint8_t, ICACHE_SIZE> icache_data = {};
-
-  // Compute the byte offset of a register within the State struct, for the
-  // recompiler's EmitLoadCPUStructField / EmitStoreCPUStructField helpers.
-  // These are deliberately NOT constexpr.
-  //
-  // Apple Clang rejects offsetof through a union member in a constexpr
-  // context ("cannot access field of null pointer") even when the
-  // composition uses only direct members - r and r32 are members of
-  // anonymous/named unions inside Registers / GTE::Regs, and Clang's
-  // constexpr evaluator walks them as null-pointer accesses through the
-  // union. GCC chooses to elide that check; Clang chooses to enforce it.
-  // It is a longstanding Clang/GCC divergence on __builtin_offsetof
-  // constexpr semantics, not specific to any deployment target.
-  //
-  // Dropping constexpr costs nothing at runtime: every call site passes a
-  // runtime uint32_t (guest_reg / GTE register index), so the value is computed
-  // at runtime in either case. The two inner offsetof calls remain
-  // compile-time constants regardless of the constexpr keyword on the
-  // wrapper, and the compiler folds them through normal optimization just
-  // as well as it would through constexpr evaluation. Verified at -O3
-  // with GCC: object files for cpu_recompiler_code_generator{,_generic}.o
-  // are bit-identical with and without the keyword.
-  static uint32_t GPRRegisterOffset(uint32_t index)
-  {
-    return offsetof(State, regs) + offsetof(Registers, r) + (sizeof(uint32_t) * index);
-  }
-  static uint32_t GTERegisterOffset(uint32_t index)
-  {
-    return offsetof(State, gte_regs) + offsetof(GTE::Regs, r32) + (sizeof(uint32_t) * index);
-  }
-};
-
-extern State g_state;
+typedef ::cpu_cache_control_t CacheControl;
+typedef ::cpu_state_t State;
+using ::g_state;
 extern bool g_using_interpreter;
 
 void Initialize();
@@ -163,3 +180,6 @@ void ClearExternalInterrupt(uint8_t bit);
 void ClearBreakpoints();
 
 } // namespace CPU
+#endif
+
+#endif

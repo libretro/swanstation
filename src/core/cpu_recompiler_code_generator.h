@@ -269,7 +269,7 @@ private:
   //////////////////////////////////////////////////////////////////////////
   struct SpeculativeConstants
   {
-    std::array<SpeculativeValue, static_cast<uint8_t>(Reg::count)> regs;
+    std::array<SpeculativeValue, static_cast<uint8_t>(CPU_REG_COUNT)> regs;
     std::unordered_map<PhysicalMemoryAddress, SpeculativeValue> memory;
     SpeculativeValue cop0_sr;
   };

@@ -7,12 +7,12 @@ namespace CPU::Recompiler {
 
 void CodeGenerator::EmitLoadGuestRegister(HostReg host_reg, Reg guest_reg)
 {
-  EmitLoadCPUStructField(host_reg, RegSize_32, State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)));
+  EmitLoadCPUStructField(host_reg, RegSize_32, CPU_STATE_GPR_OFFSET(static_cast<uint32_t>(guest_reg)));
 }
 
 void CodeGenerator::EmitStoreGuestRegister(Reg guest_reg, const Value& value)
 {
-  EmitStoreCPUStructField(State::GPRRegisterOffset(static_cast<uint32_t>(guest_reg)), value);
+  EmitStoreCPUStructField(CPU_STATE_GPR_OFFSET(static_cast<uint32_t>(guest_reg)), value);
 }
 
 void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
