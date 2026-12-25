@@ -190,8 +190,10 @@ bool Pad::DoState(StateWrapper& sw)
   if (sw.IsReading() && m_active_device > ActiveDevice::Multitap)
     return false;
 
-  if (sw.IsReading() && IsTransmitting())
-    m_transfer_event->Activate();
+  /* The transfer event is pending exactly while a byte is on the wire, whatever the system the state
+   * is loaded into was doing. */
+  if (sw.IsReading())
+    m_transfer_event->SetState(IsTransmitting());
 
   return !sw.HasError();
 }

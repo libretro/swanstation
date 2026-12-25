@@ -303,14 +303,13 @@ case "$SUITE" in
   pad)
     build_rom pad_poll
     python3 "$TESTS/make_disc.py" "$WORK"
-    # Interpreter only: the recompiler does not yet replay a frame identically after a state load.
-    if ! FE_CPU=Interpreter PADTEST=1 run_rom pad_poll 1 0 30 "$WORK/disc.cue"; then
+    if ! PADTEST=1 run_rom pad_poll 1 0 30 "$WORK/disc.cue"; then
       echo "pad: failed"
       exit 1
     fi
     grep "pad test:" "$WORK/run.log"
     # Every byte of the DualShock's state set to 0xFF in turn, loaded as a rollback with frames run after each.
-    if ! FE_CPU=Interpreter FE_PADS=1 FE_STATE_CONTEXT=rollback STATEFUZZ=1 STATEFUZZ_SWEEP=Controller:96 \
+    if ! FE_PADS=1 FE_STATE_CONTEXT=rollback STATEFUZZ=1 STATEFUZZ_SWEEP=Controller:96 \
       run_rom pad_poll 1 0 30 "$WORK/disc.cue"; then
       echo "pad: controller sweep failed"
       exit 1
