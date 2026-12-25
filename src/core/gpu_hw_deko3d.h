@@ -74,6 +74,8 @@ protected:
   void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
 
 private:
+  // How many times the native size the frames handed to the frontend are.
+  uint32_t GetFrameScale() const;
   bool CreateFramebuffer();
 
   dk3d_gpu_t* m_gpu = nullptr;

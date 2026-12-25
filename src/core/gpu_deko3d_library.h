@@ -23,6 +23,7 @@
    F(dkCmdBufSetScissors) F(dkCmdBufSetViewports) F(dkFenceWait) \
    F(dkImageDescriptorInitialize) F(dkImageInitialize) F(dkImageLayoutGetSize) \
    F(dkImageLayoutInitialize) F(dkMemBlockCreate) F(dkMemBlockDestroy) \
+   F(dkMemBlockFlushCpuCache) \
    F(dkMemBlockGetCpuAddr) F(dkMemBlockGetGpuAddr) F(dkQueueCreate) F(dkQueueDestroy) \
    F(dkQueueFlush) F(dkQueueSignalFence) F(dkQueueSubmitCommands) F(dkQueueWaitIdle) \
    F(dkSamplerDescriptorInitialize) F(dkShaderInitialize)
@@ -63,6 +64,7 @@
 #pragma weak dkImageLayoutInitialize
 #pragma weak dkMemBlockCreate
 #pragma weak dkMemBlockDestroy
+#pragma weak dkMemBlockFlushCpuCache
 #pragma weak dkMemBlockGetCpuAddr
 #pragma weak dkMemBlockGetGpuAddr
 #pragma weak dkQueueCreate

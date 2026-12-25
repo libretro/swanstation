@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "system.h"
 #include "timing_event.h"
+#include <algorithm>
 #include <cstring>
 Log_SetChannel(CPU::CodeCache);
 

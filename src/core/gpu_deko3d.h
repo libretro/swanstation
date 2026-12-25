@@ -76,7 +76,7 @@ struct dk3d_display_params
   uint32_t vram_offset[2];
   uint32_t crop_left;
   uint32_t field_offset;
-  /* How many frame pixels a 24-bit pixel covers a side. */
+  /* How many frame pixels a native pixel covers a side. */
   uint32_t output_scale;
   /* The area a field covers in the field buffer, or a downsampling
    * pass in its source. */
@@ -112,8 +112,10 @@ dk3d_gpu_t* dk3d_gpu_create(dk3d_context_t* ctx);
 void dk3d_gpu_destroy(dk3d_gpu_t* gpu);
 
 /* The VRAM, its depth buffer, the copy batches sample and the field
- * buffer, at the given scale. Whatever was there before is released. */
-bool dk3d_gpu_create_framebuffer(dk3d_gpu_t* gpu, uint32_t resolution_scale);
+ * buffer, at the given scale. Whatever was there before is released.
+ * False when there is no memory for them, or none left for frames
+ * frame_scale times the native size. */
+bool dk3d_gpu_create_framebuffer(dk3d_gpu_t* gpu, uint32_t resolution_scale, uint32_t frame_scale);
 void dk3d_gpu_clear_framebuffer(dk3d_gpu_t* gpu, float depth);
 void dk3d_gpu_clear_depth(dk3d_gpu_t* gpu);
 

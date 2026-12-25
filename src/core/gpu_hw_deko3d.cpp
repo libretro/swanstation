@@ -286,17 +286,32 @@ void GPU_HW_Deko3D::RestoreGraphicsAPIState()
   dk3d_gpu_restore_state(m_gpu);
 }
 
+uint32_t GPU_HW_Deko3D::GetFrameScale() const
+{
+  return (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED) ? 1 : m_resolution_scale;
+}
+
 bool GPU_HW_Deko3D::CreateFramebuffer()
 {
-  if (dk3d_gpu_create_framebuffer(m_gpu, m_resolution_scale))
-    return true;
+  const uint32_t wanted_scale = m_resolution_scale;
 
-  // Out of memory at this scale: native resolution is what always fits.
-  Log_ErrorPrintf("Failed to create a %ux framebuffer, using 1x", m_resolution_scale);
-  m_resolution_scale = 1;
-  m_batch_ubo_data.u_resolution_scale = 1;
-  m_batch_ubo_dirty = true;
-  return dk3d_gpu_create_framebuffer(m_gpu, m_resolution_scale);
+  // Where the memory does not go round, the largest scale it does for.
+  while (!dk3d_gpu_create_framebuffer(m_gpu, m_resolution_scale, GetFrameScale()))
+  {
+    if (m_resolution_scale == 1)
+      return false;
+
+    m_resolution_scale--;
+    m_downsample_mode = GetDownsampleMode(m_resolution_scale);
+  }
+
+  if (m_resolution_scale != wanted_scale)
+  {
+    Log_ErrorPrintf("No memory for a %ux framebuffer, using %ux", wanted_scale, m_resolution_scale);
+    m_batch_ubo_data.u_resolution_scale = m_resolution_scale;
+    m_batch_ubo_dirty = true;
+  }
+  return true;
 }
 
 void GPU_HW_Deko3D::UpdateSettings()
@@ -305,9 +320,11 @@ void GPU_HW_Deko3D::UpdateSettings()
 
   // The shaders read the settings from the uniform block and the draw state is chosen per batch,
   // so only a change of the framebuffer itself leaves anything to do.
+  // Downsampling changes the size of the frames, which there has to be memory for as well.
+  const uint32_t old_frame_scale = GetFrameScale();
   bool framebuffer_changed, shaders_changed;
   UpdateHWSettings(&framebuffer_changed, &shaders_changed);
-  if (!framebuffer_changed)
+  if (!framebuffer_changed && GetFrameScale() == old_frame_scale)
     return;
 
   RestoreGraphicsAPIState();
@@ -390,7 +407,7 @@ void GPU_HW_Deko3D::UpdateDisplay()
   // into it. Downsampling brings it down to native resolution.
   const bool depth_24 = m_GPUSTAT.display_area_color_depth_24;
   const uint32_t resolution_scale = depth_24 ? 1 : m_resolution_scale;
-  const uint32_t frame_scale = (m_downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED) ? 1 : m_resolution_scale;
+  const uint32_t frame_scale = GetFrameScale();
   const uint32_t frame_width = m_crtc_state.display_width * frame_scale;
   const uint32_t frame_height = m_crtc_state.display_height * frame_scale;
   const InterlacedRenderMode interlaced = GetInterlacedRenderMode();

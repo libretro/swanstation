@@ -76,6 +76,9 @@
 #                                     made through the frontend's wrapper) and as a frontend without
 #                                     v2 does (v1), under the validation layer; needs a Vulkan
 #                                     driver, e.g. lavapipe
+#   deko3d                            the deko3d renderer's calls: memory refused at every point, the
+#                                     size of its frames, and barriers between sampling an image and
+#                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
 #   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
 #                                     OpenGL ES 3 one, every entry point resolved through the
 #                                     frontend, with no GL error after any frame; needs EGL and a
@@ -580,6 +583,13 @@ case "$SUITE" in
       fi
       cat "$WORK/run.log"
     done
+    ;;
+
+  deko3d)
+    "$CC" -O1 -g -Wall ${FRONTEND_CFLAGS:-} -isystem "$DEKO3D_INCLUDE" -I"$TESTS/../src" -I"$TESTS/../src/core" \
+      -I"$TESTS/../dep/libretro-common/include" "$TESTS/harness/deko3d_calls.c" "$TESTS/../src/core/gpu_deko3d.c" \
+      "$TESTS/../src/common/deko3d/embedded_shaders.c" -Wl,--wrap=memalign,--wrap=free -o "$WORK/deko3d_calls"
+    "$WORK/deko3d_calls"
     ;;
 
   opengl)

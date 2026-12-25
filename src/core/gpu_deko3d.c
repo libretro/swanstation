@@ -1,5 +1,6 @@
 #include "gpu_deko3d.h"
 
+#include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,7 +77,17 @@
 #define DK3D_READBACK_WIDTH     (DK3D_VRAM_WIDTH / 2u)
 #define DK3D_READBACK_STRIDE    (DK3D_READBACK_WIDTH * 4u)
 
+#define DK3D_FRAME_FLAGS        (DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine)
+
 #define DK3D_ALIGN_UP(v, a)     (((v) + ((a) - 1u)) & ~((a) - 1u))
+
+/* A memory block of deko3d's on storage of our own: the library ends the
+ * process where it cannot allocate one itself. */
+struct dk3d_memory
+{
+  DkMemBlock block;
+  void* storage;
+};
 
 /* Memory the CPU fills in segments while the GPU reads the ones before.
  * A segment is written again only once the fence of the last list that
@@ -85,7 +96,7 @@ struct dk3d_ring
 {
   DkFence fences[DK3D_RING_MAX_SEGS];
   DkGpuAddr gpu_addr;
-  DkMemBlock mem;
+  struct dk3d_memory mem;
   uint8_t* cpu_addr;
   uint32_t seg_size;
   uint32_t seg_count;
@@ -98,7 +109,7 @@ struct dk3d_ring
 struct dk3d_image
 {
   DkImage image;
-  DkMemBlock mem;
+  struct dk3d_memory mem;
   uint32_t dims;
 };
 
@@ -122,8 +133,8 @@ struct dk3d_context
   DkDevice device;
   DkQueue queue;
   DkCmdBuf cmdbuf;
-  DkMemBlock code_mem;
-  DkMemBlock state_mem;
+  struct dk3d_memory code_mem;
+  struct dk3d_memory state_mem;
   uint8_t* state_cpu;
   DkGpuAddr state_gpu;
   /* The frame dk3d_context_present() hands over. */
@@ -195,6 +206,41 @@ static const DkCompareOp dk3d_depth_ops[4] = {DkCompareOp_Always, DkCompareOp_Al
                                               DkCompareOp_Lequal};
 
 /* ------------------------------------------------------------------
+ * Memory
+ * ------------------------------------------------------------------ */
+
+static bool dk3d_memory_create(dk3d_context_t* ctx, struct dk3d_memory* mem, uint32_t size, uint32_t flags)
+{
+  DkMemBlockMaker mm;
+  void* storage;
+  size = DK3D_ALIGN_UP(size, (uint32_t)DK_MEMBLOCK_ALIGNMENT);
+  storage = memalign(DK_MEMBLOCK_ALIGNMENT, size);
+  if (!storage)
+    return false;
+  dkMemBlockMakerDefaults(&mm, ctx->device, size);
+  mm.flags = flags;
+  mm.storage = storage;
+  mem->block = dkMemBlockCreate(&mm);
+  if (!mem->block)
+  {
+    free(storage);
+    return false;
+  }
+  mem->storage = storage;
+  return true;
+}
+
+static void dk3d_memory_destroy(struct dk3d_memory* mem)
+{
+  if (!mem->block)
+    return;
+  dkMemBlockDestroy(mem->block);
+  free(mem->storage);
+  mem->block = NULL;
+  mem->storage = NULL;
+}
+
+/* ------------------------------------------------------------------
  * Submission and the rings
  * ------------------------------------------------------------------ */
 
@@ -226,7 +272,7 @@ static void dk3d_cmd_next_slice(dk3d_context_t* ctx)
   dk3d_fence_wait(ctx, &ring->fences[ring->seg]);
   ring->dirty |= 1u << ring->seg;
   ring->offset++;
-  dkCmdBufAddMemory(ctx->cmdbuf, ring->mem, ring->seg * ring->seg_size, ring->seg_size);
+  dkCmdBufAddMemory(ctx->cmdbuf, ring->mem.block, ring->seg * ring->seg_size, ring->seg_size);
 }
 
 static void dk3d_cmd_add_mem(void* user_data, DkCmdBuf cmdbuf, size_t min_req_size)
@@ -237,7 +283,8 @@ static void dk3d_cmd_add_mem(void* user_data, DkCmdBuf cmdbuf, size_t min_req_si
 }
 
 /* Submits the list recorded so far. flush_cache has the GPU write its
- * caches out before the fence passes, for results the CPU reads. */
+ * caches out before the fence passes, for results the CPU or another
+ * queue reads. */
 static void dk3d_submit(dk3d_context_t* ctx, bool flush_cache)
 {
   DkCmdList list = dkCmdBufFinishList(ctx->cmdbuf);
@@ -294,14 +341,13 @@ static uint32_t dk3d_ring_reserve(dk3d_context_t* ctx, struct dk3d_ring* ring, u
 
 static bool dk3d_ring_create(dk3d_context_t* ctx, struct dk3d_ring* ring, uint32_t seg_size, uint32_t seg_count)
 {
-  DkMemBlockMaker mm;
-  dkMemBlockMakerDefaults(&mm, ctx->device, seg_size * seg_count);
-  mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
-  ring->mem = dkMemBlockCreate(&mm);
-  if (!ring->mem)
+  if (!dk3d_memory_create(ctx, &ring->mem, seg_size * seg_count,
+                          DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached))
+  {
     return false;
-  ring->cpu_addr = (uint8_t*)dkMemBlockGetCpuAddr(ring->mem);
-  ring->gpu_addr = dkMemBlockGetGpuAddr(ring->mem);
+  }
+  ring->cpu_addr = (uint8_t*)dkMemBlockGetCpuAddr(ring->mem.block);
+  ring->gpu_addr = dkMemBlockGetGpuAddr(ring->mem.block);
   ring->seg_size = seg_size;
   ring->seg_count = seg_count;
   return true;
@@ -313,45 +359,45 @@ static bool dk3d_ring_create(dk3d_context_t* ctx, struct dk3d_ring* ring, uint32
 
 static void dk3d_image_destroy(struct dk3d_image* img)
 {
-  if (img->mem)
-    dkMemBlockDestroy(img->mem);
-  img->mem = NULL;
+  dk3d_memory_destroy(&img->mem);
   img->dims = 0;
+}
+
+static void dk3d_image_layout(dk3d_context_t* ctx, DkImageLayout* layout, uint32_t dims, DkImageFormat format,
+                              uint32_t flags)
+{
+  DkImageLayoutMaker lm;
+  dkImageLayoutMakerDefaults(&lm, ctx->device);
+  lm.flags = flags;
+  lm.format = format;
+  lm.dimensions[0] = DK3D_PAIR_A(dims);
+  lm.dimensions[1] = DK3D_PAIR_B(dims);
+  dkImageLayoutInitialize(layout, &lm);
 }
 
 /* A block-linear image in memory of its own. */
 static bool dk3d_image_create(dk3d_context_t* ctx, struct dk3d_image* img, uint32_t dims, DkImageFormat format,
                               uint32_t flags)
 {
-  DkImageLayoutMaker lm;
   DkImageLayout layout;
-  DkMemBlockMaker mm;
-
-  dkImageLayoutMakerDefaults(&lm, ctx->device);
-  lm.flags = flags;
-  lm.format = format;
-  lm.dimensions[0] = DK3D_PAIR_A(dims);
-  lm.dimensions[1] = DK3D_PAIR_B(dims);
-  dkImageLayoutInitialize(&layout, &lm);
-
-  dkMemBlockMakerDefaults(&mm, ctx->device,
-                          DK3D_ALIGN_UP((uint32_t)dkImageLayoutGetSize(&layout), (uint32_t)DK_MEMBLOCK_ALIGNMENT));
-  mm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
-  img->mem = dkMemBlockCreate(&mm);
-  if (!img->mem)
+  dk3d_image_layout(ctx, &layout, dims, format, flags);
+  if (!dk3d_memory_create(ctx, &img->mem, (uint32_t)dkImageLayoutGetSize(&layout),
+                          DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image))
+  {
     return false;
-  dkImageInitialize(&img->image, &layout, img->mem, 0);
+  }
+  dkImageInitialize(&img->image, &layout, img->mem.block, 0);
   img->dims = dims;
   return true;
 }
 
-/* A pitch-linear RGBA8 image in memory the CPU has mapped. */
+/* A pitch-linear RGBA8 image in memory the CPU has mapped, as cpu_access
+ * says. */
 static bool dk3d_image_create_linear(dk3d_context_t* ctx, struct dk3d_image* img, uint32_t dims, uint32_t stride,
-                                     uint32_t flags)
+                                     uint32_t flags, uint32_t cpu_access)
 {
   DkImageLayoutMaker lm;
   DkImageLayout layout;
-  DkMemBlockMaker mm;
 
   dkImageLayoutMakerDefaults(&lm, ctx->device);
   lm.flags = DkImageFlags_PitchLinear | flags;
@@ -361,13 +407,9 @@ static bool dk3d_image_create_linear(dk3d_context_t* ctx, struct dk3d_image* img
   lm.pitchStride = stride;
   dkImageLayoutInitialize(&layout, &lm);
 
-  dkMemBlockMakerDefaults(&mm, ctx->device,
-                          DK3D_ALIGN_UP(stride * DK3D_PAIR_B(dims), (uint32_t)DK_MEMBLOCK_ALIGNMENT));
-  mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
-  img->mem = dkMemBlockCreate(&mm);
-  if (!img->mem)
+  if (!dk3d_memory_create(ctx, &img->mem, stride * DK3D_PAIR_B(dims), cpu_access | DkMemBlockFlags_GpuCached))
     return false;
-  dkImageInitialize(&img->image, &layout, img->mem, 0);
+  dkImageInitialize(&img->image, &layout, img->mem.block, 0);
   img->dims = dims;
   return true;
 }
@@ -535,7 +577,8 @@ static void dk3d_draw_op(dk3d_context_t* ctx, uint32_t fs, const void* ubo, uint
   ctx->drawn = true;
 }
 
-/* What was rendered is in memory before it is sampled. */
+/* Between rendering an image and sampling it, and between sampling it and
+ * rendering it again: draws overlap, and either could see the other's. */
 static void dk3d_barrier(dk3d_context_t* ctx)
 {
   dkCmdBufBarrier(ctx->cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
@@ -563,7 +606,6 @@ bool dk3d_library_present(void)
 
 static bool dk3d_load_shaders(dk3d_context_t* ctx)
 {
-  DkMemBlockMaker mm;
   uint8_t* code;
   uint32_t total = 0;
   uint32_t offset = 0;
@@ -578,20 +620,19 @@ static bool dk3d_load_shaders(dk3d_context_t* ctx)
     total += DK3D_ALIGN_UP(blob->words[3], (uint32_t)DK_SHADER_CODE_ALIGNMENT);
   }
 
-  dkMemBlockMakerDefaults(
-    &mm, ctx->device, DK3D_ALIGN_UP(total + (uint32_t)DK_SHADER_CODE_UNUSABLE_SIZE, (uint32_t)DK_MEMBLOCK_ALIGNMENT));
-  mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
-  ctx->code_mem = dkMemBlockCreate(&mm);
-  if (!ctx->code_mem)
+  if (!dk3d_memory_create(ctx, &ctx->code_mem, total + (uint32_t)DK_SHADER_CODE_UNUSABLE_SIZE,
+                          DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code))
+  {
     return false;
-  code = (uint8_t*)dkMemBlockGetCpuAddr(ctx->code_mem);
+  }
+  code = (uint8_t*)dkMemBlockGetCpuAddr(ctx->code_mem.block);
 
   for (i = 0; i < DK3D_SH_COUNT; i++)
   {
     const struct dk3d_dksh_blob* blob = &dk3d_dksh_table[i];
     DkShaderMaker sm;
     memcpy(code + offset, (const uint8_t*)blob->words + blob->words[2], blob->words[3]);
-    dkShaderMakerDefaults(&sm, ctx->code_mem, offset);
+    dkShaderMakerDefaults(&sm, ctx->code_mem.block, offset);
     sm.control = blob->words;
     dkShaderInitialize(&ctx->shaders[i], &sm);
     offset += DK3D_ALIGN_UP(blob->words[3], (uint32_t)DK_SHADER_CODE_ALIGNMENT);
@@ -692,16 +733,11 @@ void dk3d_context_destroy(dk3d_context_t* ctx)
     dkQueueDestroy(ctx->queue);
   for (i = 0; i < DK3D_MAX_SYNC_INDICES; i++)
     dk3d_image_destroy(&ctx->frames[i]);
-  if (ctx->cmd_ring.mem)
-    dkMemBlockDestroy(ctx->cmd_ring.mem);
-  if (ctx->vertex_ring.mem)
-    dkMemBlockDestroy(ctx->vertex_ring.mem);
-  if (ctx->upload_ring.mem)
-    dkMemBlockDestroy(ctx->upload_ring.mem);
-  if (ctx->state_mem)
-    dkMemBlockDestroy(ctx->state_mem);
-  if (ctx->code_mem)
-    dkMemBlockDestroy(ctx->code_mem);
+  dk3d_memory_destroy(&ctx->cmd_ring.mem);
+  dk3d_memory_destroy(&ctx->vertex_ring.mem);
+  dk3d_memory_destroy(&ctx->upload_ring.mem);
+  dk3d_memory_destroy(&ctx->state_mem);
+  dk3d_memory_destroy(&ctx->code_mem);
   free(ctx);
 }
 
@@ -709,7 +745,6 @@ dk3d_context_t* dk3d_context_create(const struct retro_hw_render_interface_deko3
 {
   DkQueueMaker qm;
   DkCmdBufMaker cm;
-  DkMemBlockMaker mm;
   dk3d_context_t* ctx = (dk3d_context_t*)calloc(1, sizeof(*ctx));
   if (!ctx)
     return NULL;
@@ -726,11 +761,9 @@ dk3d_context_t* dk3d_context_create(const struct retro_hw_render_interface_deko3
   cm.cbAddMem = dk3d_cmd_add_mem;
   ctx->cmdbuf = ctx->queue ? dkCmdBufCreate(&cm) : NULL;
 
-  dkMemBlockMakerDefaults(&mm, ctx->device, DK3D_STATE_BLOCK_SIZE);
-  mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
-  ctx->state_mem = dkMemBlockCreate(&mm);
-
-  if (!ctx->cmdbuf || !ctx->state_mem ||
+  if (!ctx->cmdbuf ||
+      !dk3d_memory_create(ctx, &ctx->state_mem, DK3D_STATE_BLOCK_SIZE,
+                          DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit) ||
       !dk3d_ring_create(ctx, &ctx->cmd_ring, DK3D_CMD_SLICE_SIZE, DK3D_CMD_SLICES) ||
       !dk3d_ring_create(ctx, &ctx->vertex_ring, DK3D_VERTEX_SEG_SIZE, DK3D_VERTEX_SEGS) ||
       !dk3d_ring_create(ctx, &ctx->upload_ring, DK3D_UPLOAD_SEG_SIZE, DK3D_UPLOAD_SEGS) || !dk3d_load_shaders(ctx))
@@ -738,12 +771,12 @@ dk3d_context_t* dk3d_context_create(const struct retro_hw_render_interface_deko3
     dk3d_context_destroy(ctx);
     return NULL;
   }
-  ctx->state_cpu = (uint8_t*)dkMemBlockGetCpuAddr(ctx->state_mem);
-  ctx->state_gpu = dkMemBlockGetGpuAddr(ctx->state_mem);
+  ctx->state_cpu = (uint8_t*)dkMemBlockGetCpuAddr(ctx->state_mem.block);
+  ctx->state_gpu = dkMemBlockGetGpuAddr(ctx->state_mem.block);
 
   ctx->cmd_ring.dirty = 1u;
   ctx->cmd_ring.offset = 1u;
-  dkCmdBufAddMemory(ctx->cmdbuf, ctx->cmd_ring.mem, 0, ctx->cmd_ring.seg_size);
+  dkCmdBufAddMemory(ctx->cmdbuf, ctx->cmd_ring.mem.block, 0, ctx->cmd_ring.seg_size);
   dk3d_init_state(ctx);
   return ctx;
 }
@@ -761,12 +794,12 @@ dk3d_texture_t* dk3d_texture_create(dk3d_context_t* ctx, uint32_t dims, const vo
     uint32_t image_stride = DK3D_ALIGN_UP(width * 4u, (uint32_t)DK_IMAGE_LINEAR_STRIDE_ALIGNMENT);
     uint32_t y;
     uint8_t* dst;
-    if (!dk3d_image_create_linear(ctx, &tex->img, dims, image_stride, 0))
+    if (!dk3d_image_create_linear(ctx, &tex->img, dims, image_stride, 0, DkMemBlockFlags_CpuUncached))
     {
       free(tex);
       return NULL;
     }
-    dst = (uint8_t*)dkMemBlockGetCpuAddr(tex->img.mem);
+    dst = (uint8_t*)dkMemBlockGetCpuAddr(tex->img.mem.block);
     for (y = 0; y < height; y++)
       memcpy(dst + y * image_stride, (const uint8_t*)pixels + y * stride, width * 4u);
   }
@@ -791,7 +824,7 @@ void dk3d_texture_destroy(dk3d_context_t* ctx, dk3d_texture_t* tex)
 
 /* The image of the frontend's current sync index, which nothing of the
  * frontend's reads any more. All of them are as large as the largest
- * frame at the current scale. */
+ * frame at the scale it is shown at. */
 static bool dk3d_frame_acquire(dk3d_context_t* ctx, uint32_t dims)
 {
   uint32_t index = ctx->iface->get_sync_index(ctx->iface->handle) % DK3D_MAX_SYNC_INDICES;
@@ -799,7 +832,7 @@ static bool dk3d_frame_acquire(dk3d_context_t* ctx, uint32_t dims)
   if (frame->dims != dims)
   {
     /* Our own work on its previous image has to be over as well. */
-    if (frame->mem)
+    if (frame->mem.block)
     {
       dk3d_drain(ctx);
       if (ctx->cur_target == DK3D_TARGET_FRAME + index)
@@ -807,7 +840,7 @@ static bool dk3d_frame_acquire(dk3d_context_t* ctx, uint32_t dims)
     }
     dk3d_image_destroy(frame);
     if (!dk3d_image_create(ctx, frame, dims, DkImageFormat_RGBA8_Unorm,
-                           DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine))
+                           DK3D_FRAME_FLAGS))
     {
       return false;
     }
@@ -849,7 +882,7 @@ uint32_t dk3d_context_present(dk3d_context_t* ctx, bool show, const dk3d_texture
 
   /* The frontend waits on the fence of this list before it reads the
    * image, and the list has to be on its way by then. */
-  dk3d_submit(ctx, false);
+  dk3d_submit(ctx, true);
   dkQueueFlush(ctx->queue);
 
   image.image = &ctx->frame->image;
@@ -886,12 +919,12 @@ dk3d_gpu_t* dk3d_gpu_create(dk3d_context_t* ctx)
   gpu->batch_key = DK3D_NO_KEY;
   gpu->scissor_dims = DK3D_PAIR(DK3D_VRAM_WIDTH, DK3D_VRAM_HEIGHT);
   if (!dk3d_image_create_linear(ctx, &gpu->readback, DK3D_PAIR(DK3D_READBACK_WIDTH, DK3D_VRAM_HEIGHT),
-                                DK3D_READBACK_STRIDE, DkImageFlags_UsageRender))
+                                DK3D_READBACK_STRIDE, DkImageFlags_UsageRender, DkMemBlockFlags_CpuCached))
   {
     free(gpu);
     return NULL;
   }
-  gpu->readback_cpu = (const uint8_t*)dkMemBlockGetCpuAddr(gpu->readback.mem);
+  gpu->readback_cpu = (const uint8_t*)dkMemBlockGetCpuAddr(gpu->readback.mem.block);
   return gpu;
 }
 
@@ -907,14 +940,43 @@ void dk3d_gpu_destroy(dk3d_gpu_t* gpu)
   free(gpu);
 }
 
-bool dk3d_gpu_create_framebuffer(dk3d_gpu_t* gpu, uint32_t resolution_scale)
+/* Whether there is memory left for a frame image of each sync index, all
+ * of which come up only later. */
+static bool dk3d_frames_fit(dk3d_context_t* ctx, uint32_t dims)
+{
+  void* storage[DK3D_MAX_SYNC_INDICES];
+  DkImageLayout layout;
+  uint32_t mask = ctx->iface->get_sync_index_mask(ctx->iface->handle);
+  uint32_t count = 0;
+  uint32_t size;
+  uint32_t i;
+  bool fit = true;
+
+  dk3d_image_layout(ctx, &layout, dims, DkImageFormat_RGBA8_Unorm, DK3D_FRAME_FLAGS);
+  size = DK3D_ALIGN_UP((uint32_t)dkImageLayoutGetSize(&layout), (uint32_t)DK_MEMBLOCK_ALIGNMENT);
+  for (i = 0; fit && i < DK3D_MAX_SYNC_INDICES; i++)
+  {
+    if (!(mask & (1u << i)) || ctx->frames[i].dims == dims)
+      continue;
+    storage[count] = memalign(DK_MEMBLOCK_ALIGNMENT, size);
+    if (storage[count])
+      count++;
+    else
+      fit = false;
+  }
+  while (count)
+    free(storage[--count]);
+  return fit;
+}
+
+bool dk3d_gpu_create_framebuffer(dk3d_gpu_t* gpu, uint32_t resolution_scale, uint32_t frame_scale)
 {
   dk3d_context_t* ctx = gpu->ctx;
   uint32_t vram_dims = DK3D_PAIR(DK3D_VRAM_WIDTH * resolution_scale, DK3D_VRAM_HEIGHT * resolution_scale);
   uint32_t field_dims =
     DK3D_PAIR(DK3D_MAX_DISPLAY_WIDTH * resolution_scale, DK3D_MAX_DISPLAY_HEIGHT * resolution_scale);
 
-  if (gpu->vram.mem)
+  if (gpu->vram.mem.block)
     dk3d_drain(ctx);
   dk3d_gpu_destroy_framebuffer(gpu);
   gpu->resolution_scale = resolution_scale;
@@ -922,9 +984,12 @@ bool dk3d_gpu_create_framebuffer(dk3d_gpu_t* gpu, uint32_t resolution_scale)
   /* 32-bit float depth: with PGXP it holds the perspective W of the
    * vertices at the precision they carry it. */
   if (!dk3d_image_create(ctx, &gpu->vram, vram_dims, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender) ||
-      !dk3d_image_create(ctx, &gpu->vram_depth, vram_dims, DkImageFormat_ZF32, DkImageFlags_UsageRender) ||
+      !dk3d_image_create(ctx, &gpu->vram_depth, vram_dims, DkImageFormat_ZF32,
+                         DkImageFlags_UsageRender | DkImageFlags_HwCompression) ||
       !dk3d_image_create(ctx, &gpu->vram_read, vram_dims, DkImageFormat_RGBA8_Unorm, 0) ||
-      !dk3d_image_create(ctx, &gpu->field, field_dims, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender))
+      !dk3d_image_create(ctx, &gpu->field, field_dims, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender) ||
+      !dk3d_frames_fit(ctx,
+                       DK3D_PAIR(DK3D_MAX_DISPLAY_WIDTH * frame_scale, DK3D_MAX_DISPLAY_HEIGHT * frame_scale)))
   {
     dk3d_gpu_destroy_framebuffer(gpu);
     return false;
@@ -1172,6 +1237,7 @@ void dk3d_gpu_update_depth_from_mask(dk3d_gpu_t* gpu)
   dk3d_bind_blend(ctx, DK3D_BLEND_OFF);
   dk3d_bind_texture(ctx, DK3D_IMAGE_VRAM, DK3D_SAMPLER_POINT_REPEAT);
   dk3d_draw_op(ctx, DK3D_SH_VRAM_UPDATE_DEPTH_FS, NULL, 0);
+  dk3d_barrier(ctx);
   dk3d_gpu_restore_state(gpu);
 }
 
@@ -1199,9 +1265,11 @@ void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* 
   dk3d_barrier(ctx);
   dk3d_gpu_restore_state(gpu);
 
-  /* The rows are in the target's memory once the fence has passed. */
+  /* The rows are in the target's memory once the fence has passed. The
+   * CPU only ever reads them, so there is nothing of its own to lose. */
   dk3d_submit(ctx, true);
   dk3d_fence_wait(ctx, &ctx->last_fence);
+  dkMemBlockFlushCpuCache(gpu->readback.mem.block, 0, height * DK3D_READBACK_STRIDE);
 
   for (y = 0; y < height; y++)
     memcpy(dst + y * dst_stride, gpu->readback_cpu + y * DK3D_READBACK_STRIDE, width * 2u);
@@ -1227,8 +1295,12 @@ void dk3d_gpu_update_display(dk3d_gpu_t* gpu, const struct dk3d_display_params* 
   uint32_t frame_dims;
   bool via_field;
 
-  if (!dk3d_frame_acquire(ctx, gpu->field.dims))
+  if (!dk3d_frame_acquire(ctx, DK3D_PAIR(DK3D_MAX_DISPLAY_WIDTH * params->output_scale,
+                                         DK3D_MAX_DISPLAY_HEIGHT * params->output_scale)))
+  {
+    ctx->frame_fresh = false;
     return;
+  }
   frame_dims = DK3D_PAIR(DK3D_PAIR_A(params->frame_dims) < DK3D_PAIR_A(ctx->frame->dims) ?
                            DK3D_PAIR_A(params->frame_dims) : DK3D_PAIR_A(ctx->frame->dims),
                          DK3D_PAIR_B(params->frame_dims) < DK3D_PAIR_B(ctx->frame->dims) ?
@@ -1305,6 +1377,7 @@ void dk3d_gpu_update_display(dk3d_gpu_t* gpu, const struct dk3d_display_params* 
     dk3d_draw_op(ctx, display_fs, &display, sizeof(display));
   }
 
+  dk3d_barrier(ctx);
   ctx->frame_dims = frame_dims;
   ctx->frame_fresh = true;
   dk3d_gpu_restore_state(gpu);
