@@ -135,6 +135,15 @@ bool IsPALRegion()
   return s_region == ConsoleRegion::PAL;
 }
 
+} // namespace System
+
+TickCount system_max_slice_ticks(void)
+{
+  return System::GetMaxSliceTicks();
+}
+
+namespace System {
+
 TickCount GetMaxSliceTicks(void)
 {
   return s_max_slice_ticks;
@@ -485,7 +494,7 @@ bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
   state_wrapper_t wrapper;
   state_wrapper_t* const sw = &wrapper;
   STATE_WRAPPER_INIT(sw, state_stream.get(), false, SAVE_STATE_VERSION);
-  const bool state_valid = state_stream && g_gpu->DoState(sw, nullptr, false) && TimingEvents::DoState(sw);
+  const bool state_valid = state_stream && g_gpu->DoState(sw, nullptr, false) && timing_events_do_state(sw);
   if (!state_valid)
     Log_ErrorPrintf("Failed to save old GPU state when switching renderers");
 
@@ -506,7 +515,7 @@ bool RecreateGPU(GPURenderer renderer, bool update_display /* = true*/)
     sw->reading = true;
     g_gpu->RestoreGraphicsAPIState();
     g_gpu->DoState(sw, nullptr, update_display);
-    TimingEvents::DoState(sw);
+    timing_events_do_state(sw);
     g_gpu->ResetGraphicsAPIState();
   }
 
@@ -743,7 +752,7 @@ bool Initialize(bool force_software_renderer)
 
   s_vertical_frequency = 60.0f;
 
-  TimingEvents::Initialize();
+  timing_events_initialize();
 
   CPU::Initialize();
 
@@ -928,7 +937,7 @@ bool DoState(state_wrapper_t* sw, HostDisplayTexture** host_texture, bool update
   if (!state_do_marker(sw, "SIO") || !g_sio.DoState(sw))
     return false;
 
-  if (!state_do_marker(sw, "Events") || !TimingEvents::DoState(sw))
+  if (!state_do_marker(sw, "Events") || !timing_events_do_state(sw))
     return false;
 
   if (!state_do_marker(sw, "Overclock"))
@@ -974,7 +983,7 @@ void Reset()
   g_mdec.Reset();
   g_sio.Reset();
   s_frame_number = 1;
-  TimingEvents::Reset();
+  timing_events_reset();
 
   g_gpu->ResetGraphicsAPIState();
 }

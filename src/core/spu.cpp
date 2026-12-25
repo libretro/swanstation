@@ -24,11 +24,9 @@ void SPU::Initialize()
   // (X * D) / N / 768 -> (X * D) / (N * 768)
   m_cpu_ticks_per_spu_tick = System::ScaleTicksToOverclock(SYSCLK_TICKS_PER_SPU_TICK);
   m_cpu_tick_divider = static_cast<TickCount>(g_settings.cpu_overclock_numerator * SYSCLK_TICKS_PER_SPU_TICK);
-  m_tick_event = TimingEvents::CreateTimingEvent(
-    "SPU Sample", m_cpu_ticks_per_spu_tick, m_cpu_ticks_per_spu_tick,
+  timing_event_init(&m_tick_event, "SPU Sample", m_cpu_ticks_per_spu_tick, m_cpu_ticks_per_spu_tick,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<SPU*>(param)->Execute(ticks); }, this, false);
-  m_transfer_event = TimingEvents::CreateTimingEvent(
-    "SPU Transfer", TRANSFER_TICKS_PER_HALFWORD, TRANSFER_TICKS_PER_HALFWORD,
+  timing_event_init(&m_transfer_event, "SPU Transfer", TRANSFER_TICKS_PER_HALFWORD, TRANSFER_TICKS_PER_HALFWORD,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<SPU*>(param)->ExecuteTransfer(ticks); }, this,
     false);
   m_audio_stream = g_host_interface->GetAudioStream();
@@ -47,8 +45,8 @@ void SPU::CPUClockChanged()
 
 void SPU::Shutdown()
 {
-  m_tick_event.reset();
-  m_transfer_event.reset();
+  timing_event_shutdown(&m_tick_event);
+  timing_event_shutdown(&m_transfer_event);
   m_audio_stream = nullptr;
 }
 
@@ -105,7 +103,7 @@ void SPU::Reset()
   }
 
   m_transfer_fifo.Clear();
-  m_transfer_event->Deactivate();
+  timing_event_deactivate(&m_transfer_event);
   m_ram.fill(0);
   UpdateEventInterval();
 }
@@ -450,7 +448,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
 
     case 0x1F801DA6 - SPU_BASE:
     {
-      m_transfer_event->InvokeEarly();
+      timing_event_invoke_early(&m_transfer_event, false);
       m_transfer_address_reg = value;
       m_transfer_address = static_cast<uint32_t>(value) * 8;
       if (IsRAMIRQTriggerable() && CheckRAMIRQ(m_transfer_address))
@@ -761,14 +759,14 @@ void SPU::ExecuteTransfer(TickCount ticks)
     if (m_transfer_fifo.IsFull())
     {
       m_SPUSTAT.transfer_busy = false;
-      m_transfer_event->Deactivate();
+      timing_event_deactivate(&m_transfer_event);
       return;
     }
 
     m_SPUSTAT.transfer_busy = true;
     const TickCount ticks_until_complete =
       TickCount(m_transfer_fifo.GetSpace() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)) + ((ticks < 0) ? -ticks : 0);
-    m_transfer_event->Schedule(ticks_until_complete);
+    timing_event_schedule(&m_transfer_event, ticks_until_complete);
   }
   else
   {
@@ -785,14 +783,14 @@ void SPU::ExecuteTransfer(TickCount ticks)
     if (m_transfer_fifo.IsEmpty())
     {
       m_SPUSTAT.transfer_busy = false;
-      m_transfer_event->Deactivate();
+      timing_event_deactivate(&m_transfer_event);
       return;
     }
 
     m_SPUSTAT.transfer_busy = true;
     const TickCount ticks_until_complete =
       TickCount(m_transfer_fifo.GetSize() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)) + ((ticks < 0) ? -ticks : 0);
-    m_transfer_event->Schedule(ticks_until_complete);
+    timing_event_schedule(&m_transfer_event, ticks_until_complete);
   }
 }
 
@@ -810,26 +808,26 @@ void SPU::UpdateTransferEvent()
   const RAMTransferMode mode = m_SPUCNT.ram_transfer_mode;
   if (mode == RAMTransferMode::Stopped)
   {
-    m_transfer_event->Deactivate();
+    timing_event_deactivate(&m_transfer_event);
   }
   else if (mode == RAMTransferMode::DMARead)
   {
     // transfer event fills the fifo
     if (m_transfer_fifo.IsFull())
-      m_transfer_event->Deactivate();
-    else if (!m_transfer_event->IsActive())
-      m_transfer_event->Schedule(TickCount(m_transfer_fifo.GetSpace() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)));
+      timing_event_deactivate(&m_transfer_event);
+    else if (!m_transfer_event.active)
+      timing_event_schedule(&m_transfer_event, TickCount(m_transfer_fifo.GetSpace() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)));
   }
   else
   {
     // transfer event copies from fifo to ram
     if (m_transfer_fifo.IsEmpty())
-      m_transfer_event->Deactivate();
-    else if (!m_transfer_event->IsActive())
-      m_transfer_event->Schedule(TickCount(m_transfer_fifo.GetSize() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)));
+      timing_event_deactivate(&m_transfer_event);
+    else if (!m_transfer_event.active)
+      timing_event_schedule(&m_transfer_event, TickCount(m_transfer_fifo.GetSize() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)));
   }
 
-  m_SPUSTAT.transfer_busy = m_transfer_event->IsActive();
+  m_SPUSTAT.transfer_busy = m_transfer_event.active;
 }
 
 void SPU::UpdateDMARequestInTransfer(TickCount* ticks)
@@ -949,10 +947,10 @@ void SPU::DMAWrite(const uint32_t* words, uint32_t word_count)
 
 void SPU::GeneratePendingSamples()
 {
-  if (m_transfer_event->IsActive())
-    m_transfer_event->InvokeEarly();
+  if (m_transfer_event.active)
+    timing_event_invoke_early(&m_transfer_event, false);
 
-  const TickCount ticks_pending = m_tick_event->GetTicksSinceLastExecution();
+  const TickCount ticks_pending = timing_event_ticks_since_last_execution(&m_tick_event);
   TickCount frames_to_execute;
   if (g_settings.cpu_overclock_active)
   {
@@ -962,11 +960,11 @@ void SPU::GeneratePendingSamples()
   }
   else
   {
-    frames_to_execute = (m_tick_event->GetTicksSinceLastExecution() + m_ticks_carry) / SYSCLK_TICKS_PER_SPU_TICK;
+    frames_to_execute = (timing_event_ticks_since_last_execution(&m_tick_event) + m_ticks_carry) / SYSCLK_TICKS_PER_SPU_TICK;
   }
 
   const bool force_exec = (frames_to_execute > 0);
-  m_tick_event->InvokeEarly(force_exec);
+  timing_event_invoke_early(&m_tick_event, force_exec);
 }
 
 void SPU::Voice::KeyOn()
@@ -1776,16 +1774,16 @@ void SPU::UpdateEventInterval()
   // TODO: Make this predict how long until the interrupt will be hit instead...
   const uint32_t interval = (m_SPUCNT.enable && m_SPUCNT.irq9_enable) ? 1 : max_slice_frames;
   const TickCount interval_ticks = static_cast<TickCount>(interval) * m_cpu_ticks_per_spu_tick;
-  if (m_tick_event->IsActive() && m_tick_event->GetInterval() == interval_ticks)
+  if (m_tick_event.active && m_tick_event.interval == interval_ticks)
     return;
 
   // Ensure all pending ticks have been executed, since we won't get them back after rescheduling.
-  m_tick_event->InvokeEarly(true);
-  m_tick_event->SetInterval(interval_ticks);
+  timing_event_invoke_early(&m_tick_event, true);
+  m_tick_event.interval = interval_ticks;
 
   TickCount downcount = interval_ticks;
   if (!g_settings.cpu_overclock_active)
     downcount -= m_ticks_carry;
 
-  m_tick_event->Schedule(downcount);
+  timing_event_schedule(&m_tick_event, downcount);
 }

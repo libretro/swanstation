@@ -287,7 +287,7 @@ static void ExecuteImpl()
       DispatchInterrupt();
     }
 
-    TimingEvents::UpdateCPUDowncount();
+    timing_events_update_cpu_downcount();
 
     next_block_key = GetNextBlockKey();
     while (g_state.pending_ticks < g_state.downcount)
@@ -352,7 +352,7 @@ static void ExecuteImpl()
       }
     }
 
-    TimingEvents::RunEvents();
+    timing_events_run();
   }
 
   // in case we switch to interpreter...

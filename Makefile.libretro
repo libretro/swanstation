@@ -415,8 +415,9 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/spu.cpp \
    $(CORE_SRC_DIR)/system.cpp \
    $(CORE_SRC_DIR)/texture_replacements.cpp \
-   $(CORE_SRC_DIR)/timers.cpp \
-   $(CORE_SRC_DIR)/timing_event.cpp
+   $(CORE_SRC_DIR)/timers.cpp
+
+SOURCES_C += $(CORE_SRC_DIR)/timing_event.c
 
 # D3D11 hardware GPU backend - Windows only.
 ifeq ($(IS_WINDOWS),1)

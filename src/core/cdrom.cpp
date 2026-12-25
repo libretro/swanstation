@@ -72,18 +72,15 @@ CDROM::~CDROM() = default;
 
 void CDROM::Initialize()
 {
-  m_command_event = TimingEvents::CreateTimingEvent(
-    "CDROM Command Event", 1, 1,
+  timing_event_init(&m_command_event, "CDROM Command Event", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<CDROM*>(param)->ExecuteCommand(ticks_late); },
     this, false);
-  m_command_second_response_event = TimingEvents::CreateTimingEvent(
-    "CDROM Command Second Response Event", 1, 1,
+  timing_event_init(&m_command_second_response_event, "CDROM Command Second Response Event", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) {
       static_cast<CDROM*>(param)->ExecuteCommandSecondResponse(ticks_late);
     },
     this, false);
-  m_drive_event = TimingEvents::CreateTimingEvent(
-    "CDROM Drive Event", 1, 1,
+  timing_event_init(&m_drive_event, "CDROM Drive Event", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<CDROM*>(param)->ExecuteDrive(ticks_late); },
     this, false);
 
@@ -96,9 +93,9 @@ void CDROM::Initialize()
 void CDROM::Shutdown()
 {
   m_shell_open = false;
-  m_command_event.reset();
-  m_command_second_response_event.reset();
-  m_drive_event.reset();
+  timing_event_shutdown(&m_command_event);
+  timing_event_shutdown(&m_command_second_response_event);
+  timing_event_shutdown(&m_drive_event);
   m_reader.StopThread();
   m_reader.RemoveMedia();
 }
@@ -106,7 +103,7 @@ void CDROM::Shutdown()
 void CDROM::Reset()
 {
   m_command = Command::None;
-  m_command_event->Deactivate();
+  timing_event_deactivate(&m_command_event);
   ClearCommandSecondResponse();
   ClearDriveState();
   m_status.bits = 0;
@@ -208,7 +205,7 @@ void CDROM::SoftReset(TickCount ticks_late)
     if (m_current_lba != 0)
     {
       m_drive_state = DriveState::SeekingImplicit;
-      m_drive_event->SetIntervalAndSchedule(total_ticks);
+      timing_event_set_interval_and_schedule(&m_drive_event, total_ticks);
       m_requested_lba = 0;
       m_reader.QueueReadSector(m_requested_lba);
       m_seek_start_lba = m_current_lba;
@@ -217,7 +214,7 @@ void CDROM::SoftReset(TickCount ticks_late)
     else
     {
       m_drive_state = DriveState::ChangingSpeedOrTOCRead;
-      m_drive_event->Schedule(total_ticks);
+      timing_event_schedule(&m_drive_event, total_ticks);
     }
   }
 }
@@ -304,10 +301,10 @@ bool CDROM::DoState(state_wrapper_t* sw)
     if (m_reader.HasMedia())
       m_reader.QueueReadSector(m_requested_lba);
     UpdateCommandEvent();
-    m_drive_event->SetState(!IsDriveIdle());
+    timing_event_set_state(&m_drive_event, !IsDriveIdle());
 
     // Time will get fixed up later.
-    m_command_second_response_event->SetState(m_command_second_response != Command::None);
+    timing_event_set_state(&m_command_second_response_event, m_command_second_response != Command::None);
   }
 
   return !sw->error;
@@ -374,7 +371,7 @@ CDImagePtr CDROM::RemoveMedia(bool for_disc_swap)
   ClearDriveState();
   ClearCommandSecondResponse();
   m_command = Command::None;
-  m_command_event->Deactivate();
+  timing_event_deactivate(&m_command_event);
 
   // The console sends an interrupt when the shell is opened regardless of whether a command was executing.
   if (HasPendingAsyncInterrupt())
@@ -385,7 +382,7 @@ CDImagePtr CDROM::RemoveMedia(bool for_disc_swap)
   if (for_disc_swap)
   {
     m_drive_state = DriveState::ShellOpening;
-    m_drive_event->SetIntervalAndSchedule(stop_ticks);
+    timing_event_set_interval_and_schedule(&m_drive_event, stop_ticks);
   }
 
   return image;
@@ -410,7 +407,7 @@ void CDROM::CPUClockChanged()
 {
   // reschedule the disc read event
   if (IsReadingOrPlaying())
-    m_drive_event->SetInterval(GetTicksForRead());
+    m_drive_event.interval = GetTicksForRead();
 }
 
 uint8_t CDROM::ReadRegister(uint32_t offset)
@@ -554,7 +551,7 @@ void CDROM::WriteRegister(uint32_t offset, uint8_t value)
                                        sizeof(m_cd_audio_volume_matrix)) != 0))
       {
         if (HasPendingDiscEvent())
-          m_drive_event->InvokeEarly();
+          timing_event_invoke_early(&m_drive_event, false);
         g_spu.GeneratePendingSamples();
       }
 
@@ -663,7 +660,7 @@ void CDROM::UpdateInterruptRequest()
 
 bool CDROM::HasPendingDiscEvent() const
 {
-  return (m_drive_event->IsActive() && m_drive_event->GetTicksUntilNextExecution() <= 0);
+  return (m_drive_event.active && timing_event_ticks_until_next_execution(&m_drive_event) <= 0);
 }
 
 TickCount CDROM::GetAckDelayForCommand(Command command)
@@ -691,7 +688,7 @@ TickCount CDROM::GetTicksForIDRead()
 {
   TickCount ticks = ID_READ_TICKS;
   if (m_drive_state == DriveState::SpinningUp)
-    ticks += m_drive_event->GetTicksUntilNextExecution();
+    ticks += timing_event_ticks_until_next_execution(&m_drive_event);
 
   return ticks;
 }
@@ -715,7 +712,7 @@ TickCount CDROM::GetTicksForSeek(cd_lba_t new_lba, bool ignore_speed_change)
 
   uint32_t ticks = static_cast<uint32_t>(MIN_TICKS);
   if (IsSeeking())
-    ticks += m_drive_event->GetTicksUntilNextExecution();
+    ticks += timing_event_ticks_until_next_execution(&m_drive_event);
   else
     UpdatePhysicalPosition(false);
 
@@ -729,7 +726,7 @@ TickCount CDROM::GetTicksForSeek(cd_lba_t new_lba, bool ignore_speed_change)
   if (!m_secondary_status.motor_on)
   {
     ticks +=
-      (m_drive_state == DriveState::SpinningUp) ? m_drive_event->GetTicksUntilNextExecution() : GetTicksForSpinUp();
+      (m_drive_state == DriveState::SpinningUp) ? timing_event_ticks_until_next_execution(&m_drive_event) : GetTicksForSpinUp();
     if (m_drive_state == DriveState::ShellOpening || m_drive_state == DriveState::SpinningUp)
       ClearDriveState();
   }
@@ -769,7 +766,7 @@ TickCount CDROM::GetTicksForSeek(cd_lba_t new_lba, bool ignore_speed_change)
   if (m_drive_state == DriveState::ChangingSpeedOrTOCRead && !ignore_speed_change)
   {
     // we're still reading the TOC, so add that time in
-    const TickCount remaining_change_ticks = m_drive_event->GetTicksUntilNextExecution();
+    const TickCount remaining_change_ticks = timing_event_ticks_until_next_execution(&m_drive_event);
     ticks += remaining_change_ticks;
   }
 
@@ -830,11 +827,11 @@ void CDROM::BeginCommand(Command command)
     }
 
     // subtract the currently-elapsed ack ticks from the new command
-    if (m_command_event->IsActive())
+    if (m_command_event.active)
     {
-      const TickCount elapsed_ticks = m_command_event->GetInterval() - m_command_event->GetTicksUntilNextExecution();
+      const TickCount elapsed_ticks = m_command_event.interval - timing_event_ticks_until_next_execution(&m_command_event);
       ack_delay = std::max(ack_delay - elapsed_ticks, 1);
-      m_command_event->Deactivate();
+      timing_event_deactivate(&m_command_event);
     }
   }
 
@@ -842,7 +839,7 @@ void CDROM::BeginCommand(Command command)
     ClearCommandSecondResponse();
 
   m_command = command;
-  m_command_event->SetIntervalAndSchedule(ack_delay);
+  timing_event_set_interval_and_schedule(&m_command_event, ack_delay);
   UpdateCommandEvent();
   UpdateStatusRegister();
 }
@@ -852,14 +849,14 @@ void CDROM::EndCommand()
   m_param_fifo.Clear();
 
   m_command = Command::None;
-  m_command_event->Deactivate();
+  timing_event_deactivate(&m_command_event);
   UpdateStatusRegister();
 }
 
 void CDROM::AbortCommand()
 {
   m_command = Command::None;
-  m_command_event->Deactivate();
+  timing_event_deactivate(&m_command_event);
   UpdateStatusRegister();
 }
 
@@ -957,7 +954,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
         if (m_drive_state == DriveState::ChangingSpeedOrTOCRead)
         {
           // cancel the speed change if it's less than a quarter complete
-          if (m_drive_event->GetTicksUntilNextExecution() >= (GetTicksForSpeedChange() / 4))
+          if (timing_event_ticks_until_next_execution(&m_drive_event) >= (GetTicksForSpeedChange() / 4))
             ClearDriveState();
         }
         else if (m_drive_state != DriveState::SeekingImplicit && m_drive_state != DriveState::ShellOpening)
@@ -965,11 +962,11 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
           // if we're seeking or reading, we need to add time to the current seek/read
           const TickCount change_ticks = GetTicksForSpeedChange();
           if (m_drive_state != DriveState::Idle)
-            m_drive_event->Delay(change_ticks);
+            timing_event_delay(&m_drive_event, change_ticks);
           else
           {
             m_drive_state = DriveState::ChangingSpeedOrTOCRead;
-            m_drive_event->Schedule(change_ticks);
+            timing_event_schedule(&m_drive_event, change_ticks);
           }
         }
       }
@@ -1043,7 +1040,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
 
         m_async_command_parameter = session;
         m_drive_state = DriveState::ChangingSession;
-        m_drive_event->Schedule(GetTicksForTOCRead());
+        timing_event_schedule(&m_drive_event, GetTicksForTOCRead());
       }
 
       EndCommand();
@@ -1170,7 +1167,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       {
         // Stop reading.
         m_drive_state = DriveState::Idle;
-        m_drive_event->Deactivate();
+        timing_event_deactivate(&m_drive_event);
         m_secondary_status.ClearActiveBits();
       }
 
@@ -1379,7 +1376,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
 
       // According to nocash this doesn't clear the parameter FIFO.
       m_command = Command::None;
-      m_command_event->Deactivate();
+      timing_event_deactivate(&m_command_event);
       UpdateStatusRegister();
     }
     break;
@@ -1493,19 +1490,19 @@ void CDROM::ExecuteCommandSecondResponse(TickCount ticks_late)
   }
 
   m_command_second_response = Command::None;
-  m_command_second_response_event->Deactivate();
+  timing_event_deactivate(&m_command_second_response_event);
 }
 
 void CDROM::QueueCommandSecondResponse(Command command, TickCount ticks)
 {
   ClearCommandSecondResponse();
   m_command_second_response = command;
-  m_command_second_response_event->Schedule(ticks);
+  timing_event_schedule(&m_command_second_response_event, ticks);
 }
 
 void CDROM::ClearCommandSecondResponse()
 {
-  m_command_second_response_event->Deactivate();
+  timing_event_deactivate(&m_command_second_response_event);
   m_command_second_response = Command::None;
 }
 
@@ -1515,12 +1512,12 @@ void CDROM::UpdateCommandEvent()
   // so deactivate it until the interrupt is acknowledged
   if (!HasPendingCommand() || HasPendingInterrupt())
   {
-    m_command_event->Deactivate();
+    timing_event_deactivate(&m_command_event);
     return;
   }
   else if (HasPendingCommand())
   {
-    m_command_event->Activate();
+    timing_event_activate(&m_command_event);
   }
 }
 
@@ -1599,7 +1596,7 @@ void CDROM::ExecuteDrive(TickCount ticks_late)
 void CDROM::ClearDriveState()
 {
   m_drive_state = DriveState::Idle;
-  m_drive_event->Deactivate();
+  timing_event_deactivate(&m_drive_event);
 }
 
 void CDROM::BeginReading(TickCount ticks_late /* = 0 */, bool after_seek /* = false */)
@@ -1632,8 +1629,8 @@ void CDROM::BeginReading(TickCount ticks_late /* = 0 */, bool after_seek /* = fa
   ResetAudioDecoder();
 
   m_drive_state = DriveState::Reading;
-  m_drive_event->SetInterval(ticks);
-  m_drive_event->Schedule(first_sector_ticks);
+  m_drive_event.interval = ticks;
+  timing_event_schedule(&m_drive_event, first_sector_ticks);
   m_current_read_sector_buffer = 0;
   m_current_write_sector_buffer = 0;
 
@@ -1674,8 +1671,8 @@ void CDROM::BeginPlaying(uint8_t track, TickCount ticks_late /* = 0 */, bool aft
   ResetAudioDecoder();
 
   m_drive_state = DriveState::Playing;
-  m_drive_event->SetInterval(ticks);
-  m_drive_event->Schedule(first_sector_ticks);
+  m_drive_event.interval = ticks;
+  timing_event_schedule(&m_drive_event, first_sector_ticks);
   m_current_read_sector_buffer = 0;
   m_current_write_sector_buffer = 0;
 
@@ -1699,7 +1696,7 @@ void CDROM::BeginSeeking(bool logical, bool read_after_seek, bool play_after_see
   ResetAudioDecoder();
 
   m_drive_state = logical ? DriveState::SeekingLogical : DriveState::SeekingPhysical;
-  m_drive_event->SetIntervalAndSchedule(seek_time);
+  timing_event_set_interval_and_schedule(&m_drive_event, seek_time);
 
   m_seek_start_lba = m_current_lba;
   m_seek_end_lba = seek_lba;
@@ -1709,8 +1706,8 @@ void CDROM::BeginSeeking(bool logical, bool read_after_seek, bool play_after_see
 
 void CDROM::UpdatePositionWhileSeeking()
 {
-  const float completed_frac = 1.0f - (static_cast<float>(m_drive_event->GetTicksUntilNextExecution()) /
-                                       static_cast<float>(m_drive_event->GetInterval()));
+  const float completed_frac = 1.0f - (static_cast<float>(timing_event_ticks_until_next_execution(&m_drive_event)) /
+                                       static_cast<float>(m_drive_event.interval));
 
   cd_lba_t current_lba;
   if (m_seek_end_lba > m_seek_start_lba)
@@ -1741,13 +1738,13 @@ void CDROM::UpdatePositionWhileSeeking()
 
   m_current_lba = current_lba;
   m_physical_lba = current_lba;
-  m_physical_lba_update_tick = TimingEvents::GetGlobalTickCounter();
+  m_physical_lba_update_tick = timing_events_global_tick_counter();
   m_physical_lba_update_carry = 0;
 }
 
 void CDROM::UpdatePhysicalPosition(bool update_logical)
 {
-  const uint32_t ticks = TimingEvents::GetGlobalTickCounter();
+  const uint32_t ticks = timing_events_global_tick_counter();
   if (IsSeeking() || IsReadingOrPlaying() || !m_secondary_status.motor_on)
   {
     // If we're seeking+reading the first sector (no stat bits set), we need to return the set/current lba, not the last
@@ -1825,7 +1822,7 @@ void CDROM::SetHoldPosition(cd_lba_t lba, bool update_subq)
 
   m_current_lba = lba;
   m_physical_lba = lba;
-  m_physical_lba_update_tick = TimingEvents::GetGlobalTickCounter();
+  m_physical_lba_update_tick = timing_events_global_tick_counter();
   m_physical_lba_update_carry = 0;
 }
 
@@ -1891,7 +1888,7 @@ bool CDROM::CompleteSeek()
   }
 
   m_physical_lba = m_current_lba;
-  m_physical_lba_update_tick = TimingEvents::GetGlobalTickCounter();
+  m_physical_lba_update_tick = timing_events_global_tick_counter();
   m_physical_lba_update_carry = 0;
   return seek_okay;
 }
@@ -1970,7 +1967,7 @@ void CDROM::DoChangeSessionComplete()
 void CDROM::DoSpinUpComplete()
 {
   m_drive_state = DriveState::Idle;
-  m_drive_event->Deactivate();
+  timing_event_deactivate(&m_drive_event);
   m_secondary_status.ClearActiveBits();
   m_secondary_status.motor_on = true;
 }
@@ -1978,7 +1975,7 @@ void CDROM::DoSpinUpComplete()
 void CDROM::DoSpeedChangeOrImplicitTOCReadComplete()
 {
   m_drive_state = DriveState::Idle;
-  m_drive_event->Deactivate();
+  timing_event_deactivate(&m_drive_event);
 }
 
 void CDROM::DoIDRead()
@@ -2038,7 +2035,7 @@ void CDROM::StartMotor()
     return;
 
   m_drive_state = DriveState::SpinningUp;
-  m_drive_event->Schedule(GetTicksForSpinUp());
+  timing_event_schedule(&m_drive_event, GetTicksForSpinUp());
 }
 
 void CDROM::StopMotor()
@@ -2058,7 +2055,7 @@ void CDROM::DoSectorRead()
 
   m_current_lba = m_reader.GetLastReadSector();
   m_physical_lba = m_current_lba;
-  m_physical_lba_update_tick = TimingEvents::GetGlobalTickCounter();
+  m_physical_lba_update_tick = timing_events_global_tick_counter();
   m_physical_lba_update_carry = 0;
 
   m_secondary_status.SetReadingBits(m_drive_state == DriveState::Playing);

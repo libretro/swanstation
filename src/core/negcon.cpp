@@ -2,6 +2,7 @@
 #include "common/state_wrapper.h"
 #include "host_interface.h"
 #include "system.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 

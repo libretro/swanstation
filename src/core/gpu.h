@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "common/fifo_queue.h"
 #include "common/rectangle.h"
@@ -16,7 +17,6 @@
 class HostDisplay;
 class HostDisplayTexture;
 
-class TimingEvent;
 class Timers;
 
 class GPU
@@ -287,8 +287,8 @@ protected:
 
   HostDisplay* m_host_display = nullptr;
 
-  std::unique_ptr<TimingEvent> m_crtc_tick_event;
-  std::unique_ptr<TimingEvent> m_command_tick_event;
+  timing_event_t m_crtc_tick_event = {};
+  timing_event_t m_command_tick_event = {};
 
   // Pointer to VRAM, used for reads/writes. In the hardware backends, this is the shadow buffer.
   uint16_t* m_vram_ptr = nullptr;

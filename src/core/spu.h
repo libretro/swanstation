@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "common/fifo_queue.h"
 #include "system.h"
@@ -11,7 +12,6 @@
 namespace Common {
 }
 
-class TimingEvent;
 class LibretroAudioStream;
 
 class SPU
@@ -355,8 +355,8 @@ private:
   void UpdateDMARequest();
   void UpdateDMARequestInTransfer(TickCount* ticks);
 
-  std::unique_ptr<TimingEvent> m_tick_event;
-  std::unique_ptr<TimingEvent> m_transfer_event;
+  timing_event_t m_tick_event = {};
+  timing_event_t m_transfer_event = {};
   LibretroAudioStream* m_audio_stream = nullptr;
   TickCount m_ticks_carry = 0;
   TickCount m_cpu_ticks_per_spu_tick = 0;

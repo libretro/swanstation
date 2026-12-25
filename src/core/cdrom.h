@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "cdrom_async_reader.h"
 #include "common/bitfield.h"
 #include "common/cd_image.h"
@@ -13,7 +14,6 @@
 #include <vector>
 
 #include "common/state_wrapper.h"
-class TimingEvent;
 
 class CDROM final
 {
@@ -304,9 +304,9 @@ private:
   template<bool STEREO, bool SAMPLE_RATE>
   void ResampleXAADPCM(const int16_t* frames_in, uint32_t num_frames_in);
 
-  std::unique_ptr<TimingEvent> m_command_event;
-  std::unique_ptr<TimingEvent> m_command_second_response_event;
-  std::unique_ptr<TimingEvent> m_drive_event;
+  timing_event_t m_command_event = {};
+  timing_event_t m_command_second_response_event = {};
+  timing_event_t m_drive_event = {};
 
   Command m_command = Command::None;
   Command m_command_second_response = Command::None;

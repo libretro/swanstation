@@ -12,8 +12,7 @@ MemoryCard::MemoryCard()
 {
   m_FLAG.no_write_yet = true;
 
-  m_save_event = TimingEvents::CreateTimingEvent(
-    "Memory Card Host Flush", GetSaveDelayInTicks(), GetSaveDelayInTicks(),
+  timing_event_init(&m_save_event, "Memory Card Host Flush", GetSaveDelayInTicks(), GetSaveDelayInTicks(),
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MemoryCard*>(param)->SaveIfChanged(true); },
     this, false);
 }
@@ -21,6 +20,7 @@ MemoryCard::MemoryCard()
 MemoryCard::~MemoryCard()
 {
   SaveIfChanged(false);
+  timing_event_shutdown(&m_save_event);
 }
 
 std::string MemoryCard::SanitizeGameTitleForFileName(const std::string_view& name)
@@ -279,7 +279,7 @@ bool MemoryCard::LoadFromFile()
 
 bool MemoryCard::SaveIfChanged(bool display_osd_message)
 {
-  m_save_event->Deactivate();
+  timing_event_deactivate(&m_save_event);
 
   if (!m_changed)
     return true;
@@ -298,9 +298,9 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
 void MemoryCard::QueueFileSave()
 {
   // skip if the event is already pending, or we don't have a backing file
-  if (m_save_event->IsActive() || m_filename.empty())
+  if (m_save_event.active || m_filename.empty())
     return;
 
   // save in one second, that should be long enough for everything to finish writing
-  m_save_event->Schedule(GetSaveDelayInTicks());
+  timing_event_schedule(&m_save_event, GetSaveDelayInTicks());
 }

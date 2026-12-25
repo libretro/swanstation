@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "controller.h"
 #include "memory_card_image.h"
@@ -7,7 +8,6 @@
 #include <string>
 #include <string_view>
 
-class TimingEvent;
 
 class MemoryCard final
 {
@@ -79,7 +79,7 @@ private:
   bool SaveIfChanged(bool display_osd_message);
   void QueueFileSave();
 
-  std::unique_ptr<TimingEvent> m_save_event;
+  timing_event_t m_save_event = {};
 
   State m_state = State::Idle;
   FLAG m_FLAG = {};

@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "types.h"
 #include <array>
@@ -6,7 +7,6 @@
 
 #include "common/state_wrapper.h"
 
-class TimingEvent;
 class GPU;
 
 class Timers final
@@ -91,7 +91,7 @@ private:
   TickCount GetTicksUntilNextInterrupt() const;
   void UpdateSysClkEvent();
 
-  std::unique_ptr<TimingEvent> m_sysclk_event;
+  timing_event_t m_sysclk_event = {};
 
   std::array<CounterState, NUM_TIMERS> m_states{};
   TickCount m_syclk_ticks_carry = 0; // 0 unless overclocking is enabled

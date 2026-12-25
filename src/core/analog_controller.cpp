@@ -4,6 +4,7 @@
 #include "host_interface.h"
 #include "settings.h"
 #include "system.h"
+#include <algorithm>
 #include <cmath>
 
 AnalogController::AnalogController(uint32_t index) : m_index(index)

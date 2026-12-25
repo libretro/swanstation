@@ -10,8 +10,7 @@ void RaiseException(uint32_t CAUSE_bits, uint32_t EPC);
 
 ALWAYS_INLINE bool HasPendingInterrupt()
 {
-  return g_state.cop0_regs.sr.IEc &&
-         (((g_state.cop0_regs.cause.bits & g_state.cop0_regs.sr.bits) & (UINT32_C(0xFF) << 8)) != 0);
+  return CPU_HAS_PENDING_INTERRUPT();
 }
 
 ALWAYS_INLINE void CheckForPendingInterrupt()

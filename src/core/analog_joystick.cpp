@@ -4,6 +4,7 @@
 #include "common/string_util.h"
 #include "host_interface.h"
 #include "system.h"
+#include <algorithm>
 #include <cmath>
 Log_SetChannel(AnalogJoystick);
 

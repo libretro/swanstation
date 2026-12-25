@@ -2891,12 +2891,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   // no interrupt or we just serviced it
   m_emit->L(no_interrupt);
 
-  // TimingEvents::UpdateCPUDowncount:
+  // timing_events_update_cpu_downcount:
   // eax <- head event->downcount
   // downcount <- eax
-  EmitLoadGlobalAddress(Xbyak::Operand::RAX, TimingEvents::GetHeadEventPtr());
+  EmitLoadGlobalAddress(Xbyak::Operand::RAX, &g_timing_events_head);
   m_emit->mov(m_emit->rax, m_emit->qword[m_emit->rax]);
-  m_emit->mov(m_emit->eax, m_emit->dword[m_emit->rax + offsetof(TimingEvent, m_downcount)]);
+  m_emit->mov(m_emit->eax, m_emit->dword[m_emit->rax + offsetof(timing_event_t, downcount)]);
   m_emit->mov(m_emit->dword[m_emit->rbp + offsetof(State, downcount)], m_emit->eax);
 
   // main dispatch loop
@@ -2931,12 +2931,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   m_emit->L(downcount_hit);
 
   // check events then for frame done
-  EmitLoadGlobalAddress(Xbyak::Operand::RAX, TimingEvents::GetHeadEventPtr());
+  EmitLoadGlobalAddress(Xbyak::Operand::RAX, &g_timing_events_head);
   m_emit->mov(m_emit->rax, m_emit->qword[m_emit->rax]);
-  m_emit->mov(m_emit->eax, m_emit->dword[m_emit->rax + offsetof(TimingEvent, m_downcount)]);
+  m_emit->mov(m_emit->eax, m_emit->dword[m_emit->rax + offsetof(timing_event_t, downcount)]);
   m_emit->cmp(m_emit->eax, m_emit->dword[m_emit->rbp + offsetof(State, pending_ticks)]);
   m_emit->jg(frame_done_loop);
-  EmitCall(reinterpret_cast<const void*>(&TimingEvents::RunEvents));
+  EmitCall(reinterpret_cast<const void*>(&timing_events_run));
   m_emit->jmp(frame_done_loop);
 
   // all done

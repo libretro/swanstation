@@ -99,6 +99,20 @@ typedef struct cpu_state
 RETRO_BEGIN_DECLS
 
 extern cpu_state_t g_state;
+extern bool g_using_interpreter;
+
+/* An interrupt is requested, unmasked and enabled. */
+#define CPU_HAS_PENDING_INTERRUPT() \
+   (g_state.cop0_regs.sr.IEc && ((g_state.cop0_regs.cause.bits & g_state.cop0_regs.sr.bits) & 0xFF00u) != 0)
+
+/* The events have accounted for the time the CPU ran. */
+#define CPU_RESET_PENDING_TICKS() \
+   do \
+   { \
+      g_state.gte_completion_tick = (g_state.pending_ticks < g_state.gte_completion_tick) \
+                                       ? (g_state.gte_completion_tick - g_state.pending_ticks) : 0; \
+      g_state.pending_ticks       = 0; \
+   } while (0)
 
 RETRO_END_DECLS
 
@@ -125,7 +139,7 @@ inline constexpr PhysicalMemoryAddress DCACHE_LOCATION = UINT32_C(0x1F800000),
 typedef ::cpu_cache_control_t CacheControl;
 typedef ::cpu_state_t State;
 using ::g_state;
-extern bool g_using_interpreter;
+using ::g_using_interpreter;
 
 void Initialize();
 void Shutdown();
@@ -147,9 +161,7 @@ ALWAYS_INLINE TickCount GetPendingTicks()
 }
 ALWAYS_INLINE void ResetPendingTicks()
 {
-  g_state.gte_completion_tick =
-    (g_state.pending_ticks < g_state.gte_completion_tick) ? (g_state.gte_completion_tick - g_state.pending_ticks) : 0;
-  g_state.pending_ticks = 0;
+  CPU_RESET_PENDING_TICKS();
 }
 ALWAYS_INLINE void AddPendingTicks(TickCount ticks)
 {

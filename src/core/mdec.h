@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "common/fifo_queue.h"
 #include "types.h"
@@ -7,7 +8,6 @@
 
 #include "common/state_wrapper.h"
 
-class TimingEvent;
 
 class MDEC
 {
@@ -147,7 +147,7 @@ private:
   uint16_t m_current_q_scale = 0;
 
   std::array<uint32_t, 256> m_block_rgb{};
-  std::unique_ptr<TimingEvent> m_block_copy_out_event;
+  timing_event_t m_block_copy_out_event = {};
 
   uint32_t m_total_blocks_decoded = 0;
 };

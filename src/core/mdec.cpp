@@ -15,8 +15,7 @@ MDEC::~MDEC() = default;
 
 void MDEC::Initialize()
 {
-  m_block_copy_out_event = TimingEvents::CreateTimingEvent(
-    "MDEC Block Copy Out", 1, 1,
+  timing_event_init(&m_block_copy_out_event, "MDEC Block Copy Out", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MDEC*>(param)->CopyOutBlock(); }, this, false);
   m_total_blocks_decoded = 0;
   Reset();
@@ -24,12 +23,12 @@ void MDEC::Initialize()
 
 void MDEC::Shutdown()
 {
-  m_block_copy_out_event.reset();
+  timing_event_shutdown(&m_block_copy_out_event);
 }
 
 void MDEC::Reset()
 {
-  m_block_copy_out_event->Deactivate();
+  timing_event_deactivate(&m_block_copy_out_event);
   SoftReset();
 }
 
@@ -66,7 +65,7 @@ bool MDEC::DoState(state_wrapper_t* sw)
       return false;
     }
 
-    m_block_copy_out_event->SetState(block_copy_out_pending);
+    timing_event_set_state(&m_block_copy_out_event, block_copy_out_pending);
   }
 
   return !sw->error;
@@ -138,7 +137,7 @@ void MDEC::DMAWrite(const uint32_t* words, uint32_t word_count)
 
 bool MDEC::HasPendingBlockCopyOut() const
 {
-  return m_block_copy_out_event->IsActive();
+  return m_block_copy_out_event.active;
 }
 
 void MDEC::SoftReset()
@@ -153,7 +152,7 @@ void MDEC::SoftReset()
   m_current_block = 0;
   m_current_coefficient = 64;
   m_current_q_scale = 0;
-  m_block_copy_out_event->Deactivate();
+  timing_event_deactivate(&m_block_copy_out_event);
   UpdateStatus();
 }
 
@@ -191,10 +190,10 @@ uint32_t MDEC::ReadDataRegister()
     // Stall the CPU until we're done processing.
     if (!HasPendingBlockCopyOut())
       return UINT32_C(0xFFFFFFFF);
-    CPU::AddPendingTicks(m_block_copy_out_event->GetTicksUntilNextExecution());
+    CPU::AddPendingTicks(timing_event_ticks_until_next_execution(&m_block_copy_out_event));
 
     /* The copy-out event only runs with the next events; run it now so there is data to pop. */
-    m_block_copy_out_event->InvokeEarly(true);
+    timing_event_invoke_early(&m_block_copy_out_event, true);
     if (m_data_out_fifo.IsEmpty())
       return UINT32_C(0xFFFFFFFF);
   }
@@ -434,12 +433,12 @@ bool MDEC::DecodeColoredMacroblock()
 
 void MDEC::ScheduleBlockCopyOut(TickCount ticks)
 {
-  m_block_copy_out_event->SetIntervalAndSchedule(ticks);
+  timing_event_set_interval_and_schedule(&m_block_copy_out_event, ticks);
 }
 
 void MDEC::CopyOutBlock()
 {
-  m_block_copy_out_event->Deactivate();
+  timing_event_deactivate(&m_block_copy_out_event);
 
   switch (m_status.data_output_depth)
   {

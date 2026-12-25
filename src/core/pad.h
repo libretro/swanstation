@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "common/fifo_queue.h"
 #include "multitap.h"
@@ -8,7 +9,6 @@
 
 #include "common/state_wrapper.h"
 
-class TimingEvent;
 class Controller;
 class MemoryCard;
 
@@ -118,7 +118,7 @@ private:
 
   std::array<Multitap, NUM_MULTITAPS> m_multitaps;
 
-  std::unique_ptr<TimingEvent> m_transfer_event;
+  timing_event_t m_transfer_event = {};
   State m_state = State::Idle;
 
   JOY_CTRL m_JOY_CTRL = {};

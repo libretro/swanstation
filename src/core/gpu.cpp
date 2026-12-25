@@ -17,19 +17,21 @@ const GPU::GP0CommandHandlerTable GPU::s_GP0_command_handler_table = GPU::Genera
 
 GPU::GPU() = default;
 
-GPU::~GPU() = default;
+GPU::~GPU()
+{
+  timing_event_shutdown(&m_crtc_tick_event);
+  timing_event_shutdown(&m_command_tick_event);
+}
 
 bool GPU::Initialize(HostDisplay* host_display)
 {
   m_host_display = host_display;
   m_force_progressive_scan = g_settings.gpu_disable_interlacing;
   m_force_ntsc_timings = g_settings.gpu_force_ntsc_timings;
-  m_crtc_tick_event = TimingEvents::CreateTimingEvent(
-    "GPU CRTC Tick", 1, 1,
+  timing_event_init(&m_crtc_tick_event, "GPU CRTC Tick", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CRTCTickEvent(ticks); }, this,
     true);
-  m_command_tick_event = TimingEvents::CreateTimingEvent(
-    "GPU Command Tick", 1, 1,
+  timing_event_init(&m_command_tick_event, "GPU Command Tick", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<GPU*>(param)->CommandTickEvent(ticks); }, this,
     true);
   m_fifo_size = g_settings.gpu_fifo_size;
@@ -411,7 +413,7 @@ uint32_t GPU::ReadRegister(uint32_t offset)
       if (IsCRTCScanlinePending())
         SynchronizeCRTC();
       if (IsCommandCompletionPending())
-        m_command_tick_event->InvokeEarly();
+        timing_event_invoke_early(&m_command_tick_event, false);
 
       return m_GPUSTAT.bits;
     }
@@ -510,7 +512,7 @@ void GPU::AddCommandTicks(TickCount ticks)
 
 void GPU::SynchronizeCRTC()
 {
-  m_crtc_tick_event->InvokeEarly();
+  timing_event_invoke_early(&m_crtc_tick_event, false);
 }
 
 float GPU::ComputeVerticalFrequency() const
@@ -795,17 +797,17 @@ void GPU::UpdateCRTCDisplayParameters()
 
 TickCount GPU::GetPendingCRTCTicks() const
 {
-  const TickCount pending_sysclk_ticks = m_crtc_tick_event->GetTicksSinceLastExecution();
+  const TickCount pending_sysclk_ticks = timing_event_ticks_since_last_execution(&m_crtc_tick_event);
   TickCount fractional_ticks = m_crtc_state.fractional_ticks;
   return SystemTicksToCRTCTicks(pending_sysclk_ticks, &fractional_ticks);
 }
 
 TickCount GPU::GetPendingCommandTicks() const
 {
-  if (!m_command_tick_event->IsActive())
+  if (!m_command_tick_event.active)
     return 0;
 
-  return SystemTicksToGPUTicks(m_command_tick_event->GetTicksSinceLastExecution());
+  return SystemTicksToGPUTicks(timing_event_ticks_since_last_execution(&m_command_tick_event));
 }
 
 void GPU::UpdateCRTCTickEvent()
@@ -842,7 +844,7 @@ void GPU::UpdateCRTCTickEvent()
       ticks_until_event = static_cast<TickCount>(std::max<int64_t>(ticks_until_irq, 0));
   }
 
-  m_crtc_tick_event->Schedule(CRTCTicksToSystemTicks(ticks_until_event, m_crtc_state.fractional_ticks));
+  timing_event_schedule(&m_crtc_tick_event, CRTCTicksToSystemTicks(ticks_until_event, m_crtc_state.fractional_ticks));
 }
 
 bool GPU::IsCRTCScanlinePending() const
@@ -975,7 +977,7 @@ void GPU::CRTCTickEvent(TickCount ticks)
 void GPU::CommandTickEvent(TickCount ticks)
 {
   m_pending_command_ticks -= SystemTicksToGPUTicks(ticks);
-  m_command_tick_event->Deactivate();
+  timing_event_deactivate(&m_command_tick_event);
 
   // we can be syncing if this came from a DMA write. recursively executing commands would be bad.
   if (!m_syncing)
@@ -986,15 +988,15 @@ void GPU::CommandTickEvent(TickCount ticks)
   if (m_pending_command_ticks <= 0)
     m_pending_command_ticks = 0;
   else
-    m_command_tick_event->SetIntervalAndSchedule(GPUTicksToSystemTicks(m_pending_command_ticks));
+    timing_event_set_interval_and_schedule(&m_command_tick_event, GPUTicksToSystemTicks(m_pending_command_ticks));
 }
 
 void GPU::UpdateCommandTickEvent()
 {
   if (m_pending_command_ticks <= 0)
-    m_command_tick_event->Deactivate();
-  else if (!m_command_tick_event->IsActive())
-    m_command_tick_event->SetIntervalAndSchedule(GPUTicksToSystemTicks(m_pending_command_ticks));
+    timing_event_deactivate(&m_command_tick_event);
+  else if (!m_command_tick_event.active)
+    timing_event_set_interval_and_schedule(&m_command_tick_event, GPUTicksToSystemTicks(m_pending_command_ticks));
 }
 
 bool GPU::ConvertScreenCoordinatesToBeamTicksAndLines(int32_t window_x, int32_t window_y, float x_scale, float y_scale,
@@ -1073,7 +1075,7 @@ void GPU::WriteGP1(uint32_t value)
   {
     case 0x00: // Reset GPU
     {
-      m_command_tick_event->InvokeEarly();
+      timing_event_invoke_early(&m_command_tick_event, false);
       SynchronizeCRTC();
       SoftReset();
     }
@@ -1081,7 +1083,7 @@ void GPU::WriteGP1(uint32_t value)
 
     case 0x01: // Clear FIFO
     {
-      m_command_tick_event->InvokeEarly();
+      timing_event_invoke_early(&m_command_tick_event, false);
       SynchronizeCRTC();
 
       // flush partial writes
@@ -1095,7 +1097,7 @@ void GPU::WriteGP1(uint32_t value)
       m_blit_buffer.clear();
       m_blit_remaining_words = 0;
       m_pending_command_ticks = 0;
-      m_command_tick_event->Deactivate();
+      timing_event_deactivate(&m_command_tick_event);
       UpdateDMARequest();
       UpdateGPUIdle();
     }
@@ -1203,7 +1205,7 @@ void GPU::WriteGP1(uint32_t value)
       {
         // Have to be careful when setting this because Synchronize() can modify GPUSTAT.
         static constexpr uint32_t SET_MASK = UINT32_C(0b00000000011111110100000000000000);
-        m_command_tick_event->InvokeEarly();
+        timing_event_invoke_early(&m_command_tick_event, false);
         SynchronizeCRTC();
         m_GPUSTAT.bits = (m_GPUSTAT.bits & ~SET_MASK) | (new_GPUSTAT.bits & SET_MASK);
         UpdateCRTCConfig();

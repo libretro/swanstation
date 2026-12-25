@@ -43,7 +43,7 @@ namespace System {
 // 5 megabytes is sufficient for now, at the moment they're around 4.3MB, or 10.3MB with 8MB RAM enabled.
 inline constexpr uint32_t MAX_SAVE_STATE_SIZE = 11 * 1024 * 1024;
 
-inline constexpr TickCount MASTER_CLOCK = 44100 * 0x300; // 33868800Hz or 33.8688MHz, also used as CPU clock
+inline constexpr TickCount MASTER_CLOCK = PSX_MASTER_CLOCK;
 
 enum class State
 {

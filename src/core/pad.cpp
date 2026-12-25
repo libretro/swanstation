@@ -15,8 +15,7 @@ Pad::~Pad() = default;
 
 void Pad::Initialize()
 {
-  m_transfer_event = TimingEvents::CreateTimingEvent(
-    "Pad Serial Transfer", 1, 1,
+  timing_event_init(&m_transfer_event, "Pad Serial Transfer", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<Pad*>(param)->TransferEvent(ticks_late); },
     this, false);
   Reset();
@@ -24,7 +23,7 @@ void Pad::Initialize()
 
 void Pad::Shutdown()
 {
-  m_transfer_event.reset();
+  timing_event_shutdown(&m_transfer_event);
 
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
@@ -193,7 +192,7 @@ bool Pad::DoState(state_wrapper_t* sw)
   /* The transfer event is pending exactly while a byte is on the wire, whatever the system the state
    * is loaded into was doing. */
   if (sw->reading)
-    m_transfer_event->SetState(IsTransmitting());
+    timing_event_set_state(&m_transfer_event, IsTransmitting());
 
   return !sw->error;
 }
@@ -215,7 +214,7 @@ uint32_t Pad::ReadRegister(uint32_t offset)
     case 0x00: // JOY_DATA
     {
       if (IsTransmitting())
-        m_transfer_event->InvokeEarly();
+        timing_event_invoke_early(&m_transfer_event, false);
 
       const uint8_t value = m_receive_buffer_full ? m_receive_buffer : 0xFF;
       m_receive_buffer_full = false;
@@ -228,7 +227,7 @@ uint32_t Pad::ReadRegister(uint32_t offset)
     case 0x04: // JOY_STAT
     {
       if (IsTransmitting())
-        m_transfer_event->InvokeEarly();
+        timing_event_invoke_early(&m_transfer_event, false);
 
       const uint32_t bits = m_JOY_STAT.bits;
       m_JOY_STAT.ACKINPUT = false;
@@ -365,7 +364,7 @@ void Pad::BeginTransfer()
   // until after (4) and (5) have been completed.
 
   m_state = State::Transmitting;
-  m_transfer_event->SetPeriodAndSchedule(GetTransferTicks());
+  timing_event_set_period_and_schedule(&m_transfer_event, GetTransferTicks());
 }
 
 void Pad::DoTransfer(TickCount ticks_late)
@@ -453,7 +452,7 @@ void Pad::DoTransfer(TickCount ticks_late)
 
     const TickCount ack_timer = GetACKTicks(memcard_transfer);
     m_state = State::WaitingForACK;
-    m_transfer_event->SetPeriodAndSchedule(ack_timer);
+    timing_event_set_period_and_schedule(&m_transfer_event, ack_timer);
   }
 
   UpdateJoyStat();
@@ -479,7 +478,7 @@ void Pad::DoACK()
 void Pad::EndTransfer()
 {
   m_state = State::Idle;
-  m_transfer_event->Deactivate();
+  timing_event_deactivate(&m_transfer_event);
 }
 
 void Pad::ResetDeviceTransferState()

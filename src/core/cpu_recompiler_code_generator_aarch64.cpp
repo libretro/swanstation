@@ -2129,12 +2129,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   // no interrupt or we just serviced it
   m_emit->Bind(&no_interrupt);
 
-  // TimingEvents::UpdateCPUDowncount:
+  // timing_events_update_cpu_downcount:
   // x8 <- head event->downcount
   // downcount <- x8
-  EmitLoadGlobalAddress(8, TimingEvents::GetHeadEventPtr());
+  EmitLoadGlobalAddress(8, &g_timing_events_head);
   m_emit->ldr(a64::x8, a64::MemOperand(a64::x8));
-  m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(TimingEvent, m_downcount)));
+  m_emit->ldr(a64::w8, a64::MemOperand(a64::x8, offsetof(timing_event_t, downcount)));
   m_emit->str(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, downcount)));
 
   // main dispatch loop
@@ -2171,12 +2171,12 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
 
   // check events then for frame done
   m_emit->ldr(a64::w8, a64::MemOperand(GetHostReg64(RCPUPTR), offsetof(State, pending_ticks)));
-  EmitLoadGlobalAddress(9, TimingEvents::GetHeadEventPtr());
+  EmitLoadGlobalAddress(9, &g_timing_events_head);
   m_emit->ldr(a64::x9, a64::MemOperand(a64::x9));
-  m_emit->ldr(a64::w9, a64::MemOperand(a64::x9, offsetof(TimingEvent, m_downcount)));
+  m_emit->ldr(a64::w9, a64::MemOperand(a64::x9, offsetof(timing_event_t, downcount)));
   m_emit->cmp(a64::w8, a64::w9);
   m_emit->b(&frame_done_loop, a64::lt);
-  EmitCall(reinterpret_cast<const void*>(&TimingEvents::RunEvents));
+  EmitCall(reinterpret_cast<const void*>(&timing_events_run));
   m_emit->b(&frame_done_loop);
 
   // all done

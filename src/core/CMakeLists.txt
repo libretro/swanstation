@@ -95,7 +95,7 @@ add_library(core
     texture_replacements.h
     timers.cpp
     timers.h
-    timing_event.cpp
+    timing_event.c
     timing_event.h
     types.h
 )

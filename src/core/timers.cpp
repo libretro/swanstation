@@ -13,8 +13,7 @@ Timers::~Timers() = default;
 
 void Timers::Initialize()
 {
-  m_sysclk_event = TimingEvents::CreateTimingEvent(
-    "Timer SysClk Interrupt", 1, 1,
+  timing_event_init(&m_sysclk_event, "Timer SysClk Interrupt", 1, 1,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<Timers*>(param)->AddSysClkTicks(ticks); },
     this, false);
   Reset();
@@ -22,7 +21,7 @@ void Timers::Initialize()
 
 void Timers::Shutdown()
 {
-  m_sysclk_event.reset();
+  timing_event_shutdown(&m_sysclk_event);
 }
 
 void Timers::Reset()
@@ -97,7 +96,7 @@ void Timers::SetGate(uint32_t timer, bool state)
     return;
 
   if (cs.counting_enabled && !cs.use_external_clock)
-    m_sysclk_event->InvokeEarly();
+    timing_event_invoke_early(&m_sysclk_event, false);
 
   if (state)
   {
@@ -229,7 +228,7 @@ uint32_t Timers::ReadRegister(uint32_t offset)
           g_gpu->SynchronizeCRTC();
       }
 
-      m_sysclk_event->InvokeEarly();
+      timing_event_invoke_early(&m_sysclk_event, false);
 
       return cs.counter;
     }
@@ -243,7 +242,7 @@ uint32_t Timers::ReadRegister(uint32_t offset)
           g_gpu->SynchronizeCRTC();
       }
 
-      m_sysclk_event->InvokeEarly();
+      timing_event_invoke_early(&m_sysclk_event, false);
 
       const uint32_t bits = cs.mode.bits;
       cs.mode.reached_overflow = false;
@@ -276,7 +275,7 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
       g_gpu->SynchronizeCRTC();
   }
 
-  m_sysclk_event->InvokeEarly();
+  timing_event_invoke_early(&m_sysclk_event, false);
 
   // Strictly speaking these IRQ checks should probably happen on the next tick.
   switch (port_offset)
@@ -394,5 +393,5 @@ TickCount Timers::GetTicksUntilNextInterrupt() const
 
 void Timers::UpdateSysClkEvent()
 {
-  m_sysclk_event->Schedule(GetTicksUntilNextInterrupt());
+  timing_event_schedule(&m_sysclk_event, GetTicksUntilNextInterrupt());
 }

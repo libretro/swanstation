@@ -1,4 +1,5 @@
 #pragma once
+#include "timing_event.h"
 #include "common/bitfield.h"
 #include "types.h"
 #include <array>
@@ -7,7 +8,6 @@
 
 #include "common/state_wrapper.h"
 
-class TimingEvent;
 
 class DMA
 {
@@ -80,7 +80,7 @@ private:
   TickCount m_halt_ticks = 100;
 
   std::vector<uint32_t> m_transfer_buffer;
-  std::unique_ptr<TimingEvent> m_unhalt_event;
+  timing_event_t m_unhalt_event = {};
   TickCount m_halt_ticks_remaining = 0;
 
   /* A device can raise a request from inside a transfer; that transfer runs after the current one. */

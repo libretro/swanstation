@@ -21,9 +21,9 @@ static void FlushPipeline();
 } // namespace CPU
 
 cpu_state_t g_state;
+bool g_using_interpreter = false;
 
 namespace CPU {
-bool g_using_interpreter = false;
 
 static constexpr uint32_t INVALID_BREAKPOINT_PC = UINT32_C(0xFFFFFFFF);
 static uint32_t s_last_breakpoint_check_pc = INVALID_BREAKPOINT_PC;
@@ -1475,7 +1475,7 @@ static void ExecuteImpl()
   g_state.frame_done = false;
   while (!g_state.frame_done)
   {
-    TimingEvents::UpdateCPUDowncount();
+    timing_events_update_cpu_downcount();
 
     while (g_state.pending_ticks < g_state.downcount)
     {
@@ -1514,7 +1514,7 @@ static void ExecuteImpl()
       UpdateLoadDelay();
     }
 
-    TimingEvents::RunEvents();
+    timing_events_run();
   }
 }
 

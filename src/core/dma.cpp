@@ -30,8 +30,7 @@ void DMA::Initialize()
   m_halt_ticks = g_settings.dma_halt_ticks;
 
   m_transfer_buffer.resize(32);
-  m_unhalt_event = TimingEvents::CreateTimingEvent(
-    "DMA Transfer Unhalt", 1, m_max_slice_ticks,
+  timing_event_init(&m_unhalt_event, "DMA Transfer Unhalt", 1, m_max_slice_ticks,
     [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<DMA*>(param)->UnhaltTransfer(ticks); }, this,
     false);
 
@@ -41,13 +40,13 @@ void DMA::Initialize()
 void DMA::Shutdown()
 {
   ClearState();
-  m_unhalt_event.reset();
+  timing_event_shutdown(&m_unhalt_event);
 }
 
 void DMA::Reset()
 {
   ClearState();
-  m_unhalt_event->Deactivate();
+  timing_event_deactivate(&m_unhalt_event);
 }
 
 void DMA::ClearState()
@@ -86,9 +85,9 @@ bool DMA::DoState(state_wrapper_t* sw)
   if (sw->reading)
   {
     if (m_halt_ticks_remaining > 0)
-      m_unhalt_event->SetIntervalAndSchedule(m_halt_ticks_remaining);
+      timing_event_set_interval_and_schedule(&m_unhalt_event, m_halt_ticks_remaining);
     else
-      m_unhalt_event->Deactivate();
+      timing_event_deactivate(&m_unhalt_event);
   }
 
   return !sw->error;
@@ -227,7 +226,7 @@ bool DMA::CanTransferChannel(Channel channel, bool ignore_halt) const
 
 bool DMA::IsTransferHalted() const
 {
-  return m_unhalt_event->IsActive();
+  return m_unhalt_event.active;
 }
 
 void DMA::UpdateIRQ()
@@ -401,7 +400,7 @@ bool DMA::DoTransferChannel(Channel channel)
         if (cs.request)
         {
           // we got halted
-          if (!m_unhalt_event->IsActive())
+          if (!m_unhalt_event.active)
             HaltTransfer(GetTransferHaltTicks());
 
           return false;
@@ -430,15 +429,15 @@ bool DMA::DoTransferChannel(Channel channel)
 void DMA::HaltTransfer(TickCount duration)
 {
   m_halt_ticks_remaining += duration;
-  if (!m_unhalt_event->IsActive())
-    m_unhalt_event->SetIntervalAndSchedule(m_halt_ticks_remaining);
+  if (!m_unhalt_event.active)
+    timing_event_set_interval_and_schedule(&m_unhalt_event, m_halt_ticks_remaining);
 }
 
 void DMA::UnhaltTransfer(TickCount ticks)
 {
   /* The event can run late (a long block ran in between); a negative remainder would re-arm it in the past. */
   m_halt_ticks_remaining = std::max<TickCount>(m_halt_ticks_remaining - ticks, 0);
-  m_unhalt_event->Deactivate();
+  timing_event_deactivate(&m_unhalt_event);
 
   // TODO: Use channel priority. But doing it in ascending order is probably good enough.
   // Main thing is that OTC happens after GPU, because otherwise it'll wipe out the LL.
