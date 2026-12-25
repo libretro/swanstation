@@ -1168,7 +1168,7 @@ void HostInterface::retro_cheat_set(unsigned index, bool enabled, const char* co
 
   CheatCode cc;
   cc.description = StringUtil::StdStringFromFormat("Cheat%u", index);
-  cc.enabled     = true;
+  cc.enabled     = enabled;
   if (!CheatList::ParseLibretroCheat(&cc, code))
     Log_ErrorPrintf("Failed to parse cheat %u '%s'", index, code);
 

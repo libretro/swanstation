@@ -39,6 +39,8 @@
 #   bus                               the memory control registers and what is next to them, a bus
 #                                     error on an instruction, endless debug output, and RAM and its
 #                                     mirrors in every width before and after a save state
+#   cheats                            the codes of tests/cheats.txt, compared with
+#                                     tests/cheats.expected
 #   cdcommands                        the CD-ROM's commands, their answers and interrupts, seeks, data
 #                                     by register and by DMA, CD audio with reports and XA audio,
 #                                     compared with tests/cd_commands.expected, read ahead by a
@@ -419,6 +421,10 @@ case "$SUITE" in
         exit 1
       fi
     done
+    ;;
+
+  cheats)
+    FE_CHEATS="$TESTS/cheats.txt" run_golden cheats 60 160 28
     ;;
 
   cdcommands)

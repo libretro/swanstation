@@ -156,7 +156,7 @@ bool CheatList::ParseLibretroCheat(CheatCode* cc, const char* line)
         break;
       }
 
-      end_ptr++;
+      current_ptr = ++end_ptr;
       inst.second = static_cast<uint32_t>(std::strtoul(current_ptr, &end_ptr, 16));
       if (end_ptr && *end_ptr == '\0')
         end_ptr = nullptr;
@@ -484,6 +484,12 @@ void CheatCode::Apply() const
 
       case InstructionCode::ExtConstantForceRange16:
       {
+        if ((index + 1) >= instructions.size())
+        {
+          Log_ErrorPrintf("Incomplete range instruction");
+          return;
+        }
+
         const uint16_t min = static_cast<uint16_t>(inst.value32);
         const uint16_t max = static_cast<uint16_t>(inst.value32 >> 16);
         const uint16_t value = DoMemoryRead<uint16_t>(inst.address);
@@ -899,6 +905,12 @@ void CheatCode::Apply() const
 
               bool conditions_check;
 
+              if (totalConds > count - index)
+              {
+                Log_ErrorPrintf("Incomplete multi conditional instruction");
+                return;
+              }
+
               if (conditionType == 0x00 && totalConds > 0) // AND
               {
                 conditions_check = true;
@@ -1140,38 +1152,41 @@ void CheatCode::Apply() const
                 constexpr uint64_t separator_value = UINT64_C(0x000000000000FFFF);
                 constexpr uint64_t else_value = UINT64_C(0x00000000E15E0000);
                 constexpr uint64_t elseif_value = UINT64_C(0x00000000E15E1F00);
+                bool else_if = false;
                 while (index < count)
                 {
                   const uint64_t bits = instructions[index++].bits;
                   if (bits == separator_value)
                   {
-                    const uint64_t bits_ahead = instructions[index].bits;
+                    // An else after it belongs to this if, and what comes next is up to it. Without one the
+                    // separator ends the if: it is left for the code below to skip to.
+                    const uint64_t bits_ahead = (index < count) ? instructions[index].bits : 0;
                     if ((bits_ahead & 0xFFFFFF00u) == elseif_value)
                     {
-                      break;
+                      index++;
+                      else_if = true;
                     }
-                    if ((bits_ahead & 0xFFFF0000u) == else_value)
+                    else if ((bits_ahead & 0xFFFF0000u) == else_value)
                     {
-                      // index++;
+                      index++;
                       activate_codes = true;
-                      break;
                     }
-                    index--;
+                    else
+                      index--;
                     break;
                   }
                   if ((bits & 0xFFFFFF00u) == elseif_value)
                   {
-                    // index--;
+                    else_if = true;
                     break;
                   }
                   if ((bits & 0xFFFFFFFFu) == else_value)
                   {
-                    // index++;
                     activate_codes = true;
                     break;
                   }
                 }
-                if (activate_codes == true)
+                if (!else_if)
                   break;
               }
             }

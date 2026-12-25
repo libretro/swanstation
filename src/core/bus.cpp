@@ -1642,7 +1642,7 @@ bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
   if ((addr & 3) == 0)
     return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
 
-  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value >> 16)) &&
+  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value)) &&
          SafeWriteMemoryHalfWord(addr + 2, static_cast<uint16_t>(value >> 16));
 }
 
