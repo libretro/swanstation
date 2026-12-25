@@ -97,6 +97,16 @@
 #                                     frontend, with no GL error after any frame, the context remade
 #                                     part way and destroyed before or after the game; needs EGL and a
 #                                     driver that makes a context with no display, e.g. Mesa
+#   metal                             the Metal renderer on the stand-in for Metal in tests/metal, whose
+#                                     build.sh makes the core this is run with and the hw_run beside
+#                                     it (HW_RUN to name another): the pictures of
+#                                     tests/metal/pictures.txt, against the software renderer's and,
+#                                     with a Vulkan driver, e.g. lavapipe, the Vulkan renderer's; then
+#                                     the context remade, settings changed, states and runahead, a GPU
+#                                     far behind, and Metal refusing each shader and pipeline state in
+#                                     turn, for which the software renderer has to stand in.
+#                                     METAL_KEEP names a directory for the programs and the pictures,
+#                                     for tests/metal/mac_check.sh; METAL_ONLY picks pictures by name
 #
 # UPDATE_EXPECTED=1 rewrites an expected file from the core under test.
 # Needs clang, ld.lld and llvm-objcopy for the MIPS test ROMs, python3, and a
@@ -815,6 +825,140 @@ EOF
         done
       done
     done
+    ;;
+
+  metal)
+    python3 "$TESTS/../tools/regen_metal_air.py" --check
+    HW_RUN=${HW_RUN:-$(dirname "$CORE")/hw_run}
+    # hw api name frames [key=value ...]: one run, its picture in $WORK/name-api-frame.ppm
+    hw()
+    {
+      api=$1
+      run=$2
+      frames=$3
+      shift 3
+      rc=0
+      HWR_API=$api HWR_DIR="$WORK/bios-hw" HWR_OUT="$WORK/$run-$api" timeout "$TIMEOUT" "$HW_RUN" "$CORE" - \
+        "$frames" swanstation_CPU_ExecutionMode=Interpreter "$@" > "$WORK/run.log" 2>&1 || rc=$?
+      if [ $rc -ne 0 ] && [ $rc -ne 77 ] || grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "metal: $run on $api failed"
+        exit 1
+      fi
+      return $rc
+    }
+    bios()
+    {
+      [ -f "$WORK/$1.rom" ] || build_rom "$1"
+      mkdir -p "$WORK/bios-hw"
+      python3 "$TESTS/guest/mkrom.py" "$WORK/$1.rom" "$WORK/bios-hw/bios.bin" 1 "$2"
+    }
+    # with "NAME=value ..." command...: with these in its environment
+    with()
+    {
+      environment=$1
+      shift
+      (
+        export $environment
+        "$@"
+      )
+    }
+    vulkan=1
+    failed=0
+    while IFS='|' read -r shot guest mode frames far_vulkan far_software options; do
+      case "$shot" in \#* | "") continue ;; esac
+      shot=$(echo $shot) guest=$(echo $guest) mode=$(echo $mode) frames=$(echo $frames)
+      far_vulkan=$(echo $far_vulkan) far_software=$(echo $far_software)
+      [ -n "${METAL_ONLY:-}" ] && case " $METAL_ONLY " in *" $shot "*) ;; *) continue ;; esac
+      set --
+      for option in $(echo "$options" | tr ';' ' '); do
+        set -- "$@" "swanstation_$option"
+      done
+      bios "$guest" "$mode"
+      with HWR_HOLD=1 hw metal "$shot" "$frames" swanstation_GPU_Renderer=Auto "$@"
+      grep -qE ": [1-9][0-9]* hardware frames, 0 software frames" "$WORK/run.log" && ! grep -q "falling back" "$WORK/run.log" || {
+        cat "$WORK/run.log"
+        echo "metal: $shot did not run on it"
+        exit 1
+      }
+      drawn="$WORK/$shot-metal-$((frames - 1)).ppm"
+      if [ -n "${METAL_KEEP:-}" ]; then
+        mkdir -p "$METAL_KEEP"
+        cp "$drawn" "$METAL_KEEP/$shot.ppm"
+        cp "$WORK/bios-hw/bios.bin" "$METAL_KEEP/$guest-$mode.bin"
+      fi
+      said=
+      if [ "$far_software" != - ]; then
+        hw software "$shot" "$frames" swanstation_GPU_Renderer=Software "$@"
+        near=$(python3 "$TESTS/compare_pictures.py" "$WORK/$shot-software-$((frames - 1)).ppm" "$drawn" \
+          "$far_software" 2>&1) || failed=1
+        said="software: $near; "
+      fi
+      if [ $vulkan = 1 ] && [ "$far_vulkan" != - ]; then
+        if hw vulkan "$shot" "$frames" swanstation_GPU_Renderer=Auto "$@"; then
+          near=$(python3 "$TESTS/compare_pictures.py" "$WORK/$shot-vulkan-$((frames - 1)).ppm" "$drawn" \
+            "$far_vulkan" 2>&1) || failed=1
+          said="${said}Vulkan: $near"
+        else
+          vulkan=0
+          echo "metal: no Vulkan device to compare with"
+        fi
+      fi
+      echo "metal: $shot: ${said:-drawn}"
+    done < "$TESTS/metal/pictures.txt"
+    [ $failed = 0 ] || exit 1
+
+    # What must not change the picture, with every rule held to along the way
+    bios gpu_scene 0
+    hw metal still 12 swanstation_GPU_Renderer=Metal
+    still="$WORK/still-metal-11.ppm"
+    for case in "HWR_REMAKE=6" "HWR_REMAKE=6 HWR_UNLOAD_FIRST=1" "HWR_STATE=6" "HWR_LAG=9" "HWR_LAG=0" \
+      "HWR_OPTIONS=3:swanstation_GPU_ResolutionScale=2;6:swanstation_GPU_ResolutionScale=1" \
+      "HWR_OPTIONS=3:swanstation_GPU_MSAA=4-ssaa;5:swanstation_GPU_TextureFilter=xBR;8:swanstation_GPU_MSAA=1;9:swanstation_GPU_TextureFilter=Nearest" \
+      "HWR_OPTIONS=3:swanstation_GPU_PGXPEnable=true;5:swanstation_GPU_PGXPDepthBuffer=true;8:swanstation_GPU_PGXPEnable=false"; do
+      with "$case HWR_HOLD=1" hw metal case 12 swanstation_GPU_Renderer=Metal
+      if ! near=$(python3 "$TESTS/compare_pictures.py" "$still" "$WORK/case-metal-11.ppm" 0.02); then
+        echo "metal: with $case the picture is another: $near"
+        exit 1
+      fi
+    done
+    bios gpu_display 0
+    hw metal busy 40 swanstation_GPU_Renderer=Metal
+    hw metal busy 40 swanstation_GPU_Renderer=Metal swanstation_Main_RunaheadFrameCount=2
+    hw metal busy 40 swanstation_GPU_Renderer=Metal swanstation_GPU_UseSoftwareRendererForReadbacks=true
+    if grep -q " 0 waits by the core;" "$WORK/run.log"; then :; else
+      cat "$WORK/run.log"
+      echo "metal: with software readbacks something waited for the GPU"
+      exit 1
+    fi
+    with HWR_GUN=1 hw metal busy 40 swanstation_GPU_Renderer=Metal
+
+    # Metal refuses the n-th thing it is asked for: the software renderer goes on.
+    bios gpu_scene 0
+    hw software still 12 swanstation_GPU_Renderer=Software
+    n=1
+    while with HWR_REFUSE=$n hw metal refused 12 swanstation_GPU_Renderer=Metal &&
+      grep -q "falling back to software renderer" "$WORK/run.log"; do
+      python3 "$TESTS/compare_pictures.py" "$WORK/still-software-11.ppm" "$WORK/refused-metal-11.ppm" 0 > /dev/null || {
+        echo "metal: with request $n refused the picture is not the software renderer's"
+        exit 1
+      }
+      n=$((n + ${METAL_REFUSE_STEP:-1}))
+    done
+    [ $n -gt 40 ] || {
+      cat "$WORK/run.log"
+      echo "metal: only $((n - 1)) requests were refused"
+      exit 1
+    }
+    # No memory for the n-th buffer or texture: a smaller scale, the software
+    # renderer or a frame less, but nothing broken
+    m=1
+    while [ $m -le 24 ]; do
+      with HWR_NO_MEMORY=$m hw metal memory 12 swanstation_GPU_Renderer=Metal swanstation_GPU_ResolutionScale=2 \
+        swanstation_GPU_DownsampleMode=Adaptive
+      m=$((m + ${METAL_REFUSE_STEP:-1}))
+    done
+    echo "metal: passed ($((n - 1)) requests refused)"
     ;;
 
   *)

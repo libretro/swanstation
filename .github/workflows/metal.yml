@@ -1,0 +1,114 @@
+name: Metal
+
+# The Metal renderer: held to Metal's rules on Linux, on the stand-in for it in
+# tests/metal, where its pictures are compared with the software renderer's and
+# the Vulkan renderer's; and on a Mac, which shows whether Apple's Metal takes
+# the AIR of src/common/metal and draws the same with it.
+
+on:
+  push:
+    paths:
+      - 'src/core/gpu*'
+      - 'src/core/host_display*'
+      - 'src/common/metal/**'
+      - 'src/libretro/**'
+      - 'data/shaders/deko3d/**'
+      - 'data/shaders/metal/**'
+      - 'tools/*metal*'
+      - 'tests/**'
+      - 'Makefile.libretro'
+      - '**/CMakeLists.txt'
+      - '.github/workflows/metal.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standin:
+    name: On the stand-in for Metal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install compilers and a Vulkan driver
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm mesa-vulkan-drivers
+
+      - name: Build
+        run: sh tests/metal/build.sh /tmp/metal
+
+      - name: Pictures, changes along the way, and refusals
+        run: |
+          rc=0
+          METAL_KEEP=/tmp/pictures VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1) \
+            tests/run_tests.sh /tmp/metal/swanstation_metal.so metal > suite.txt 2>&1 || rc=$?
+          cat suite.txt
+          if [ "$rc" != 0 ]; then
+            echo "::error title=The stand-in, exit $rc::$(tail -n 40 suite.txt | cut -c1-240 \
+              | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          fi
+          exit "$rc"
+
+      - name: Keep the programs and pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-pictures
+          path: /tmp/pictures
+          if-no-files-found: ignore
+
+      - name: Under ASan and UBSan
+        run: |
+          SANITIZE=address,undefined sh tests/metal/build.sh /tmp/metal-asan
+          METAL_ONLY='scene edges interlaced room msaa adaptive' METAL_REFUSE_STEP=7 \
+            VK_DRIVER_FILES=/dev/null ASAN_OPTIONS=detect_leaks=0 \
+            tests/run_tests.sh /tmp/metal-asan/swanstation_metal.so metal
+
+  mac:
+    name: On a Mac's GPU
+    needs: standin
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build core
+        run: make -f Makefile.libretro -j"$(sysctl -n hw.ncpu)"
+
+      - name: The core links the Objective-C runtime, and not Metal
+        run: |
+          otool -L swanstation_libretro.dylib | tee imports.txt
+          grep -q libobjc imports.txt
+          ! grep -i 'Metal' imports.txt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-pictures
+          path: pictures
+
+      - name: Draw, under Metal's API validation
+        run: |
+          rc=0
+          KEEP=$PWD/drawn sh tests/metal/mac_check.sh swanstation_libretro.dylib pictures > mac_check.txt 2>&1 || rc=$?
+          cat mac_check.txt
+          if [ "$rc" = 77 ]; then
+            echo "::warning::no Metal device on this runner; nothing was drawn"
+            exit 0
+          fi
+          # What went wrong, where it is read without the log: the end of the
+          # output as an annotation on the run's page.
+          if [ "$rc" != 0 ]; then
+            echo "::error title=mac_check, exit $rc::$(tail -n 60 mac_check.txt | cut -c1-240 \
+              | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          fi
+          exit "$rc"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-pictures-mac
+          path: drawn
+          if-no-files-found: ignore

@@ -1,0 +1,30 @@
+# The pictures the Metal renderer is compared by, one to a line:
+# name | guest | mode | frames | the most pixels in a hundred that may be plainly
+# different from Vulkan's, and from the software renderer's (- not compared:
+# it has no such picture) | core options, without the core's prefix
+#
+# The software renderer draws lines, and copies that overlap where they come
+# from, in ways of its own.
+scene       | gpu_scene     | 0 | 8  | 0.5 | 4   |
+edges       | gpu_scene     | 1 | 8  | 0.5 | 4   |
+progressive | gpu_scene     | 2 | 12 | 0.5 | 2   |
+interlaced  | gpu_scene     | 2 | 12 | 0.5 | 2   | GPU_DisableInterlacing=false
+room        | gpu_scene     | 3 | 16 | 0.5 | 1   |
+readback    | gpu_readback  | 0 | 60 | 0   | 0   | GPU_DisableInterlacing=false
+film        | display_24bit | 1 | 90 | 0   | 0   |
+film_smooth | display_24bit | 1 | 90 | 0   | -   | GPU_ChromaSmoothing24Bit=true;GPU_ResolutionScale=2
+true_colour | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_TrueColor=true;GPU_ResolutionScale=2
+dither      | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ScaledDithering=false;GPU_ResolutionScale=3
+bilinear    | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_TextureFilter=Bilinear
+bilinear_no | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_TextureFilter=BilinearBinAlpha
+jinc2       | gpu_scene     | 0 | 8  | -   | -   | GPU_ResolutionScale=2;GPU_TextureFilter=JINC2
+jinc2_no    | gpu_scene     | 0 | 8  | -   | -   | GPU_ResolutionScale=2;GPU_TextureFilter=JINC2BinAlpha
+xbr         | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_TextureFilter=xBR
+xbr_no      | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_TextureFilter=xBRBinAlpha
+msaa        | gpu_scene     | 1 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_MSAA=4
+ssaa        | gpu_scene     | 1 | 8  | 0.5 | -   | GPU_ResolutionScale=2;GPU_MSAA=4-ssaa;GPU_TextureFilter=Bilinear
+box         | gpu_scene     | 0 | 8  | 0.5 | -   | GPU_ResolutionScale=4;GPU_DownsampleMode=Box
+adaptive    | gpu_scene     | 1 | 8  | 0.5 | -   | GPU_ResolutionScale=4;GPU_DownsampleMode=Adaptive
+pgxp        | gpu_scene     | 3 | 16 | 0.5 | -   | GPU_PGXPEnable=true;GPU_ResolutionScale=2
+pgxp_depth  | gpu_scene     | 3 | 16 | 0.5 | -   | GPU_PGXPEnable=true;GPU_ResolutionScale=2;GPU_PGXPDepthBuffer=true;GPU_PGXPColorCorrection=true
+pgxp_msaa   | gpu_scene     | 3 | 16 | 0.5 | -   | GPU_PGXPEnable=true;GPU_ResolutionScale=2;GPU_PGXPDepthBuffer=true;GPU_MSAA=4
