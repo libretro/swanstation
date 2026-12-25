@@ -278,6 +278,10 @@ void LibretroD3D11HostDisplay::Render()
   m_context->PSSetShaderResources(0, 1, &null_srv);
   m_context->OMSetRenderTargets(1u, m_framebuffer.GetD3DRTVArray(), nullptr);
 
+  // What is around the picture may be left from one that was larger.
+  static constexpr float border_color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+  m_context->ClearRenderTargetView(m_framebuffer.GetD3DRTV(), border_color);
+
   RenderPicture(HOST_SIZE_WIDTH(active_start) * resolution_scale, HOST_SIZE_HEIGHT(active_start) * resolution_scale,
                 HOST_SIZE_WIDTH(active_size) * resolution_scale, HOST_SIZE_HEIGHT(active_size) * resolution_scale);
 

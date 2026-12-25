@@ -243,7 +243,13 @@ void LibretroD3D12HostDisplay::Render()
   display_texture->TransitionToState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
   cmdlist->OMSetRenderTargets(1, &m_framebuffer.GetRTVOrDSVDescriptor().cpu_handle, FALSE, nullptr);
-  RenderPicture(0, 0, static_cast<int32_t>(display_width), static_cast<int32_t>(display_height), display_texture);
+
+  // The picture may not take up all of the display, and one before it may have been larger.
+  static constexpr float border_color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+  cmdlist->ClearRenderTargetView(m_framebuffer.GetRTVOrDSVDescriptor(), border_color, 0, nullptr);
+  RenderPicture(HOST_SIZE_WIDTH(active_start) * resolution_scale, HOST_SIZE_HEIGHT(active_start) * resolution_scale,
+                HOST_SIZE_WIDTH(active_size) * resolution_scale, HOST_SIZE_HEIGHT(active_size) * resolution_scale,
+                display_texture);
 
   m_framebuffer.TransitionToState(m_required_state);
 
