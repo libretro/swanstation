@@ -72,8 +72,29 @@ protected:
   //////////////////////////////////////////////////////////////////////////
   // Rasterization
   //////////////////////////////////////////////////////////////////////////
+  // What every pixel of one primitive shares. It is read from the command
+  // once into a local, which no store to VRAM can alias, so the pixel loops
+  // keep it in registers.
+  struct ShadeParams
+  {
+    uint32_t texture_page_x;
+    uint32_t texture_page_y;
+    uint32_t palette_x;
+    uint32_t palette_y;
+    GPUTextureMode texture_mode;
+    GPUTransparencyMode transparency_mode;
+    uint16_t mask_and;
+    uint16_t mask_or;
+    uint8_t window_and_x;
+    uint8_t window_and_y;
+    uint8_t window_or_x;
+    uint8_t window_or_y;
+  };
+
+  static void LoadShadeParams(ShadeParams* sp, const GPUBackendDrawCommand* cmd);
+
   template<bool texture_enable, bool raw_texture_enable, bool transparency_enable, bool dithering_enable>
-  void ShadePixel(const GPUBackendDrawCommand* cmd, uint32_t x, uint32_t y, uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t texcoord_x,
+  void ShadePixel(const ShadeParams& sp, uint32_t x, uint32_t y, uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t texcoord_x,
                   uint8_t texcoord_y);
 
   template<bool texture_enable, bool raw_texture_enable, bool transparency_enable>

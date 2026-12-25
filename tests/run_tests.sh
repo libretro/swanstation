@@ -4,6 +4,9 @@
 # usage: tests/run_tests.sh core.so suite [args]
 #   mdec                              MDEC decode, compared with tests/mdec_decode.expected
 #   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected
+#   polygon                           random triangles, quads and rectangles in every texture,
+#                                     shading, semi-transparency, dithering, mask and clipping
+#                                     combination, compared with tests/gpu_polygon.expected
 #   regfuzz [first] [last] [frames]   register fuzzer, one run per seed (default 1 20 120)
 #   statefuzz [first] [last] [iters]  corrupted save states loaded into a fuzzed system (default 1 3 150)
 #   mdecstate                         MDEC states with table commands short of parameters, unknown
@@ -133,6 +136,10 @@ case "$SUITE" in
 
   polyline)
     run_golden gpu_polyline 600 80 4
+    ;;
+
+  polygon)
+    run_golden gpu_polygon 2400 152 24
     ;;
 
   regfuzz)

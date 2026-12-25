@@ -76,47 +76,63 @@ constexpr GPU_SW_Backend::DitherLUT GPU_SW_Backend::ComputeDitherLUT()
 
 static constexpr GPU_SW_Backend::DitherLUT s_dither_lut = GPU_SW_Backend::ComputeDitherLUT();
 
+ALWAYS_INLINE_RELEASE void GPU_SW_Backend::LoadShadeParams(ShadeParams* sp, const GPUBackendDrawCommand* cmd)
+{
+  sp->texture_page_x = cmd->draw_mode.GetTexturePageBaseX();
+  sp->texture_page_y = cmd->draw_mode.GetTexturePageBaseY();
+  sp->palette_x = cmd->palette.GetXBase();
+  sp->palette_y = cmd->palette.GetYBase();
+  sp->texture_mode = cmd->draw_mode.texture_mode;
+  sp->transparency_mode = cmd->draw_mode.transparency_mode;
+  sp->mask_and = cmd->params.GetMaskAND();
+  sp->mask_or = cmd->params.GetMaskOR();
+  sp->window_and_x = cmd->window.and_x;
+  sp->window_and_y = cmd->window.and_y;
+  sp->window_or_x = cmd->window.or_x;
+  sp->window_or_y = cmd->window.or_y;
+}
+
 template<bool texture_enable, bool raw_texture_enable, bool transparency_enable, bool dithering_enable>
-void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const GPUBackendDrawCommand* cmd, uint32_t x, uint32_t y, uint8_t color_r,
+void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const ShadeParams& sp, uint32_t x, uint32_t y, uint8_t color_r,
                                                       uint8_t color_g, uint8_t color_b, uint8_t texcoord_x, uint8_t texcoord_y)
 {
   VRAMPixel color;
   if constexpr (texture_enable)
   {
     // Apply texture window
-    texcoord_x = (texcoord_x & cmd->window.and_x) | cmd->window.or_x;
-    texcoord_y = (texcoord_y & cmd->window.and_y) | cmd->window.or_y;
+    texcoord_x = (texcoord_x & sp.window_and_x) | sp.window_or_x;
+    texcoord_y = (texcoord_y & sp.window_and_y) | sp.window_or_y;
 
     VRAMPixel texture_color;
-    switch (cmd->draw_mode.texture_mode)
+    switch (sp.texture_mode)
     {
       case GPUTextureMode::Palette4Bit:
       {
         const uint16_t palette_value =
-          GetPixel((cmd->draw_mode.GetTexturePageBaseX() + static_cast<uint32_t>(texcoord_x / 4)) % VRAM_WIDTH,
-                   (cmd->draw_mode.GetTexturePageBaseY() + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
+          GetPixel((sp.texture_page_x + static_cast<uint32_t>(texcoord_x / 4)) % VRAM_WIDTH,
+                   (sp.texture_page_y + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
         const uint16_t palette_index = (palette_value >> ((texcoord_x % 4) * 4)) & 0x0Fu;
 
         texture_color.bits =
-          GetPixel((cmd->palette.GetXBase() + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, cmd->palette.GetYBase());
+          GetPixel((sp.palette_x + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, sp.palette_y);
       }
       break;
 
       case GPUTextureMode::Palette8Bit:
       {
         const uint16_t palette_value =
-          GetPixel((cmd->draw_mode.GetTexturePageBaseX() + static_cast<uint32_t>(texcoord_x / 2)) % VRAM_WIDTH,
-                   (cmd->draw_mode.GetTexturePageBaseY() + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
+          GetPixel((sp.texture_page_x + static_cast<uint32_t>(texcoord_x / 2)) % VRAM_WIDTH,
+                   (sp.texture_page_y + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
         const uint16_t palette_index = (palette_value >> ((texcoord_x % 2) * 8)) & 0xFFu;
         texture_color.bits =
-          GetPixel((cmd->palette.GetXBase() + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, cmd->palette.GetYBase());
+          GetPixel((sp.palette_x + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, sp.palette_y);
       }
       break;
 
       default:
       {
-        texture_color.bits = GetPixel((cmd->draw_mode.GetTexturePageBaseX() + static_cast<uint32_t>(texcoord_x)) % VRAM_WIDTH,
-                                      (cmd->draw_mode.GetTexturePageBaseY() + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
+        texture_color.bits = GetPixel((sp.texture_page_x + static_cast<uint32_t>(texcoord_x)) % VRAM_WIDTH,
+                                      (sp.texture_page_y + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
       }
       break;
     }
@@ -158,7 +174,7 @@ void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const GPUBackendDrawComman
       // Based on blargg's efficient 15bpp pixel math.
       uint32_t bg_bits = static_cast<uint32_t>(bg_color.bits);
       uint32_t fg_bits = static_cast<uint32_t>(color.bits);
-      switch (cmd->draw_mode.transparency_mode)
+      switch (sp.transparency_mode)
       {
         case GPUTransparencyMode::HalfBackgroundPlusHalfForeground:
         {
@@ -209,11 +225,11 @@ void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const GPUBackendDrawComman
     }
   }
 
-  const uint16_t mask_and = cmd->params.GetMaskAND();
+  const uint16_t mask_and = sp.mask_and;
   if ((bg_color.bits & mask_and) != 0)
     return;
 
-  SetPixel(static_cast<uint32_t>(x), static_cast<uint32_t>(y), color.bits | cmd->params.GetMaskOR());
+  SetPixel(static_cast<uint32_t>(x), static_cast<uint32_t>(y), color.bits | sp.mask_or);
 }
 
 template<bool texture_enable, bool raw_texture_enable, bool transparency_enable>
@@ -224,27 +240,35 @@ void GPU_SW_Backend::DrawRectangle(const GPUBackendDrawRectangleCommand* cmd)
   const auto [r, g, b] = UnpackColorRGB24(cmd->color);
   const auto [origin_texcoord_x, origin_texcoord_y] = UnpackTexcoord(cmd->texcoord);
 
-  for (uint32_t offset_y = 0; offset_y < cmd->height; offset_y++)
+  ShadeParams sp;
+  LoadShadeParams(&sp, cmd);
+
+  // The offsets whose pixels fall inside the drawing area, worked out once
+  // from locals so that the loops test nothing a store to VRAM could change.
+  const int32_t first_x = std::max(static_cast<int32_t>(m_drawing_area.left) - origin_x, 0);
+  const int32_t first_y = std::max(static_cast<int32_t>(m_drawing_area.top) - origin_y, 0);
+  const int32_t end_x =
+    std::min(static_cast<int32_t>(cmd->width), static_cast<int32_t>(m_drawing_area.right) - origin_x + 1);
+  const int32_t end_y =
+    std::min(static_cast<int32_t>(cmd->height), static_cast<int32_t>(m_drawing_area.bottom) - origin_y + 1);
+  const bool interlaced_rendering = cmd->params.interlaced_rendering;
+  const int32_t skipped_line_lsb = cmd->params.active_line_lsb;
+
+  for (int32_t offset_y = first_y; offset_y < end_y; offset_y++)
   {
-    const int32_t y = origin_y + static_cast<int32_t>(offset_y);
-    if (y < static_cast<int32_t>(m_drawing_area.top) || y > static_cast<int32_t>(m_drawing_area.bottom) ||
-        (cmd->params.interlaced_rendering && cmd->params.active_line_lsb == (y & 1)))
-    {
+    const int32_t y = origin_y + offset_y;
+    if (interlaced_rendering && skipped_line_lsb == (y & 1))
       continue;
-    }
 
-    const uint8_t texcoord_y = static_cast<uint8_t>(origin_texcoord_y + offset_y);
+    const uint8_t texcoord_y = static_cast<uint8_t>(origin_texcoord_y + static_cast<uint32_t>(offset_y));
 
-    for (uint32_t offset_x = 0; offset_x < cmd->width; offset_x++)
+    for (int32_t offset_x = first_x; offset_x < end_x; offset_x++)
     {
-      const int32_t x = origin_x + static_cast<int32_t>(offset_x);
-      if (x < static_cast<int32_t>(m_drawing_area.left) || x > static_cast<int32_t>(m_drawing_area.right))
-        continue;
-
-      const uint8_t texcoord_x = static_cast<uint8_t>(origin_texcoord_x + offset_x);
+      const int32_t x = origin_x + offset_x;
+      const uint8_t texcoord_x = static_cast<uint8_t>(origin_texcoord_x + static_cast<uint32_t>(offset_x));
 
       ShadePixel<texture_enable, raw_texture_enable, transparency_enable, false>(
-        cmd, static_cast<uint32_t>(x), static_cast<uint32_t>(y), r, g, b, texcoord_x, texcoord_y);
+        sp, static_cast<uint32_t>(x), static_cast<uint32_t>(y), r, g, b, texcoord_x, texcoord_y);
     }
   }
 }
@@ -384,6 +408,12 @@ void GPU_SW_Backend::DrawSpan(const GPUBackendDrawPolygonCommand* cmd, int32_t y
   AddIDeltas_DX<shading_enable, texture_enable>(ig, idl, x_ig_adjust);
   AddIDeltas_DY<shading_enable, texture_enable>(ig, idl, y);
 
+  ShadeParams sp;
+  LoadShadeParams(&sp, cmd);
+
+  /* y is the untruncated span coordinate; the clipped row is y modulo the VRAM height. */
+  const uint32_t row = static_cast<uint32_t>(y) & VRAM_HEIGHT_MASK;
+
   do
   {
     const uint32_t r = ig.r >> (COORD_FBS + COORD_POST_PADDING);
@@ -392,9 +422,8 @@ void GPU_SW_Backend::DrawSpan(const GPUBackendDrawPolygonCommand* cmd, int32_t y
     const uint32_t u = ig.u >> (COORD_FBS + COORD_POST_PADDING);
     const uint32_t v = ig.v >> (COORD_FBS + COORD_POST_PADDING);
 
-    /* y is the untruncated span coordinate; the clipped row is y modulo the VRAM height. */
     ShadePixel<texture_enable, raw_texture_enable, transparency_enable, dithering_enable>(
-      cmd, static_cast<uint32_t>(x), static_cast<uint32_t>(y) & VRAM_HEIGHT_MASK, static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), static_cast<uint8_t>(u),
+      sp, static_cast<uint32_t>(x), row, static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), static_cast<uint8_t>(u),
       static_cast<uint8_t>(v));
 
     x++;
@@ -678,13 +707,18 @@ void GPU_SW_Backend::DrawLine(const GPUBackendDrawLineCommand* cmd, const GPUBac
     cur_point.b = (p0->b << Line_RGB_FractBits) | (1 << (Line_RGB_FractBits - 1));
   }
 
+  ShadeParams sp;
+  LoadShadeParams(&sp, cmd);
+  const bool interlaced_rendering = cmd->params.interlaced_rendering;
+  const uint32_t skipped_line_lsb = cmd->params.active_line_lsb;
+
   for (int32_t i = 0; i <= k; i++)
   {
     // Sign extension is not necessary here for x and y, due to the maximum values that ClipX1 and ClipY1 can contain.
     const int32_t x = (cur_point.x >> Line_XY_FractBits) & 2047;
     const int32_t y = (cur_point.y >> Line_XY_FractBits) & 2047;
 
-    if ((!cmd->params.interlaced_rendering || cmd->params.active_line_lsb != (y & 1)) &&
+    if ((!interlaced_rendering || skipped_line_lsb != static_cast<uint32_t>(y & 1)) &&
         x >= static_cast<int32_t>(m_drawing_area.left) && x <= static_cast<int32_t>(m_drawing_area.right) &&
         y >= static_cast<int32_t>(m_drawing_area.top) && y <= static_cast<int32_t>(m_drawing_area.bottom))
     {
@@ -692,7 +726,7 @@ void GPU_SW_Backend::DrawLine(const GPUBackendDrawLineCommand* cmd, const GPUBac
       const uint8_t g = shading_enable ? static_cast<uint8_t>(cur_point.g >> Line_RGB_FractBits) : p0->g;
       const uint8_t b = shading_enable ? static_cast<uint8_t>(cur_point.b >> Line_RGB_FractBits) : p0->b;
 
-      ShadePixel<false, false, transparency_enable, dithering_enable>(cmd, static_cast<uint32_t>(x), static_cast<uint32_t>(y), r,
+      ShadePixel<false, false, transparency_enable, dithering_enable>(sp, static_cast<uint32_t>(x), static_cast<uint32_t>(y), r,
                                                                       g, b, 0, 0);
     }
 
