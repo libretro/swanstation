@@ -1,5 +1,4 @@
 #include "shader_cache.h"
-#include "../file_system.h"
 #include "../file_view.h"
 #include "../log.h"
 #include "context.h"
@@ -9,6 +8,7 @@
 #include <optional>
 #include <vector>
 #include <file/file_path.h>
+#include <streams/file_stream.h>
 Log_SetChannel(Vulkan::ShaderCache);
 
 std::unique_ptr<Vulkan::ShaderCache> g_vulkan_shader_cache;
@@ -213,7 +213,7 @@ bool ShaderCache::FlushPipelineCache()
   }
   data.resize(data_size);
 
-  if (!FileSystem::WriteBinaryFile(m_pipeline_cache_filename.c_str(), data.data(), data.size()))
+  if (!filestream_write_file_atomic(m_pipeline_cache_filename.c_str(), data.data(), static_cast<int64_t>(data.size())))
   {
     Log_ErrorPrintf("Failed to write pipeline cache to '%s'", m_pipeline_cache_filename.c_str());
     return false;

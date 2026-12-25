@@ -21,6 +21,7 @@
 #include "dma.h"
 #include "exe_loader.h"
 #include "gpu.h"
+#include "host_display.h"
 #include "host_interface.h"
 #include "interrupt_controller.h"
 #include "libcrypt_game_codes.h"
@@ -34,6 +35,7 @@
 #include "settings.h"
 #include "sio.h"
 #include "spu.h"
+#include "texture_replacements.h"
 #include "timers.h"
 #include "timing_event.h"
 

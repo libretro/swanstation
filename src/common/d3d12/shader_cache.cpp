@@ -1,9 +1,10 @@
 #include "shader_cache.h"
-#include "../file_system.h"
 #include "../log.h"
+#include <cstdlib>
 #include <cstring>
 
 #include <file/file_path.h>
+#include <streams/file_stream.h>
 
 #include <encodings/xxh3.h>
 
@@ -324,28 +325,12 @@ bool ShaderCache::TryOpenPipelineLibrary(ID3D12Device1* device1, std::string_vie
   // Read the existing blob if any. The library will hold a reference
   // into this buffer for its lifetime per the D3D12 spec, so we keep
   // it in a member vector and never resize it after this point.
-  if (path_is_valid(filename.c_str()))
+  void* data = nullptr;
+  int64_t size = 0;
+  if (path_is_valid(filename.c_str()) && filestream_read_file(filename.c_str(), &data, &size))
   {
-    RFILE* fp = rfopen(filename.c_str(), "rb");
-    if (fp)
-    {
-      if (rfseek(fp, 0, SEEK_END) == 0)
-      {
-        const int64_t file_size = rftell(fp);
-        if (file_size > 0 && rfseek(fp, 0, SEEK_SET) == 0)
-        {
-          m_pipeline_library_blob.resize(static_cast<size_t>(file_size));
-          const int64_t read = rfread(m_pipeline_library_blob.data(), 1, static_cast<size_t>(file_size), fp);
-          if (read != file_size)
-          {
-            Log_WarningPrintf("Short read on pipeline library file (%lld of %lld bytes) - ignoring",
-                              static_cast<long long>(read), static_cast<long long>(file_size));
-            m_pipeline_library_blob.clear();
-          }
-        }
-      }
-      rfclose(fp);
-    }
+    m_pipeline_library_blob.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
+    free(data);
   }
 
   // Try to create a library from the existing bytes (if any). On
@@ -403,39 +388,10 @@ void ShaderCache::SerializePipelineLibrary()
     return;
   }
 
-  const std::string final_filename = GetPipelineLibraryFilename(m_base_path, m_feature_level, m_debug);
-  const std::string tmp_filename = final_filename + ".tmp";
-
-  // Atomic write: dump to .tmp, close, rename over the existing file.
-  // If anything fails midway the original is untouched and the .tmp
-  // file is cleaned up on the next session via the unconditional
-  // delete pass below.
-  if (path_is_valid(tmp_filename.c_str()))
-    filestream_delete(tmp_filename.c_str());
-
-  RFILE* fp = rfopen(tmp_filename.c_str(), "wb");
-  if (!fp)
-  {
-    Log_WarningPrintf("Failed to open %s for write", tmp_filename.c_str());
-    return;
-  }
-  const bool ok = (rfwrite(buffer.data(), 1, size, fp) == static_cast<int64_t>(size));
-  rfclose(fp);
-  if (!ok)
-  {
-    Log_WarningPrintf("Short write on %s - leaving previous pipeline library intact", tmp_filename.c_str());
-    filestream_delete(tmp_filename.c_str());
-    return;
-  }
-
-  // filestream_rename returns 0 on success; if the destination exists
-  // it's overwritten atomically on POSIX and via ReplaceFileW-style
-  // semantics in libretro-common's Windows VFS.
-  if (filestream_rename(tmp_filename.c_str(), final_filename.c_str()) != 0)
-  {
-    Log_WarningPrintf("Failed to rename %s -> %s", tmp_filename.c_str(), final_filename.c_str());
-    filestream_delete(tmp_filename.c_str());
-  }
+  // The file that was there stays as it is if this fails midway.
+  const std::string filename = GetPipelineLibraryFilename(m_base_path, m_feature_level, m_debug);
+  if (!filestream_write_file_atomic(filename.c_str(), buffer.data(), static_cast<int64_t>(size)))
+    Log_WarningPrintf("Failed to write %s", filename.c_str());
 }
 
 } // namespace D3D12

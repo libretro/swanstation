@@ -30,7 +30,7 @@ extern "C" {
 #define MTL_VERTEX_SIZE 32u
 
 /* What selects the shaders, and the blend and depth state of a batch.
- * texture_mode is a GPUTextureMode value, render_mode a BatchRenderMode one,
+ * texture_mode is a GPUTextureMode value, render_mode a gpu_hw_render_mode_t one,
  * transparency a GPUTransparencyMode one, depth_test one of MTL_DEPTH_*. */
 #define MTL_BATCH_KEY(texture_mode, render_mode, transparency, depth_test) \
   (((uint32_t)(texture_mode)) | (((uint32_t)(render_mode)) << 4) | (((uint32_t)(transparency)) << 6) | \
@@ -143,18 +143,18 @@ void mtl_gpu_clear_depth(mtl_gpu_t* gpu);
 void* mtl_gpu_map_vertices(mtl_gpu_t* gpu, uint32_t required_vertices, uint32_t* space_vertices,
                            uint32_t* base_vertex);
 void mtl_gpu_unmap_vertices(mtl_gpu_t* gpu, uint32_t used_vertices);
-/* data is a BatchUBOData. */
+/* data is a gpu_hw_batch_uniforms_t. */
 void mtl_gpu_set_batch_uniforms(mtl_gpu_t* gpu, const void* data);
 void mtl_gpu_set_scissor(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims);
 void mtl_gpu_draw_batch(mtl_gpu_t* gpu, uint32_t batch_key, uint32_t base_vertex, uint32_t num_vertices);
 
-/* fill is a VRAMFillUBOData; pos and dims are the scaled bounds. */
+/* fill is a gpu_hw_fill_uniforms_t; pos and dims are the scaled bounds. */
 void mtl_gpu_fill_vram(mtl_gpu_t* gpu, const void* fill, uint32_t flags, uint32_t pos, uint32_t dims);
 /* pixels are num_pixels 16-bit VRAM pixels, copied once into memory the
- * shader reads; write is a VRAMWriteUBOData whose buffer offset is 0. */
+ * shader reads; write is a gpu_hw_write_uniforms_t whose buffer offset is 0. */
 void mtl_gpu_write_vram(mtl_gpu_t* gpu, const void* pixels, uint32_t num_pixels, const void* write, uint32_t flags,
                         uint32_t pos, uint32_t dims);
-/* copy is a VRAMCopyUBOData. From the copy the batches sample, which has to
+/* copy is a gpu_hw_copy_uniforms_t. From the copy the batches sample, which has to
  * be up to date where it is read. */
 void mtl_gpu_copy_vram(mtl_gpu_t* gpu, const void* copy, uint32_t flags, uint32_t pos, uint32_t dims);
 /* Draws an image of RGBA8 pixels over an area. */

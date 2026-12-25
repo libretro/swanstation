@@ -565,6 +565,17 @@ static void set_texture_window(uint32_t value)
    g_gpu.draw_mode.texture_window_changed = true;
 }
 
+void gpu_set_display_parameters(void)
+{
+   const gpu_crtc_t *crtc    = &g_gpu.crtc;
+   host_display_t   *display = g_gpu.display;
+
+   display->size         = HOST_SIZE(crtc->display_width, crtc->display_height);
+   display->active_start = HOST_SIZE(crtc->display_origin_left, crtc->display_origin_top);
+   display->active_size  = HOST_SIZE(crtc->display_vram_width, crtc->display_vram_height);
+   display->aspect_ratio = gpu_display_aspect_ratio();
+}
+
 void gpu_clip_to_drawing_area(gpu_rect_t *clip, int32_t min_x, int32_t min_y, int32_t max_x, int32_t max_y)
 {
    const int32_t left   = (int32_t)g_gpu.drawing_area.left;
@@ -687,8 +698,8 @@ static void finish_vram_write(void)
       if (rows > 0)
          g_gpu.renderer->update_vram(GPU_XY(x, y), GPU_XY(width, rows), image, set_mask, check_mask);
       if (pixels > 0)
-         g_gpu.renderer->update_vram(GPU_XY(x, y + rows), GPU_XY(pixels, 1), image + width * rows, set_mask,
-               check_mask);
+         g_gpu.renderer->update_vram(GPU_XY(x, (y + rows) & VRAM_HEIGHT_MASK), GPU_XY(pixels, 1),
+               image + width * rows, set_mask, check_mask);
    }
 
    g_gpu.blit_size = 0;

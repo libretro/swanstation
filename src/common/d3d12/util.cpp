@@ -1,10 +1,10 @@
 #include "util.h"
 #include "../log.h"
-#include "../string.h"
-#include "../string_util.h"
 #include "context.h"
 #include "shader_cache.h"
 #include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 Log_SetChannel(D3D12);
@@ -64,8 +64,8 @@ void SetObjectNameFormatted(ID3D12Object* object, const char* format, ...)
   std::va_list ap;
   va_start(ap, format);
 
-  SmallString str;
-  str.FormatVA(format, ap);
+  char str[256];
+  std::vsnprintf(str, sizeof(str), format, ap);
 
   SetObjectName(object, str);
   va_end(ap);

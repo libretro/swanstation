@@ -5,10 +5,11 @@
 
 #include "util.h"
 #include "../log.h"
-#include "../string_util.h"
 #include "context.h"
 
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 
 namespace Vulkan {
 namespace Util {
@@ -269,10 +270,11 @@ void LogVulkanResult(int level, const char* func_name, VkResult res, const char*
 {
   std::va_list ap;
   va_start(ap, msg);
-  std::string real_msg = StringUtil::StdStringFromFormatV(msg, ap);
+  char real_msg[512];
+  std::vsnprintf(real_msg, sizeof(real_msg), msg, ap);
   va_end(ap);
 
-  Log_Writef("Vulkan", func_name, static_cast<LogLevel>(level), "(%s) %s (%d: %s)", func_name, real_msg.c_str(),
+  Log_Writef("Vulkan", func_name, static_cast<LogLevel>(level), "(%s) %s (%d: %s)", func_name, real_msg,
               static_cast<int>(res), VkResultToString(res));
 }
 

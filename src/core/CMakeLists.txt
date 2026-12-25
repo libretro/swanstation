@@ -29,12 +29,13 @@ add_library(core
     gpu.h
     gpu_backend.c
     gpu_backend.h
-    gpu_hw.cpp
+    gl_shaders.c
+    gl_shaders.h
+    gpu_hw.c
     gpu_hw.h
-    gpu_hw_opengl.cpp
+    gpu_hw_cxx.h
+    gpu_hw_opengl.c
     gpu_hw_opengl.h
-    gpu_hw_shadergen.cpp
-    gpu_hw_shadergen.h
     gpu_hw_vulkan.cpp
     gpu_hw_vulkan.h
     gpu_sw.c
@@ -44,8 +45,9 @@ add_library(core
     gte.cpp
     gte.h
     gte_types.h
-    host_display.cpp
+    host_display.c
     host_display.h
+    host_display_opengl.c
     host_interface.h
     interrupt_controller.c
     interrupt_controller.h
@@ -65,15 +67,13 @@ add_library(core
     settings.c
     settings.h
     shader_cache_version.h
-    shadergen.cpp
-    shadergen.h
     sio.c
     sio.h
     spu.c
     spu.h
     system.c
     system.h
-    texture_replacements.cpp
+    texture_replacements.c
     texture_replacements.h
     timers.c
     timers.h
@@ -113,6 +113,7 @@ endif()
 
 if(HAVE_METAL)
   target_sources(core PRIVATE
+    gpu_hw_metal.c
     gpu_metal.c
     gpu_metal.h
   )

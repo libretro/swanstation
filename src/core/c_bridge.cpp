@@ -3,11 +3,9 @@
 #include "cpu_code_cache.h"
 #include "cpu_core_private.h"
 #include "gte.h"
-#include "host_display.h"
 #include "pgxp.h"
 #include "settings.h"
 #include "system.h"
-#include "texture_replacements.h"
 
 void cpu_raise_exception(uint32_t excode)
 {
@@ -33,14 +31,6 @@ void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_
 {
   CPU::CodeCache::InvalidateCodePages(address, word_count);
 }
-
-/* The C side holds these as types of its own. */
-static inline HostDisplay* CurrentDisplay()
-{
-  return reinterpret_cast<HostDisplay*>(g_host_display);
-}
-
-host_display_t* g_host_display;
 
 void cpu_initialize(void)
 {
@@ -119,54 +109,4 @@ void pgxp_reset(void)
 void pgxp_shutdown(void)
 {
   PGXP::Shutdown();
-}
-
-void texture_replacements_set_game(const char* code)
-{
-  g_texture_replacements.SetGameID(code);
-}
-
-void texture_replacements_reload(void)
-{
-  g_texture_replacements.Reload();
-}
-
-void texture_replacements_shutdown(void)
-{
-  g_texture_replacements.Shutdown();
-}
-
-void host_display_texture_destroy(host_display_texture_t* texture)
-{
-  delete reinterpret_cast<HostDisplayTexture*>(texture);
-}
-
-uint32_t host_display_window_size(void)
-{
-  const HostDisplay* display = CurrentDisplay();
-  return display ? HOST_SIZE(display->GetWindowWidth(), display->GetWindowHeight()) : 0;
-}
-
-void host_display_get_mouse_position(int32_t* x, int32_t* y)
-{
-  const HostDisplay* display = CurrentDisplay();
-  *x = display ? display->GetMousePositionX() : 0;
-  *y = display ? display->GetMousePositionY() : 0;
-}
-
-void host_display_set_mouse_position(int32_t x, int32_t y)
-{
-  HostDisplay* display = CurrentDisplay();
-  if (!display)
-    return;
-  if (x != display->GetMousePositionX() || y != display->GetMousePositionY())
-    system_set_runahead_replay_flag();
-  display->SetMousePosition(x, y);
-}
-
-void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen)
-{
-  HostDisplay* display = CurrentDisplay();
-  if (display)
-    display->SetLightgunState(raw_x, raw_y, offscreen);
 }

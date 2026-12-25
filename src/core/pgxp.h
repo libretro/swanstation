@@ -42,9 +42,6 @@ void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal); // copy GPR reg t
 void CPU_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr); // copy memory to GTE reg
 void CPU_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr); // copy GTE reg to memory
 
-bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, int yOffs, float* out_x, float* out_y,
-                      float* out_w);
-
 // -- CPU functions
 void CPU_LW(uint32_t instr, uint32_t rtVal, uint32_t addr);
 void CPU_LHx(uint32_t instr, uint32_t rtVal, uint32_t addr);

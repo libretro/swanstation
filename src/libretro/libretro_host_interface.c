@@ -21,11 +21,13 @@
 #include "core/controller.h"
 #include "core/dma.h"
 #include "core/gpu.h"
+#include "core/host_display.h"
 #include "core/memory_card.h"
 #include "core/pad.h"
 #include "core/save_state_version.h"
 #include "core/settings.h"
 #include "core/system.h"
+#include "core/texture_replacements.h"
 #include "libretro_audio_stream.h"
 #include "libretro_core_options.h"
 #include "libretro_game_settings.h"
@@ -327,14 +329,14 @@ static void get_system_av_info(struct retro_system_av_info *info, bool use_resol
    const uint32_t scale     = use_resolution_scale ? HOST_RESOLUTION_SCALE() : 1u;
    const uint32_t max_scale =
       (use_resolution_scale && g_settings.gpu_resolution_scale > 1) ? g_settings.gpu_resolution_scale : 1u;
-   const uint32_t size      = g_host_display ? host_display_size(g_host_display)
+   const uint32_t size      = g_host_display ? g_host_display->size
       : HOST_SIZE(DEFAULT_PICTURE_WIDTH, DEFAULT_PICTURE_HEIGHT);
 
    info->geometry.base_width   = HOST_SIZE_WIDTH(size) * scale;
    info->geometry.base_height  = HOST_SIZE_HEIGHT(size) * scale;
    info->geometry.max_width    = MAX_PICTURE_WIDTH * max_scale;
    info->geometry.max_height   = MAX_PICTURE_HEIGHT * max_scale;
-   info->geometry.aspect_ratio = g_host_display ? host_display_aspect_ratio(g_host_display)
+   info->geometry.aspect_ratio = g_host_display ? g_host_display->aspect_ratio
       : settings_display_aspect_ratio_value();
    info->timing.fps            = (g_system.status == SYSTEM_STATUS_RUNNING) ? g_system.vertical_frequency : 60.0;
    info->timing.sample_rate    = AUDIO_STREAM_SAMPLE_RATE;
@@ -1659,7 +1661,7 @@ RETRO_API void retro_run(void)
    /* The rate the sound is resampled for only goes along with all of it. */
    if (g_system.vertical_frequency != s_vertical_frequency)
       host_update_system_av_info(USING_HARDWARE_RENDERER());
-   else if (host_display_aspect_ratio(g_host_display) != s_aspect_ratio)
+   else if (g_host_display->aspect_ratio != s_aspect_ratio)
       update_geometry();
 
    host_display_render(g_host_display);

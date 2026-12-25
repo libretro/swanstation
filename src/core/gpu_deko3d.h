@@ -34,7 +34,7 @@ extern "C" {
 
 /* What selects the shaders and the blend and depth state of a batch.
  * filter is a GPUTextureFilter value, texture_mode a GPUTextureMode one,
- * render_mode a BatchRenderMode one, transparency a GPUTransparencyMode
+ * render_mode a gpu_hw_render_mode_t one, transparency a GPUTransparencyMode
  * one. depth_test is one of DK3D_DEPTH_*. */
 #define DK3D_BATCH_KEY(filter, texture_mode, render_mode, transparency, depth_test, no_perspective) \
   (((uint32_t)(texture_mode)) | (((uint32_t)(filter)) << 4) | (((uint32_t)(render_mode)) << 7) | \
@@ -134,14 +134,14 @@ void dk3d_gpu_set_batch_uniforms(dk3d_gpu_t* gpu, const void* data, uint32_t siz
 void dk3d_gpu_set_scissor(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims);
 void dk3d_gpu_draw_batch(dk3d_gpu_t* gpu, uint32_t batch_key, uint32_t base_vertex, uint32_t num_vertices);
 
-/* fill is a VRAMFillUBOData; pos and dims are the scaled bounds. */
+/* fill is a gpu_hw_fill_uniforms_t; pos and dims are the scaled bounds. */
 void dk3d_gpu_fill_vram(dk3d_gpu_t* gpu, const void* fill, uint32_t flags, uint32_t pos, uint32_t dims);
 /* pixels are num_pixels 16-bit VRAM pixels, copied once into the upload
- * ring the shader reads; write is a VRAMWriteUBOData whose buffer
+ * ring the shader reads; write is a gpu_hw_write_uniforms_t whose buffer
  * offset is 0. */
 void dk3d_gpu_write_vram(dk3d_gpu_t* gpu, const void* pixels, uint32_t num_pixels, const void* write,
                          uint32_t flags, uint32_t pos, uint32_t dims);
-/* copy is a VRAMCopyUBOData. For copies that wrap, overlap or mask. */
+/* copy is a gpu_hw_copy_uniforms_t. For copies that wrap, overlap or mask. */
 void dk3d_gpu_copy_vram_masked(dk3d_gpu_t* gpu, const void* copy, uint32_t flags, uint32_t pos, uint32_t dims);
 void dk3d_gpu_copy_vram(dk3d_gpu_t* gpu, uint32_t src_pos, uint32_t dst_pos, uint32_t dims);
 /* Brings the copy the batches sample up to date over a scaled area. */

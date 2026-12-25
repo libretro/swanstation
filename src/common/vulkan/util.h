@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include "../string.h"
 #include "../types.h"
 #include <vulkan/vulkan_symbol_wrapper.h>
 #include <algorithm>

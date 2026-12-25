@@ -1,83 +1,36 @@
-#pragma once
-#include "common/hash_combine.h"
-#include "common/image.h"
-#include "types.h"
-#include <string>
-#include <unordered_map>
-#include <vector>
+#ifndef SWANSTATION_CORE_TEXTURE_REPLACEMENTS_H
+#define SWANSTATION_CORE_TEXTURE_REPLACEMENTS_H
 
-struct TextureReplacementHash
+#include <stdint.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+/* Images a player has put in place of what a game writes to VRAM: files
+ * named vram-write-<hash of the pixels>, in textures/<game> next to the
+ * shader caches. */
+
+typedef struct texture_replacement
 {
-  uint64_t low;
-  uint64_t high;
+   uint64_t        hash[2];
+   const uint32_t *pixels; /* RGBA8, once they were asked for */
+   uint32_t        width;
+   uint32_t        height;
+   bool            load_failed; /* it is not tried again */
+   char           *path;
+} texture_replacement_t;
 
-  std::string ToString() const;
-  bool ParseString(const std::string_view& sv);
+/* Looks for a game's images, and lets go of those of the last one. */
+void texture_replacements_set_game(const char *code);
+/* The settings are other ones, or the files are. */
+void texture_replacements_reload(void);
+void texture_replacements_shutdown(void);
 
-  bool operator==(const TextureReplacementHash& rhs) const { return low == rhs.low && high == rhs.high; }
-};
+/* The one for num_pixels 16-bit pixels, lent until one of the calls above; NULL if there is none. */
+const texture_replacement_t *texture_replacements_find(const void *pixels, uint32_t num_pixels);
 
-namespace std {
-template<>
-struct hash<TextureReplacementHash>
-{
-  size_t operator()(const TextureReplacementHash& h) const
-  {
-    size_t hash_hash = std::hash<uint64_t>{}(h.low);
-    hash_combine(hash_hash, h.high);
-    return hash_hash;
-  }
-};
-} // namespace std
+RETRO_END_DECLS
 
-using TextureReplacementTexture = Common::RGBA8Image;
-
-class TextureReplacements
-{
-public:
-  enum class ReplacmentType
-  {
-    VRAMWrite
-  };
-
-  TextureReplacements();
-  ~TextureReplacements();
-
-  void SetGameID(const std::string& game_id);
-
-  void Reload();
-
-  const TextureReplacementTexture* GetVRAMWriteReplacement(uint32_t width, uint32_t height, const void* pixels);
-
-  void Shutdown();
-
-private:
-  // A replacement found on disk: its file, and its texels once a VRAM
-  // write has asked for them. A file that did not decode is not read again.
-  struct VRAMWriteReplacement
-  {
-    std::string filename;
-    TextureReplacementTexture texture;
-    bool load_failed = false;
-  };
-
-  using VRAMWriteReplacementMap = std::unordered_map<TextureReplacementHash, VRAMWriteReplacement>;
-
-  static bool ParseReplacementFilename(const std::string& filename, TextureReplacementHash* replacement_hash,
-                                       ReplacmentType* replacement_type);
-
-  std::string GetSourceDirectory() const;
-
-  TextureReplacementHash GetVRAMWriteHash(uint32_t width, uint32_t height, const void* pixels) const;
-
-  void FindTextures(const std::string& dir);
-
-  const TextureReplacementTexture* LoadTexture(VRAMWriteReplacement& replacement);
-  void PreloadTextures();
-
-  std::string m_game_id;
-
-  VRAMWriteReplacementMap m_vram_write_replacements;
-};
-
-extern TextureReplacements g_texture_replacements;
+#endif

@@ -12,21 +12,17 @@ add_library(common
   cd_xa.h
   dimensional_array.h
   fifo.h
-  file_system.cpp
-  file_system.h
   file_view.c
   file_view.h
-  image.cpp
-  image.h
   gl/loader.c
   gl/loader.h
-  gl/program.cpp
+  gl/program.c
   gl/program.h
-  gl/shader_cache.cpp
+  gl/shader_cache.c
   gl/shader_cache.h
-  gl/stream_buffer.cpp
+  gl/stream_buffer.c
   gl/stream_buffer.h
-  gl/texture.cpp
+  gl/texture.c
   gl/texture.h
   hash_combine.h
   iso_reader.c
@@ -46,10 +42,6 @@ add_library(common
   rectangle.h
   state_wrapper.c
   state_wrapper.h
-  string.cpp
-  string.h
-  string_util.cpp
-  string_util.h
   thread_priority.h
   types.h
   vulkan/builders.cpp
@@ -70,7 +62,6 @@ add_library(common
   vulkan/texture.h
   vulkan/util.cpp
   vulkan/util.h
-  window_info.h
 )
 
 target_include_directories(common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")

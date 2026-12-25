@@ -5,6 +5,7 @@
 
 #include "c_bridge.h"
 #include "gpu.h"
+#include "host_display.h"
 #include "host_interface.h"
 #include "libretro/libretro_options.h"
 #include "system.h"

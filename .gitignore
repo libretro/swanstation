@@ -26,7 +26,6 @@ cmake_install.cmake
 install_manifest.txt
 
 # unix intermediate files
-config.h
 *.o
 *.a
 *.so

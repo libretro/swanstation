@@ -1,11 +1,10 @@
 #pragma once
-#include "../file_system.h"
 #include "../hash_combine.h"
 #include "../types.h"
 #include "../windows_headers.h"
 #include "pipeline_library_compat.h"
-#include <cstdio>
 #include <d3d12.h>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>

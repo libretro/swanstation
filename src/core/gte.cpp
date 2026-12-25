@@ -5,6 +5,7 @@
 #include "cpu_core_private.h"
 #include "host_display.h"
 #include "c_bridge.h"
+#include "host_display.h"
 #include "pgxp.h"
 #include "settings.h"
 #include "timing_event.h"

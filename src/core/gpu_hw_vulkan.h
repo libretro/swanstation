@@ -5,57 +5,31 @@
 #include "common/vulkan/stream_buffer.h"
 #include "common/vulkan/texture.h"
 #include "core/host_display.h"
-#include "gpu_hw.h"
-#include "texture_replacements.h"
+#include "gpu_hw_cxx.h"
 #include <array>
 #include <memory>
 #include <rthreads/rthreads.h>
-#include <tuple>
+#include <vector>
 #include <libretro.h>
 
 #define HAVE_VULKAN
 #include <libretro_vulkan.h>
 
-class LibretroVulkanHostDisplay final : public HostDisplay
+class LibretroVulkanHostDisplay final : public host_display
 {
 public:
-  LibretroVulkanHostDisplay();
-  ~LibretroVulkanHostDisplay();
+  bool Create(const char* shader_cache_directory);
+  void Destroy();
+  bool Resume();
+  void DestroyResources();
 
-  static bool RequestHardwareRendererContext(retro_hw_render_callback* cb);
+  host_display_texture_t* CreateTexture(uint32_t size, uint32_t samples, const uint32_t* pixels);
+  bool SupportsDisplayPixelFormat(host_pixel_format_t format) const;
+  bool BeginSetDisplayPixels(host_pixel_format_t format, uint32_t width, uint32_t height, void** out_buffer,
+                             uint32_t* out_pitch);
+  void EndSetDisplayPixels();
 
-  RenderAPI GetRenderAPI() const override;
-  void* GetRenderDevice() const override;
-  void* GetRenderContext() const override;
-
-  bool CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name, bool debug_device,
-                          bool threaded_presentation) override;
-  bool InitializeRenderDevice(std::string_view shader_cache_directory, bool debug_device,
-                              bool threaded_presentation) override;
-  void DestroyRenderDevice() override;
-
-  void ResizeRenderWindow(int32_t new_window_width, int32_t new_window_height) override;
-
-  bool ChangeRenderWindow(const WindowInfo& new_wi) override;
-
-  std::unique_ptr<HostDisplayTexture> CreateTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                                    HostDisplayPixelFormat format, const void* data, uint32_t data_stride,
-                                                    bool dynamic = false) override;
-  bool SupportsDisplayPixelFormat(HostDisplayPixelFormat format) const override;
-  bool BeginSetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, void** out_buffer,
-                             uint32_t* out_pitch) override;
-  void EndSetDisplayPixels() override;
-
-  bool Render() override;
-
-protected:
-  bool CreateResources() override;
-  void DestroyResources() override;
-  void RenderSoftwareCursor(int32_t left, int32_t top, int32_t width, int32_t height, HostDisplayTexture* texture_handle);
-
-  void RenderDisplay(int32_t left, int32_t top, int32_t width, int32_t height, void* texture_handle, uint32_t texture_width,
-                     int32_t texture_height, int32_t texture_view_x, int32_t texture_view_y, int32_t texture_view_width,
-                     int32_t texture_view_height);
+  void Render();
 
 private:
   static constexpr VkFormat FRAMEBUFFER_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
@@ -68,6 +42,9 @@ private:
     float src_rect_height;
   };
 
+  bool CreateResources();
+  void RenderPicture(int32_t left, int32_t top, int32_t width, int32_t height);
+  void RenderCrosshair(int32_t left, int32_t top, int32_t width, int32_t height);
   bool CheckFramebufferSize(uint32_t width, uint32_t height);
 
   VkDescriptorSetLayout m_descriptor_set_layout = VK_NULL_HANDLE;
@@ -89,35 +66,34 @@ private:
   VkRenderPass m_frame_render_pass = VK_NULL_HANDLE;
 };
 
-class GPU_HW_Vulkan : public GPU_HW
+class GPU_HW_Vulkan
 {
 public:
   GPU_HW_Vulkan();
-  ~GPU_HW_Vulkan() override;
+  ~GPU_HW_Vulkan();
 
-  bool Initialize(HostDisplay* host_display) override;
-  void Reset(bool clear_vram) override;
-  bool DoVRAMTexture(bool reading, HostDisplayTexture** host_texture) override;
+  bool Initialize(const gpu_hw_driver_t* driver);
+  void Reset(bool clear_vram);
+  bool DoVRAMTexture(bool reading, host_display_texture_t** host_texture);
 
-  void ResetGraphicsAPIState() override;
-  void RestoreGraphicsAPIState() override;
-  void UpdateSettings() override;
+  void ResetGraphicsAPIState();
+  void RestoreGraphicsAPIState();
+  void UpdateSettings();
 
-protected:
-  void ClearDisplay() override;
-  void UpdateDisplay() override;
-  void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
-  void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
-  void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
-  void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
-  void UpdateVRAMReadTexture() override;
-  void UpdateDepthBufferFromMaskBit() override;
-  void ClearDepthBuffer() override;
-  void SetScissorFromDrawingArea() override;
-  void MapBatchVertexPointer(uint32_t required_vertices) override;
-  void UnmapBatchVertexPointer(uint32_t used_vertices) override;
-  void UploadUniformBuffer(const void* data, uint32_t data_size) override;
-  void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
+  void ClearDisplay();
+  void UpdateDisplay();
+  void ReadVRAM(uint32_t position, uint32_t size);
+  void FillVRAM(uint32_t position, uint32_t size, uint32_t color);
+  void UpdateVRAM(uint32_t position, uint32_t size, const void* data, bool set_mask, bool check_mask);
+  void CopyVRAM(uint32_t source, uint32_t destination, uint32_t size);
+  void UpdateVRAMReadTexture();
+  void UpdateDepthBufferFromMaskBit();
+  void ClearDepthBuffer();
+  void SetScissorFromDrawingArea();
+  void MapBatchVertexPointer(uint32_t required_vertices);
+  void UnmapBatchVertexPointer(uint32_t used_vertices);
+  void UploadUniformBuffer(const void* data, uint32_t data_size);
+  void DrawBatchVertices(gpu_hw_render_mode_t render_mode, uint32_t base_vertex, uint32_t num_vertices);
 
 private:
   static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 64 * 1024 * 1024;
@@ -179,9 +155,9 @@ private:
   // only - they do not affect SPIR-V blob choice so the FS module
   // cache stays a single 5D array shared across (true_color,
   // scaled_dithering) combos. Main-thread draw callers pass
-  // (m_texture_filtering, m_true_color, m_scaled_dithering); the
+  // (g_gpu_hw.texture_filter, g_gpu_hw.true_color, g_gpu_hw.scaled_dithering); the
   // background warm-up worker passes the filter it is currently
-  // warming alongside its captured (m_true_color, m_scaled_dithering)
+  // warming alongside its captured (g_gpu_hw.true_color, g_gpu_hw.scaled_dithering)
   // snapshot. Both helpers are reentrant under the same tuple - the
   // slot's compare-exchange picks the race winner.
   //
@@ -234,7 +210,7 @@ private:
 
   bool CreateTextureReplacementStreamBuffer();
 
-  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  bool BlitVRAMReplacementTexture(const texture_replacement_t* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
   void DownsampleFramebuffer(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferBoxFilter(Vulkan::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
@@ -293,7 +269,7 @@ private:
   // settings: each represents a per-session value baked into every
   // PSO via spec const (true_color = id 106, scaled_dithering = id
   // 105) or structural SPIR-V blob selection (filter). Indexing by
-  // the current m_texture_filtering / m_true_color / m_scaled_dith-
+  // the current g_gpu_hw.texture_filter / g_gpu_hw.true_color / m_scaled_dith-
   // ering means toggling any of them in the core options menu does
   // NOT flush the cache: the previous sub-cube remains valid,
   // populated, and instantly addressable when the user cycles back.
@@ -309,13 +285,13 @@ private:
   // The six inner dimensions are the per-batch / per-draw state
   // that GetBatchPipeline indexes today: depth-test mode, render
   // mode, texture mode, transparency mode, per-call dithering bit
-  // (m_batch.dithering, NOT m_scaled_dithering), and the
+  // (g_gpu_hw.batch.dithering, NOT g_gpu_hw.scaled_dithering), and the
   // interlacing bit. These are passed to GetBatchPipeline as
   // explicit arguments from DrawBatchVertices and the precompile
   // loop.
   //
   // The background warm-up worker scopes its walk to the CURRENT
-  // (m_true_color, m_scaled_dithering) snapshot taken at thread
+  // (g_gpu_hw.true_color, g_gpu_hw.scaled_dithering) snapshot taken at thread
   // entry, varying only filter and the six inner dims. We
   // intentionally do NOT walk the off-current spec const sub-cubes
   // in the background: a full 7 x 2 x 2 = 28 sub-cube warm-up on

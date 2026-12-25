@@ -1,46 +1,34 @@
-#pragma once
-#include "../types.h"
+#ifndef SWANSTATION_GL_TEXTURE_H
+#define SWANSTATION_GL_TEXTURE_H
+
+#include <stdint.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
 #include "loader.h"
 
-namespace GL {
-class Texture
+RETRO_BEGIN_DECLS
+
+typedef struct gl_texture
 {
-public:
-  Texture();
-  Texture(Texture&& moved);
-  ~Texture();
+   GLuint   id; /* 0 for none */
+   GLuint   framebuffer;
+   uint32_t width;
+   uint32_t height;
+   uint32_t samples;
+} gl_texture_t;
 
-  bool Create(uint32_t width, uint32_t height, uint32_t samples, GLenum internal_format, GLenum format, GLenum type,
-              const void* data = nullptr, bool linear_filter = false, bool wrap = false);
-  void Replace(uint32_t width, uint32_t height, GLenum internal_format, GLenum format, GLenum type, const void* data);
-  bool CreateFramebuffer();
+#define gl_texture_target(texture) (((texture)->samples > 1) ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D)
+#define gl_texture_bind(texture)   glBindTexture(gl_texture_target(texture), (texture)->id)
 
-  void Destroy();
+/* One level of an RGBA8 or a depth format, in place of what there was only if it works. pixels may be NULL. */
+bool gl_texture_create(gl_texture_t *texture, uint32_t width, uint32_t height, uint32_t samples,
+      GLenum internal_format, const void *pixels, GLint wrap);
+/* To draw to it, or to copy from it; it stays bound for drawing. */
+bool gl_texture_create_framebuffer(gl_texture_t *texture);
+void gl_texture_destroy(gl_texture_t *texture);
 
-  bool IsValid() const { return m_id != 0; }
-  bool IsMultisampled() const { return m_samples > 1; }
-  GLuint GetGLId() const { return m_id; }
-  uint32_t GetWidth() const { return m_width; }
-  uint32_t GetHeight() const { return m_height; }
-  uint32_t GetSamples() const { return m_samples; }
+RETRO_END_DECLS
 
-  GLenum GetGLTarget() const { return IsMultisampled() ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D; }
-
-  void Bind();
-  void BindFramebuffer(GLenum target = GL_DRAW_FRAMEBUFFER);
-
-  static void Unbind();
-
-  Texture& operator=(const Texture& copy) = delete;
-  Texture& operator=(Texture&& moved);
-
-private:
-  GLuint m_id = 0;
-  uint32_t m_width = 0;
-  uint32_t m_height = 0;
-  uint32_t m_samples = 0;
-
-  GLuint m_fbo_id = 0;
-};
-
-} // namespace GL
+#endif

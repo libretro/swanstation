@@ -5,8 +5,6 @@
 
 #include "context.h"
 #include "../log.h"
-#include "../string_util.h"
-#include "../window_info.h"
 #include "util.h"
 #include <algorithm>
 #include <array>

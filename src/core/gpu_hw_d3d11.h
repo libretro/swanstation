@@ -3,57 +3,34 @@
 #include "common/d3d11/stream_buffer.h"
 #include "common/d3d11/texture.h"
 #include "common/lockfree.h"
-#include "gpu_hw.h"
+#include "gpu_hw_cxx.h"
 #include "host_display.h"
-#include "texture_replacements.h"
 #include <array>
 #include <d3d11.h>
 #include <memory>
+#include <vector>
 #include <rthreads/rthreads.h>
-#include <tuple>
 #include <wrl/client.h>
 #include <libretro.h>
 
-class LibretroD3D11HostDisplay final : public HostDisplay
+class LibretroD3D11HostDisplay final : public host_display
 {
 public:
-  LibretroD3D11HostDisplay();
-  ~LibretroD3D11HostDisplay();
+  bool Create(const char* shader_cache_directory);
+  void Destroy();
+  bool Resume();
+  void DestroyResources();
 
-  static bool RequestHardwareRendererContext(retro_hw_render_callback* cb);
+  host_display_texture_t* CreateTexture(uint32_t size, uint32_t samples, const uint32_t* pixels);
+  bool SupportsDisplayPixelFormat(host_pixel_format_t format) const;
+  bool BeginSetDisplayPixels(host_pixel_format_t format, uint32_t width, uint32_t height, void** out_buffer,
+                             uint32_t* out_pitch);
+  void EndSetDisplayPixels();
 
-  RenderAPI GetRenderAPI() const override;
-  void* GetRenderDevice() const override;
-  void* GetRenderContext() const override;
+  void Render();
 
-  bool CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name, bool debug_device,
-                          bool threaded_presentation) override;
-  bool InitializeRenderDevice(std::string_view shader_cache_directory, bool debug_device,
-                              bool threaded_presentation) override;
-  void DestroyRenderDevice() override;
-
-  void ResizeRenderWindow(int32_t new_window_width, int32_t new_window_height) override;
-
-  bool ChangeRenderWindow(const WindowInfo& new_wi) override;
-
-  std::unique_ptr<HostDisplayTexture> CreateTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                                    HostDisplayPixelFormat format, const void* data, uint32_t data_stride,
-                                                    bool dynamic = false) override;
-  bool SupportsDisplayPixelFormat(HostDisplayPixelFormat format) const override;
-  bool BeginSetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, void** out_buffer,
-                             uint32_t* out_pitch) override;
-  void EndSetDisplayPixels() override;
-
-  bool Render() override;
-
-protected:
-  bool CreateResources() override;
-  void DestroyResources() override;
-  void RenderSoftwareCursor(int32_t left, int32_t top, int32_t width, int32_t height, HostDisplayTexture* texture_handle);
-
-  void RenderDisplay(int32_t left, int32_t top, int32_t width, int32_t height, void* texture_handle, uint32_t texture_width,
-                     int32_t texture_height, int32_t texture_view_x, int32_t texture_view_y, int32_t texture_view_width,
-                     int32_t texture_view_height);
+  ID3D11Device* GetDevice() const { return m_device.Get(); }
+  ID3D11DeviceContext* GetContext() const { return m_context.Get(); }
 
 private:
   static constexpr uint32_t DISPLAY_UNIFORM_BUFFER_SIZE = 16;
@@ -61,6 +38,9 @@ private:
   template<typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
 
+  bool CreateResources();
+  void RenderPicture(int32_t left, int32_t top, int32_t width, int32_t height);
+  void RenderCrosshair(int32_t left, int32_t top, int32_t width, int32_t height);
   bool CheckFramebufferSize(uint32_t width, uint32_t height);
 
   ComPtr<ID3D11Device> m_device;
@@ -78,43 +58,41 @@ private:
 
   D3D11::Texture m_display_pixels_texture;
   D3D11::StreamBuffer m_display_uniform_buffer;
-  D3D11::AutoStagingTexture m_readback_staging_texture;
 
   D3D11::Texture m_framebuffer;
 };
 
-class GPU_HW_D3D11 : public GPU_HW
+class GPU_HW_D3D11
 {
 public:
   template<typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
 
   GPU_HW_D3D11();
-  ~GPU_HW_D3D11() override;
+  ~GPU_HW_D3D11();
 
-  bool Initialize(HostDisplay* host_display) override;
-  void Reset(bool clear_vram) override;
-  bool DoVRAMTexture(bool reading, HostDisplayTexture** host_texture) override;
+  bool Initialize(const gpu_hw_driver_t* driver);
+  void Reset(bool clear_vram);
+  bool DoVRAMTexture(bool reading, host_display_texture_t** host_texture);
 
-  void ResetGraphicsAPIState() override;
-  void RestoreGraphicsAPIState() override;
-  void UpdateSettings() override;
+  void ResetGraphicsAPIState();
+  void RestoreGraphicsAPIState();
+  void UpdateSettings();
 
-protected:
-  void ClearDisplay() override;
-  void UpdateDisplay() override;
-  void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
-  void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
-  void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
-  void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
-  void UpdateVRAMReadTexture() override;
-  void UpdateDepthBufferFromMaskBit() override;
-  void ClearDepthBuffer() override;
-  void SetScissorFromDrawingArea() override;
-  void MapBatchVertexPointer(uint32_t required_vertices) override;
-  void UnmapBatchVertexPointer(uint32_t used_vertices) override;
-  void UploadUniformBuffer(const void* data, uint32_t data_size) override;
-  void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
+  void ClearDisplay();
+  void UpdateDisplay();
+  void ReadVRAM(uint32_t position, uint32_t size);
+  void FillVRAM(uint32_t position, uint32_t size, uint32_t color);
+  void UpdateVRAM(uint32_t position, uint32_t size, const void* data, bool set_mask, bool check_mask);
+  void CopyVRAM(uint32_t source, uint32_t destination, uint32_t size);
+  void UpdateVRAMReadTexture();
+  void UpdateDepthBufferFromMaskBit();
+  void ClearDepthBuffer();
+  void SetScissorFromDrawingArea();
+  void MapBatchVertexPointer(uint32_t required_vertices);
+  void UnmapBatchVertexPointer(uint32_t used_vertices);
+  void UploadUniformBuffer(const void* data, uint32_t data_size);
+  void DrawBatchVertices(gpu_hw_render_mode_t render_mode, uint32_t base_vertex, uint32_t num_vertices);
 
 private:
   // Currently we don't stream uniforms, instead just re-map the buffer every time and let the driver take care of it.
@@ -138,7 +116,7 @@ private:
 
   // Fast-path companion to CompileShaders for the dim-cache
   // filter-only flip in UpdateSettings: walks just the current
-  // m_texture_filtering sub-cube of m_batch_pixel_shader_fastpath and
+  // g_gpu_hw.texture_filter sub-cube of m_batch_pixel_shader_fastpath and
   // launches the Lazy worker, without touching the filter-
   // independent non-batch shaders (input layout, vertex shaders,
   // copy / VRAM ops / display / downsample pixel shaders). All
@@ -192,7 +170,7 @@ private:
   // series. The slow path picks the pre-baked DXBC for the
   // requested filter directly, so a worker / main-thread fault for
   // a non-current filter's sub-cube wraps that filter's blob, not
-  // m_texture_filtering's.
+  // g_gpu_hw.texture_filter's.
   ID3D11PixelShader* GetBatchPixelShader(GPUTextureFilter filter, uint8_t render_mode, uint8_t texture_mode, bool dithering, bool interlacing);
 
   // Background-thread worker for 'Lazy' mode: walks the entire
@@ -210,7 +188,7 @@ private:
 
   void DrawUtilityShader(ID3D11PixelShader* shader, const void* uniforms, uint32_t uniforms_size);
 
-  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  bool BlitVRAMReplacementTexture(const texture_replacement_t* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
   void DownsampleFramebuffer(D3D11::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferAdaptive(D3D11::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);

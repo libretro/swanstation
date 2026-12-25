@@ -1,213 +1,183 @@
-#pragma once
-#include "common/rectangle.h"
-#include "common/window_info.h"
-#include "types.h"
-#include <memory>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <vector>
+#ifndef SWANSTATION_CORE_HOST_DISPLAY_H
+#define SWANSTATION_CORE_HOST_DISPLAY_H
 
-enum class HostDisplayPixelFormat : uint32_t
+#include <stdint.h>
+
+#include <boolean.h>
+#include <libretro.h>
+#include <retro_common_api.h>
+
+#include "c_types.h"
+
+RETRO_BEGIN_DECLS
+
+/* What the GPU's picture goes to: the software framebuffer, or the
+ * hardware context the frontend made. */
+
+typedef struct host_display         host_display_t;
+typedef struct host_display_texture host_display_texture_t;
+
+typedef enum
 {
-  Unknown,
-  RGBA8,
-  BGRA8,
-  RGB565,
-  RGBA5551,
-  Count
+   HOST_PIXEL_FORMAT_UNKNOWN = 0,
+   HOST_PIXEL_FORMAT_RGBA8,
+   HOST_PIXEL_FORMAT_BGRA8,
+   HOST_PIXEL_FORMAT_RGB565,
+   HOST_PIXEL_FORMAT_RGBA5551,
+   HOST_PIXEL_FORMAT_COUNT
+} host_pixel_format_t;
+
+#define HOST_PIXEL_FORMAT_SIZE(format) \
+   (((format) == HOST_PIXEL_FORMAT_RGB565 || (format) == HOST_PIXEL_FORMAT_RGBA5551) ? 2u : 4u)
+
+/* A size in one value. */
+#define HOST_SIZE(width, height) (((uint32_t)(height) << 16) | (uint32_t)(width))
+#define HOST_SIZE_WIDTH(size)    ((size) & 0xFFFFu)
+#define HOST_SIZE_HEIGHT(size)   ((size) >> 16)
+
+/* How one kind of display does it. */
+typedef struct host_display_driver
+{
+   GPURenderer renderer;
+
+   /* Everything but the common part, in a block of its own; NULL if it does not work. */
+   host_display_t *(*create)(struct retro_hw_render_callback *callback, const char *shader_cache);
+   void (*destroy)(host_display_t *display);
+   void (*suspend)(host_display_t *display);
+   bool (*resume)(host_display_t *display, struct retro_hw_render_callback *callback);
+   /* Hands over the picture there is. */
+   void (*render)(host_display_t *display);
+
+   /* An RGBA8 texture, with pixels if they are not NULL; NULL if there cannot be one. */
+   host_display_texture_t *(*create_texture)(host_display_t *display, uint32_t size, uint32_t samples,
+         const uint32_t *pixels);
+   void (*destroy_texture)(host_display_texture_t *texture);
+
+   /* For pictures that come from the CPU. */
+   bool (*supports_format)(const host_display_t *display, host_pixel_format_t format);
+   bool (*begin_pixels)(host_display_t *display, host_pixel_format_t format, uint32_t size, void **pixels,
+         uint32_t *pitch);
+   void (*end_pixels)(host_display_t *display);
+} host_display_driver_t;
+
+/* The head of what a driver has. */
+struct host_display_texture
+{
+   const host_display_driver_t *driver;
+   void                        *handle;
+   uint32_t                     size;
+   uint32_t                     samples;
 };
 
-// An abstracted RGBA8 texture.
-class HostDisplayTexture
+/* The same. */
+struct host_display
 {
-public:
-  virtual ~HostDisplayTexture();
+   const host_display_driver_t     *driver;
+   struct retro_hw_render_callback *callback; /* NULL without a context */
+   uint32_t window_size;
 
-  virtual void* GetHandle() const = 0;
-  virtual uint32_t GetWidth() const = 0;
-  virtual uint32_t GetHeight() const = 0;
-  virtual uint32_t GetSamples() const = 0;
+   int32_t  mouse_x;
+   int32_t  mouse_y;
+   /* As the frontend gives it, from the last time input was read. */
+   int16_t  lightgun_x;
+   int16_t  lightgun_y;
+   bool     lightgun_offscreen;
+
+   /* The next picture, and the part of it that has something in it. */
+   uint32_t size;
+   uint32_t active_start;
+   uint32_t active_size;
+   float    aspect_ratio;
+
+   /* Where that part is; no picture if the handle is NULL. A height can be
+    * negative, for one that is upside down. */
+   void    *texture;
+   host_pixel_format_t texture_format;
+   uint32_t texture_size;
+   int32_t  view_x;
+   int32_t  view_y;
+   int32_t  view_width;
+   int32_t  view_height;
+
+   host_display_texture_t *crosshair;
 };
 
-// Interface to the frontend's renderer.
-class HostDisplay
-{
-public:
-  enum class RenderAPI
-  {
-    None,
-    D3D11,
-    D3D12,
-    Vulkan,
-    OpenGL,
-    OpenGLES,
+/* What the GPU draws on, NULL while nothing runs. The host sets it. */
+extern host_display_t *g_host_display;
+
+host_display_t *host_display_create_software(uint32_t size);
+/* Asks the frontend for a context the renderer can use. */
+bool host_display_request_context(GPURenderer renderer, struct retro_hw_render_callback *callback, bool prefer_gles);
+/* In the context the frontend made. shader_cache is a directory, or empty. */
+host_display_t *host_display_create_hardware(GPURenderer renderer, struct retro_hw_render_callback *callback,
+      uint32_t size, const char *shader_cache);
+void host_display_destroy(host_display_t *display);
+/* A hardware display that is not in use only keeps its context. */
+#define host_display_suspend(display) (display)->driver->suspend(display)
+bool host_display_resume(host_display_t *display, struct retro_hw_render_callback *callback, uint32_t size);
+/* GPU_RENDERER_SOFTWARE if it has no context. */
+#define host_display_renderer(display) ((display)->driver->renderer)
+/* The frontend's window, or what it is said to be. */
+#define host_display_resize(display, new_size) ((void)((display)->window_size = (new_size)))
+/* Hands the picture over. */
+#define host_display_render(display) (display)->driver->render(display)
+
+/* There is no picture. */
+#define host_display_clear_texture(display) ((void)((display)->texture = NULL))
+#define host_display_supports_format(display, format) (display)->driver->supports_format(display, format)
+/* Memory for the active part of the picture, lent until end; false if there is none. */
+#define host_display_begin_pixels(display, format, active, pixels, pitch) \
+   (display)->driver->begin_pixels(display, format, active, pixels, pitch)
+#define host_display_end_pixels(display) (display)->driver->end_pixels(display)
+/* For begin_pixels: blacks out what is around the active part in a picture of size. */
+void host_display_clear_borders(uint8_t *pixels, uint32_t pitch, uint32_t pixel_size, uint32_t size,
+      uint32_t active_start, uint32_t active_size);
+/* The same as those two with a copy. */
+void host_display_set_pixels(host_display_t *display, host_pixel_format_t format, uint32_t size, const void *pixels,
+      uint32_t pitch);
+/* Where in the picture a position in the window is. */
+void host_display_window_to_picture(const host_display_t *display, int32_t window_x, int32_t window_y, float *x,
+      float *y);
+
+#define host_display_texture_create(display, texture_size, samples, pixels) \
+   (display)->driver->create_texture(display, texture_size, samples, pixels)
+/* NULL is fine. */
+void host_display_texture_destroy(host_display_texture_t *texture);
+
+/* Shown where a light gun points. */
+void host_display_show_crosshair(host_display_t *display, bool show);
+/* For the drivers: where it goes in a picture that is handed over with frame_size, as left, top, width and height;
+ * false if it is not to be seen. */
+bool host_display_crosshair_rect(const host_display_t *display, uint32_t frame_size, int32_t rect[4]);
+
+/* These are for the current display, and 0 without one. */
+uint32_t host_display_window_size(void);
+void host_display_get_mouse_position(int32_t *x, int32_t *y);
+/* What controllers see of the mouse, so runahead is told if it moved. */
+void host_display_set_mouse_position(int32_t x, int32_t y);
+void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen);
+
+/* The kinds there are */
+extern const host_display_driver_t g_host_display_software;
+extern const host_display_driver_t g_host_display_opengl;
+extern const host_display_driver_t g_host_display_vulkan;
+bool host_display_opengl_request_context(struct retro_hw_render_callback *callback, bool prefer_gles);
+bool host_display_vulkan_request_context(struct retro_hw_render_callback *callback);
+#ifdef _WIN32
+extern const host_display_driver_t g_host_display_d3d11;
+extern const host_display_driver_t g_host_display_d3d12;
+bool host_display_d3d11_request_context(struct retro_hw_render_callback *callback);
+bool host_display_d3d12_request_context(struct retro_hw_render_callback *callback);
+#endif
 #ifdef __SWITCH__
-    Deko3D,
+extern const host_display_driver_t g_host_display_deko3d;
+bool host_display_deko3d_request_context(struct retro_hw_render_callback *callback);
 #endif
 #ifdef HAVE_METAL
-    Metal,
+extern const host_display_driver_t g_host_display_metal;
+bool host_display_metal_request_context(struct retro_hw_render_callback *callback);
 #endif
-  };
 
-  virtual ~HostDisplay();
+RETRO_END_DECLS
 
-  ALWAYS_INLINE int32_t GetWindowWidth() const { return static_cast<int32_t>(m_window_info.surface_width); }
-  ALWAYS_INLINE int32_t GetWindowHeight() const { return static_cast<int32_t>(m_window_info.surface_height); }
-
-  // Position is relative to the top-left corner of the window.
-  ALWAYS_INLINE int32_t GetMousePositionX() const { return m_mouse_position_x; }
-  ALWAYS_INLINE int32_t GetMousePositionY() const { return m_mouse_position_y; }
-  ALWAYS_INLINE void SetMousePosition(int32_t x, int32_t y)
-  {
-    m_mouse_position_x = x;
-    m_mouse_position_y = y;
-  }
-
-  // Lightgun position cached per frame at controller-update time, in
-  // libretro's normalized [-0x7FFF, 0x7FFF] screen coordinates. The HW
-  // renderers consume these directly so they don't have to re-poll
-  // input from inside the render path - see retro_run_frame() in
-  // libretro_host_interface.cpp where they are populated. Reading
-  // input twice per frame is undefined per the libretro spec
-  // (frontends may return stale or fresh values), so renderers must
-  // never call g_retro_input_state_callback themselves.
-  ALWAYS_INLINE int16_t GetLightgunRawX() const { return m_lightgun_raw_x; }
-  ALWAYS_INLINE int16_t GetLightgunRawY() const { return m_lightgun_raw_y; }
-  ALWAYS_INLINE bool IsLightgunOffscreen() const { return m_lightgun_offscreen; }
-  ALWAYS_INLINE void SetLightgunState(int16_t raw_x, int16_t raw_y, bool offscreen)
-  {
-    m_lightgun_raw_x = raw_x;
-    m_lightgun_raw_y = raw_y;
-    m_lightgun_offscreen = offscreen;
-  }
-
-  virtual RenderAPI GetRenderAPI() const = 0;
-  virtual void* GetRenderDevice() const = 0;
-  virtual void* GetRenderContext() const = 0;
-
-  virtual bool CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name, bool debug_device,
-                                  bool threaded_presentation) = 0;
-  virtual bool InitializeRenderDevice(std::string_view shader_cache_directory, bool debug_device,
-                                      bool threaded_presentation) = 0;
-  virtual void DestroyRenderDevice() = 0;
-  virtual bool ChangeRenderWindow(const WindowInfo& wi) = 0;
-  virtual bool CreateResources() = 0;
-  virtual void DestroyResources() = 0;
-
-  /// Call when the window size changes externally to recreate any resources.
-  virtual void ResizeRenderWindow(int32_t new_window_width, int32_t new_window_height) = 0;
-
-  /// Creates an abstracted RGBA8 texture. If dynamic, the texture can be updated with UpdateTexture() below.
-  virtual std::unique_ptr<HostDisplayTexture> CreateTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                                            HostDisplayPixelFormat format, const void* data,
-                                                            uint32_t data_stride, bool dynamic = false) = 0;
-
-  /// Returns false if the window was completely occluded.
-  virtual bool Render() = 0;
-
-  const void* GetDisplayTextureHandle() const { return m_display_texture_handle; }
-  int32_t GetDisplayWidth() const { return m_display_width; }
-  int32_t GetDisplayHeight() const { return m_display_height; }
-  float GetDisplayAspectRatio() const { return m_display_aspect_ratio; }
-
-  void ClearDisplayTexture()
-  {
-    m_display_texture_handle = nullptr;
-    m_display_texture_width = 0;
-    m_display_texture_height = 0;
-    m_display_texture_view_x = 0;
-    m_display_texture_view_y = 0;
-    m_display_texture_view_width = 0;
-    m_display_texture_view_height = 0;
-  }
-
-  void SetDisplayTexture(void* texture_handle, HostDisplayPixelFormat texture_format, int32_t texture_width,
-                         int32_t texture_height, int32_t view_x, int32_t view_y, int32_t view_width, int32_t view_height)
-  {
-    m_display_texture_handle = texture_handle;
-    m_display_texture_format = texture_format;
-    m_display_texture_width = texture_width;
-    m_display_texture_height = texture_height;
-    m_display_texture_view_x = view_x;
-    m_display_texture_view_y = view_y;
-    m_display_texture_view_width = view_width;
-    m_display_texture_view_height = view_height;
-  }
-
-  void SetDisplayParameters(int32_t display_width, int32_t display_height, int32_t active_left, int32_t active_top, int32_t active_width,
-                            int32_t active_height, float display_aspect_ratio)
-  {
-    m_display_width = display_width;
-    m_display_height = display_height;
-    m_display_active_left = active_left;
-    m_display_active_top = active_top;
-    m_display_active_width = active_width;
-    m_display_active_height = active_height;
-    m_display_aspect_ratio = display_aspect_ratio;
-  }
-
-  static uint32_t GetDisplayPixelFormatSize(HostDisplayPixelFormat format);
-
-  virtual bool SupportsDisplayPixelFormat(HostDisplayPixelFormat format) const = 0;
-
-  virtual bool BeginSetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, void** out_buffer,
-                                     uint32_t* out_pitch) = 0;
-  virtual void EndSetDisplayPixels() = 0;
-  virtual bool SetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, const void* buffer, uint32_t pitch);
-
-  /// Sets the software cursor to the specified texture. Ownership of the texture is transferred.
-  void SetSoftwareCursor(std::unique_ptr<HostDisplayTexture> texture, float scale = 1.0f);
-
-  /// Sets the software cursor to the specified image.
-  bool SetSoftwareCursor(const void* pixels, uint32_t width, uint32_t height, uint32_t stride, float scale = 1.0f);
-
-  /// Disables the software cursor.
-  void ClearSoftwareCursor();
-
-  /// Helper function for computing the draw rectangle in a larger window.
-  std::tuple<int32_t, int32_t, int32_t, int32_t> CalculateDrawRect(int32_t window_width, int32_t window_height, int32_t top_margin,
-                                                   bool apply_aspect_ratio = true) const;
-
-  /// Helper function for converting window coordinates to display coordinates.
-  std::tuple<float, float> ConvertWindowCoordinatesToDisplayCoordinates(int32_t window_x, int32_t window_y, int32_t window_width,
-                                                                        int32_t window_height, int32_t top_margin) const;
-
-protected:
-  ALWAYS_INLINE bool HasSoftwareCursor() const { return static_cast<bool>(m_cursor_texture); }
-  ALWAYS_INLINE bool HasDisplayTexture() const { return (m_display_texture_handle != nullptr); }
-
-  void CalculateDrawRect(int32_t window_width, int32_t window_height, float* out_left, float* out_top, float* out_width,
-                         float* out_height, float* out_left_padding, float* out_top_padding, float* out_scale,
-                         float* out_x_scale, bool apply_aspect_ratio = true) const;
-
-  WindowInfo m_window_info;
-
-  int32_t m_mouse_position_x = 0;
-  int32_t m_mouse_position_y = 0;
-
-  // Cached per-frame libretro lightgun state - see SetLightgunState().
-  int16_t  m_lightgun_raw_x = 0;
-  int16_t  m_lightgun_raw_y = 0;
-  bool m_lightgun_offscreen = true;
-
-  int32_t m_display_width = 0;
-  int32_t m_display_height = 0;
-  int32_t m_display_active_left = 0;
-  int32_t m_display_active_top = 0;
-  int32_t m_display_active_width = 0;
-  int32_t m_display_active_height = 0;
-  float m_display_aspect_ratio = 1.0f;
-
-  void* m_display_texture_handle = nullptr;
-  HostDisplayPixelFormat m_display_texture_format = HostDisplayPixelFormat::Count;
-  int32_t m_display_texture_width = 0;
-  int32_t m_display_texture_height = 0;
-  int32_t m_display_texture_view_x = 0;
-  int32_t m_display_texture_view_y = 0;
-  int32_t m_display_texture_view_width = 0;
-  int32_t m_display_texture_view_height = 0;
-
-  std::unique_ptr<HostDisplayTexture> m_cursor_texture;
-  float m_cursor_texture_scale = 1.0f;
-};
+#endif

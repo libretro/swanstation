@@ -305,9 +305,7 @@ static void update_display(void)
 
    gpu_backend_sync(true);
 
-   host_display_set_parameters(g_gpu.display, HOST_SIZE(crtc->display_width, crtc->display_height),
-         HOST_SIZE(crtc->display_origin_left, crtc->display_origin_top), HOST_SIZE(width, height),
-         gpu_display_aspect_ratio());
+   gpu_set_display_parameters();
 
    if (GPU_IS_DISPLAY_DISABLED())
    {

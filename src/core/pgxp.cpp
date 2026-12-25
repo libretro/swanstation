@@ -20,7 +20,9 @@
 
 #include "pgxp.h"
 #include "bus.h"
+#include "c_bridge.h"
 #include "cpu_core.h"
+#include "gpu.h"
 #include "settings.h"
 #include <cstdio>
 #include <cstdlib>
@@ -531,14 +533,15 @@ static ALWAYS_INLINE_RELEASE bool IsWithinTolerance(float precise_x, float preci
           std::abs(precise_y - static_cast<float>(int_y)) <= tolerance);
 }
 
-bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, int yOffs, float* out_x, float* out_y, float* out_w)
+extern "C" bool pgxp_get_precise_vertex(uint32_t addr, uint32_t value, int32_t x, int32_t y, float* out_x, float* out_y,
+                                        float* out_w)
 {
   const PGXP_value* vert = ReadMem(addr);
   if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == value))
   {
     // There is a value here with valid X and Y coordinates
-    *out_x = TruncateVertexPosition(vert->x) + static_cast<float>(xOffs);
-    *out_y = TruncateVertexPosition(vert->y) + static_cast<float>(yOffs);
+    *out_x = TruncateVertexPosition(vert->x) + static_cast<float>(g_gpu.drawing_offset_x);
+    *out_y = TruncateVertexPosition(vert->y) + static_cast<float>(g_gpu.drawing_offset_y);
     *out_w = vert->z / 32768.0f;
 
     if (IsWithinTolerance(*out_x, *out_y, x, y))
@@ -557,8 +560,8 @@ bool GetPreciseVertex(uint32_t addr, uint32_t value, int x, int y, int xOffs, in
     vert = PGXP_GetCachedVertex(psx_x, psx_y);
     if (vert && (vert->flags & VALID_01) == VALID_01)
     {
-      *out_x = TruncateVertexPosition(vert->x) + static_cast<float>(xOffs);
-      *out_y = TruncateVertexPosition(vert->y) + static_cast<float>(yOffs);
+      *out_x = TruncateVertexPosition(vert->x) + static_cast<float>(g_gpu.drawing_offset_x);
+      *out_y = TruncateVertexPosition(vert->y) + static_cast<float>(g_gpu.drawing_offset_y);
       *out_w = vert->z / 32768.0f;
 
       if (IsWithinTolerance(*out_x, *out_y, x, y))

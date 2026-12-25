@@ -5,69 +5,46 @@
 #include "common/d3d12/texture.h"
 #include "common/dimensional_array.h"
 #include "common/lockfree.h"
-#include "gpu_hw.h"
+#include "gpu_hw_cxx.h"
 #include "host_display.h"
-#include "texture_replacements.h"
 #include <array>
 #include <d3d12.h>
 #include <memory>
 #include <rthreads/rthreads.h>
-#include <tuple>
 #include <vector>
 #include <wrl/client.h>
 #include <libretro.h>
 
-class LibretroD3D12HostDisplay final : public HostDisplay
+class LibretroD3D12HostDisplay final : public host_display
 {
 public:
-  LibretroD3D12HostDisplay();
-  ~LibretroD3D12HostDisplay();
+  bool Create(const char* shader_cache_directory);
+  void Destroy();
+  bool Resume();
+  void DestroyResources();
 
-  static bool RequestHardwareRendererContext(retro_hw_render_callback* cb);
+  host_display_texture_t* CreateTexture(uint32_t size, uint32_t samples, const uint32_t* pixels);
+  bool SupportsDisplayPixelFormat(host_pixel_format_t format) const;
+  bool BeginSetDisplayPixels(host_pixel_format_t format, uint32_t width, uint32_t height, void** out_buffer,
+                             uint32_t* out_pitch);
+  void EndSetDisplayPixels();
 
-  RenderAPI GetRenderAPI() const override;
-  void* GetRenderDevice() const override;
-  void* GetRenderContext() const override;
-
-  bool CreateRenderDevice(const WindowInfo& wi, std::string_view adapter_name, bool debug_device,
-                          bool threaded_presentation) override;
-  bool InitializeRenderDevice(std::string_view shader_cache_directory, bool debug_device,
-                              bool threaded_presentation) override;
-  void DestroyRenderDevice() override;
-
-  void ResizeRenderWindow(int32_t new_window_width, int32_t new_window_height) override;
-
-  bool ChangeRenderWindow(const WindowInfo& new_wi) override;
-
-  std::unique_ptr<HostDisplayTexture> CreateTexture(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                                    HostDisplayPixelFormat format, const void* data, uint32_t data_stride,
-                                                    bool dynamic = false) override;
-  bool SupportsDisplayPixelFormat(HostDisplayPixelFormat format) const override;
-  bool BeginSetDisplayPixels(HostDisplayPixelFormat format, uint32_t width, uint32_t height, void** out_buffer,
-                             uint32_t* out_pitch) override;
-  void EndSetDisplayPixels() override;
-
-  bool Render() override;
-
-protected:
-  bool CreateResources() override;
-  void DestroyResources() override;
+  void Render();
 
 private:
   template<typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
 
+  bool CreateResources();
   bool CheckFramebufferSize(uint32_t width, uint32_t height);
 
   // Composite the (view_x, view_y, view_width, view_height) sub-rect of the
   // source display texture into m_framebuffer at the (left, top, width,
   // height) draw rect, sampling via the copy pixel shader. Mirrors
-  // LibretroD3D11HostDisplay::RenderDisplay / the Vulkan equivalent so the
+  // LibretroD3D11HostDisplay::RenderPicture / the Vulkan equivalent so the
   // frontend always receives a (0,0)-origin image regardless of where the
   // source content sits in its texture.
-  void RenderDisplay(int32_t left, int32_t top, int32_t width, int32_t height, D3D12::Texture* texture,
-                     int32_t texture_width, int32_t texture_height, int32_t view_x, int32_t view_y,
-                     int32_t view_width, int32_t view_height);
+  void RenderPicture(int32_t left, int32_t top, int32_t width, int32_t height, D3D12::Texture* source);
 
   // retro_hw_render_interface_d3d12::set_texture callback - the frontend
   // reads from this resource in m_required_state to compose the final
@@ -80,7 +57,7 @@ private:
   D3D12::Texture m_framebuffer;
 
   // Display blit pipeline (fullscreen-quad VS + copy PS). Built in
-  // CreateResources, used by RenderDisplay. The root signature shape
+  // CreateResources, used by RenderPicture. The root signature shape
   // matches GPU_HW_D3D12::m_single_sampler_root_signature: 32-bit
   // constants at b0 (the source UV rect), an SRV table at t0, and a
   // sampler table at s0.
@@ -89,42 +66,41 @@ private:
   D3D12::DescriptorHandle m_point_sampler;
 };
 
-class GPU_HW_D3D12 : public GPU_HW
+class GPU_HW_D3D12
 {
 public:
   template<typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
 
   GPU_HW_D3D12();
-  ~GPU_HW_D3D12() override;
+  ~GPU_HW_D3D12();
 
-  bool Initialize(HostDisplay* host_display) override;
-  void Reset(bool clear_vram) override;
+  bool Initialize(const gpu_hw_driver_t* driver);
+  void Reset(bool clear_vram);
 
-  void ResetGraphicsAPIState() override;
-  void RestoreGraphicsAPIState() override;
-  void UpdateSettings() override;
+  void ResetGraphicsAPIState();
+  void RestoreGraphicsAPIState();
+  void UpdateSettings();
 
-protected:
-  void ClearDisplay() override;
-  void UpdateDisplay() override;
+  void ClearDisplay();
+  void UpdateDisplay();
   void DownsampleFramebuffer(D3D12::Texture& source, uint32_t left, uint32_t top, uint32_t width, uint32_t height);
   void DownsampleFramebufferBoxFilter(D3D12::Texture& source, uint32_t left, uint32_t top, uint32_t width,
                                       uint32_t height);
   void DownsampleFramebufferAdaptive(D3D12::Texture& source, uint32_t left, uint32_t top, uint32_t width,
                                      uint32_t height);
-  void ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
-  void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color) override;
-  void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
-  void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
-  void UpdateVRAMReadTexture() override;
-  void UpdateDepthBufferFromMaskBit() override;
-  void ClearDepthBuffer() override;
-  void SetScissorFromDrawingArea() override;
-  void MapBatchVertexPointer(uint32_t required_vertices) override;
-  void UnmapBatchVertexPointer(uint32_t used_vertices) override;
-  void UploadUniformBuffer(const void* data, uint32_t data_size) override;
-  void DrawBatchVertices(BatchRenderMode render_mode, uint32_t base_vertex, uint32_t num_vertices) override;
+  void ReadVRAM(uint32_t position, uint32_t size);
+  void FillVRAM(uint32_t position, uint32_t size, uint32_t color);
+  void UpdateVRAM(uint32_t position, uint32_t size, const void* data, bool set_mask, bool check_mask);
+  void CopyVRAM(uint32_t source, uint32_t destination, uint32_t size);
+  void UpdateVRAMReadTexture();
+  void UpdateDepthBufferFromMaskBit();
+  void ClearDepthBuffer();
+  void SetScissorFromDrawingArea();
+  void MapBatchVertexPointer(uint32_t required_vertices);
+  void UnmapBatchVertexPointer(uint32_t used_vertices);
+  void UploadUniformBuffer(const void* data, uint32_t data_size);
+  void DrawBatchVertices(gpu_hw_render_mode_t render_mode, uint32_t base_vertex, uint32_t num_vertices);
 
 private:
   static constexpr uint32_t MAX_PUSH_CONSTANTS_SIZE = 64, TEXTURE_REPLACEMENT_BUFFER_SIZE = 64 * 1024 * 1024;
@@ -213,7 +189,7 @@ private:
   void StopShaderCompileThread();
 
   bool CreateTextureReplacementStreamBuffer();
-  bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+  bool BlitVRAMReplacementTexture(const texture_replacement_t* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 
   ComPtr<ID3D12RootSignature> m_batch_root_signature;
   ComPtr<ID3D12RootSignature> m_single_sampler_root_signature;
@@ -280,12 +256,12 @@ private:
   // following the DITHERING-via-cbuffer routing (3af8e02): the FS
   // source no longer depends on the dithering bit, so the two
   // dithering slots compiled to identical DXBC and the matrix only
-  // held a redundant ComPtr in each pair. m_batch.dithering still
+  // held a redundant ComPtr in each pair. g_gpu_hw.batch.dithering still
   // flips per-batch but it reaches the FS through u_dithering on the
   // batch UBO; the PSO lookup is dithering-agnostic.
   // The [interlacing] dim was dropped at the matrix-collapse commit
   // following the INTERLACING-via-cbuffer routing (eb42ffb): same
-  // shape, same reasoning. m_batch.interlacing still flips per-batch
+  // shape, same reasoning. g_gpu_hw.batch.interlacing still flips per-batch
   // but the FS reads u_interlacing from the batch UBO with a
   // short-circuit branch; the PSO lookup is interlacing-agnostic.
   DimensionalArray<AtomicSlot<ID3D12PipelineState*>, 5, 9, 4, 2, 7> m_batch_pipelines_fastpath;

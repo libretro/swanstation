@@ -45,77 +45,10 @@ void gte_update_aspect_ratio(void);
 void pgxp_initialize(void);
 void pgxp_reset(void);
 void pgxp_shutdown(void);
-
-void texture_replacements_set_game(const char *code);
-void texture_replacements_reload(void);
-void texture_replacements_shutdown(void);
-
-/* Display */
-typedef struct host_display         host_display_t;
-typedef struct host_display_texture host_display_texture_t;
-
-typedef enum
-{
-   HOST_PIXEL_FORMAT_UNKNOWN = 0,
-   HOST_PIXEL_FORMAT_RGBA8,
-   HOST_PIXEL_FORMAT_BGRA8,
-   HOST_PIXEL_FORMAT_RGB565,
-   HOST_PIXEL_FORMAT_RGBA5551
-} host_pixel_format_t;
-
-/* A size in one value. */
-#define HOST_SIZE(width, height) (((uint32_t)(height) << 16) | (uint32_t)(width))
-#define HOST_SIZE_WIDTH(size)    ((size) & 0xFFFFu)
-#define HOST_SIZE_HEIGHT(size)   ((size) >> 16)
-
-/* What the GPU draws on, NULL while nothing runs. The host sets it. */
-extern host_display_t *g_host_display;
-
-host_display_t *host_display_create_software(uint32_t size);
-/* Asks the frontend for a context the renderer can use. */
-bool host_display_request_context(GPURenderer renderer, struct retro_hw_render_callback *callback, bool prefer_gles);
-/* In the context the frontend made. shader_cache is a directory, or empty. */
-host_display_t *host_display_create_hardware(GPURenderer renderer, struct retro_hw_render_callback *callback,
-      uint32_t size, const char *shader_cache);
-void host_display_destroy(host_display_t *display);
-/* A hardware display that is not in use only keeps its context. */
-void host_display_suspend(host_display_t *display);
-bool host_display_resume(host_display_t *display, struct retro_hw_render_callback *callback, uint32_t size);
-/* GPU_RENDERER_SOFTWARE if it has no context. */
-GPURenderer host_display_renderer(const host_display_t *display);
-void host_display_resize(host_display_t *display, uint32_t size);
-/* Hands the picture over. */
-void host_display_render(host_display_t *display);
-/* The picture's own size and shape. */
-uint32_t host_display_size(const host_display_t *display);
-float host_display_aspect_ratio(const host_display_t *display);
-/* For the GPU: the size of the next picture, where in it the part that has something in it starts and how large
- * that is, and the shape of the picture. */
-void host_display_set_parameters(host_display_t *display, uint32_t size, uint32_t active_start, uint32_t active_size,
-      float aspect_ratio);
-/* There is no picture. */
-void host_display_clear_texture(host_display_t *display);
-bool host_display_supports_format(const host_display_t *display, host_pixel_format_t format);
-/* Memory for the active part of the picture, lent until end; false if there is none. */
-bool host_display_begin_pixels(host_display_t *display, host_pixel_format_t format, uint32_t size, void **pixels,
-      uint32_t *pitch);
-void host_display_end_pixels(host_display_t *display);
-/* The same with a copy. */
-void host_display_set_pixels(host_display_t *display, host_pixel_format_t format, uint32_t size, const void *pixels,
-      uint32_t pitch);
-/* Where in the picture a position in the window is. */
-void host_display_window_to_picture(const host_display_t *display, int32_t window_x, int32_t window_y, float *x,
-      float *y);
-/* Shown where a light gun points. */
-void host_display_show_crosshair(host_display_t *display, bool show);
-void host_display_texture_destroy(host_display_texture_t *texture);
-
-/* These are for the current display, and 0 without one. */
-uint32_t host_display_window_size(void);
-void host_display_get_mouse_position(int32_t *x, int32_t *y);
-/* What controllers see of the mouse, so runahead is told if it moved. */
-void host_display_set_mouse_position(int32_t x, int32_t y);
-void host_display_set_lightgun_state(int16_t raw_x, int16_t raw_y, bool offscreen);
+/* The vertex value came from address and is at x, y with the drawing offset. Gives where it was before it was
+ * rounded, or just that. True if it has a W as well; w is 1 without. */
+bool pgxp_get_precise_vertex(uint32_t address, uint32_t value, int32_t x, int32_t y, float *precise_x,
+      float *precise_y, float *w);
 
 RETRO_END_DECLS
 
