@@ -1,7 +1,8 @@
 /* VRAM operation test, run in place of the BIOS.
  *
  * Fills, copies and image writes of random sizes at random places, many of
- * them over the edges of VRAM, with the mask bit set and checked or not. All
+ * them over the edges of VRAM, with the mask bit set and checked or not.
+ * Every other image is cut short by a reset of the command buffer. All
  * of VRAM is read back after each and its checksum goes to RAM[4 + 4 * n],
  * so every renderer has to end up with the same words. The areas of a copy
  * do not overlap. RAM[0] is 0xC0FFEE at the end.
@@ -115,11 +116,16 @@ void test_main(void)
     GP0(0xE6000000u | (rng() & 3u));
     if (kind == 0)
     {
+      const u32 words = (w * h + 1u) / 2u;
+      /* No division by a variable: the compiler checks for zero with an instruction the console lacks. */
+      const u32 sent = (op & 1u) ? ((words * (rng() & 255u)) >> 8) : words;
       GP0(0xA0000000u);
       GP0(XY(x, y));
       GP0(XY(w, h));
-      for (i = 0; i < (w * h + 1u) / 2u; i++)
+      for (i = 0; i < sent; i++)
         GP0((rng() << 16) ^ rng());
+      if (sent != words)
+        GP1(0x01000000u);
     }
     else if (kind == 1)
     {

@@ -349,7 +349,9 @@ void Texture::UpdateFromBuffer(VkCommandBuffer cmdbuf, uint32_t level, uint32_t 
 
   vkCmdCopyBufferToImage(cmdbuf, buffer, m_image, m_layout, 1, &bic);
 
-  TransitionToLayout(cmdbuf, old_layout);
+  // There is nothing to go back to when these are the first pixels.
+  if (old_layout != VK_IMAGE_LAYOUT_UNDEFINED)
+    TransitionToLayout(cmdbuf, old_layout);
 }
 
 } // namespace Vulkan

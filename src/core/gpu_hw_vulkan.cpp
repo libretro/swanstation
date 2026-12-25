@@ -3430,16 +3430,20 @@ bool GPU_HW_Vulkan::CreateTextureReplacementStreamBuffer()
 bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                                uint32_t height)
 {
-  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
-  if (!CreateTextureReplacementStreamBuffer())
+  // A blit cannot go to a multisampled image or over the edge of one.
+  if (m_vram_texture.GetSamples() != VK_SAMPLE_COUNT_1_BIT || dst_x + width > m_vram_texture.GetWidth() ||
+      dst_y + height > m_vram_texture.GetHeight() || !CreateTextureReplacementStreamBuffer())
+  {
     return false;
+  }
 
   if (m_vram_write_replacement_texture.GetWidth() < tex->GetWidth() ||
       m_vram_write_replacement_texture.GetHeight() < tex->GetHeight())
   {
     if (!m_vram_write_replacement_texture.Create(tex->GetWidth(), tex->GetHeight(), 1, 1, VK_FORMAT_R8G8B8A8_UNORM,
                                                  VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-                                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+                                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                                   VK_IMAGE_USAGE_SAMPLED_BIT))
       return false;
   }
 
@@ -3458,9 +3462,11 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   m_texture_replacment_stream_buffer.CommitMemory(required_size);
 
   // buffer -> texture
+  EndRenderPass();
+  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
   m_vram_write_replacement_texture.UpdateFromBuffer(cmdbuf, 0, 0, 0, 0, tex->GetWidth(), tex->GetHeight(),
                                                     m_texture_replacment_stream_buffer.GetBuffer(), buffer_offset,
-						    tex->GetWidth());
+                                                    tex->GetWidth());
 
   // texture -> vram
   const VkImageBlit blit = {

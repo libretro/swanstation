@@ -1,4 +1,4 @@
-/* OpenGL renderer test host.
+/* OpenGL and Vulkan renderer test host.
  *
  * usage: gl_run core content frames [key=value ...]
  *
@@ -12,12 +12,14 @@
  *                          core asks for
  *   GLR_API=gles           an OpenGL ES 3 context; the core is told OpenGL ES
  *                          is preferred
+ *   GLR_API=vulkan         a Vulkan device the core makes, where this is
+ *                          built with GLR_WITH_VULKAN
  *
  * Every entry point the core resolves goes through the host's
  * get_proc_address, which counts the names EGL does not have. The run
  * fails if the core does not ask for the API on offer, if no frame comes
  * out of the hardware framebuffer, or if the context has an error pending
- * after any frame. GLR_DIR is the system/save directory (default ".").
+ * after any frame, for Vulkan from the validation layer. GLR_DIR is the system/save directory (default ".").
  * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
  * of all of them. GLR_INPUT=1 presses a button every few frames.
  * GLR_BOX=1 prints where in the picture the part that is not black is,
@@ -33,6 +35,9 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include "libretro.h"
+#ifdef GLR_WITH_VULKAN
+#include "vk_host.h"
+#endif
 
 #define GLR_FRAMEBUFFER               0x8D40
 #define GLR_COLOR_ATTACHMENT0         0x8CE0
@@ -63,6 +68,8 @@ static bool options_changed;
 static struct retro_hw_render_callback hw;
 static int have_hw;
 static int want_gles;
+static int want_vulkan;
+#define API_NAME() (want_vulkan ? "Vulkan" : want_gles ? "OpenGL ES" : "OpenGL")
 static unsigned host_fbo;
 static unsigned hw_frames;
 static unsigned unresolved;
@@ -131,7 +138,7 @@ static bool environ_cb(unsigned cmd, void *data)
          return false;
       }
       case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
-         *(unsigned*)data = want_gles ? RETRO_HW_CONTEXT_OPENGLES3 : RETRO_HW_CONTEXT_OPENGL_CORE;
+         *(unsigned*)data = want_vulkan ? RETRO_HW_CONTEXT_VULKAN : want_gles ? RETRO_HW_CONTEXT_OPENGLES3 : RETRO_HW_CONTEXT_OPENGL_CORE;
          return true;
       case RETRO_ENVIRONMENT_SET_HW_RENDER:
       {
@@ -140,7 +147,7 @@ static bool environ_cb(unsigned cmd, void *data)
                || cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION;
          int gl   = cb->context_type == RETRO_HW_CONTEXT_OPENGL_CORE
                || cb->context_type == RETRO_HW_CONTEXT_OPENGL;
-         if ((want_gles && !gles) || (!want_gles && !gl))
+         if (want_vulkan ? cb->context_type != RETRO_HW_CONTEXT_VULKAN : want_gles ? !gles : !gl)
             return false;
          cb->get_current_framebuffer = get_current_framebuffer;
          cb->get_proc_address        = get_proc_address;
@@ -148,6 +155,17 @@ static bool environ_cb(unsigned cmd, void *data)
          have_hw = 1;
          return true;
       }
+#ifdef GLR_WITH_VULKAN
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT:
+         ((struct retro_hw_render_context_negotiation_interface*)data)->interface_version = 2;
+         return want_vulkan != 0;
+      case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+         vkh_negotiation = (const struct retro_hw_render_context_negotiation_interface_vulkan*)data;
+         return want_vulkan != 0;
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+         *(const void**)data = &vkh_interface;
+         return want_vulkan != 0;
+#endif
       default:
          return false;
    }
@@ -200,20 +218,33 @@ static void print_box(const unsigned char *pixels)
    memcpy(last, box, sizeof(box));
 }
 
+static void read_picture(unsigned char *pixels)
+{
+   glr_bind_t bind_fb = (glr_bind_t)eglGetProcAddress("glBindFramebuffer");
+   glr_read_t read_px = (glr_read_t)eglGetProcAddress("glReadPixels");
+
+#ifdef GLR_WITH_VULKAN
+   if (want_vulkan)
+   {
+      vkh_read_picture(picture_w, picture_h, pixels);
+      return;
+   }
+#endif
+   bind_fb(GLR_FRAMEBUFFER, host_fbo);
+   read_px(0, 0, (int)picture_w, (int)picture_h, GLR_RGBA, GLR_UNSIGNED_BYTE, pixels);
+   bind_fb(GLR_FRAMEBUFFER, 0);
+}
+
 /* Adds the picture of the frame that just ran to the checksum, or starts it again with it */
 static void add_picture(int restart)
 {
-   glr_bind_t      bind_fb = (glr_bind_t)eglGetProcAddress("glBindFramebuffer");
-   glr_read_t      read_px = (glr_read_t)eglGetProcAddress("glReadPixels");
    const size_t    size    = (size_t)picture_w * picture_h * 4;
    unsigned char  *pixels  = size ? (unsigned char*)malloc(size) : NULL;
    size_t          i;
 
    if (!pixels)
       return;
-   bind_fb(GLR_FRAMEBUFFER, host_fbo);
-   read_px(0, 0, (int)picture_w, (int)picture_h, GLR_RGBA, GLR_UNSIGNED_BYTE, pixels);
-   bind_fb(GLR_FRAMEBUFFER, 0);
+   read_picture(pixels);
    if (getenv("GLR_BOX"))
       print_box(pixels);
    if (restart)
@@ -334,6 +365,35 @@ static int make_framebuffer(void)
    return 1;
 }
 
+/* What the core draws with, and what is left of it when the window goes away */
+static int make_host(void)
+{
+#ifdef GLR_WITH_VULKAN
+   if (want_vulkan)
+      return vkh_make_context();
+#endif
+   return make_context() && make_framebuffer();
+}
+
+static void destroy_context(void)
+{
+   if (hw.context_destroy)
+      hw.context_destroy();
+#ifdef GLR_WITH_VULKAN
+   if (want_vulkan)
+      vkh_destroy_context();
+#endif
+}
+
+static unsigned take_error(void)
+{
+#ifdef GLR_WITH_VULKAN
+   if (want_vulkan)
+      return vkh_take_error();
+#endif
+   return ((glr_error_t)eglGetProcAddress("glGetError"))();
+}
+
 #define CORE_FN(type, name) type name = (type)dlsym(core, #name)
 typedef void (*set_env_t)(retro_environment_t);
 typedef void (*set_video_t)(retro_video_refresh_t);
@@ -373,7 +433,6 @@ int main(int argc, char **argv)
 {
    void                  *core;
    struct retro_game_info game;
-   glr_error_t            get_error;
    size_t                 size = 0;
    int                    frames, i;
    unsigned               err = 0;
@@ -383,8 +442,16 @@ int main(int argc, char **argv)
       fprintf(stderr, "usage: gl_run core content frames [key=value ...]\n");
       return 2;
    }
-   want_gles = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "gles");
-   frames    = atoi(argv[3]);
+   want_gles   = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "gles");
+   want_vulkan = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "vulkan");
+#ifndef GLR_WITH_VULKAN
+   if (want_vulkan)
+   {
+      fprintf(stderr, "gl_run: built without GLR_WITH_VULKAN\n");
+      return 2;
+   }
+#endif
+   frames      = atoi(argv[3]);
    for (i = 4; i < argc && nopts < 64; i++)
    {
       char *eq = strchr(argv[i], '=');
@@ -431,15 +498,14 @@ int main(int argc, char **argv)
       }
       if (!have_hw)
       {
-         fprintf(stderr, "gl_run: the core did not ask for %s\n", want_gles ? "OpenGL ES" : "OpenGL");
+         fprintf(stderr, "gl_run: the core did not ask for %s\n", API_NAME());
          return 1;
       }
-      if (!make_context() || !make_framebuffer())
+      if (!make_host())
       {
-         fprintf(stderr, "gl_run: no %s context\n", want_gles ? "OpenGL ES" : "OpenGL");
+         fprintf(stderr, "gl_run: no %s context\n", API_NAME());
          return 2;
       }
-      get_error = (glr_error_t)eglGetProcAddress("glGetError");
 
       hw.context_reset();
       for (i = 0; i < frames; i++)
@@ -448,8 +514,15 @@ int main(int argc, char **argv)
          /* The window is remade: the core draws in software and then in the new context. */
          if (i == frames / 3 && hw.context_destroy)
          {
-            hw.context_destroy();
+            destroy_context();
             retro_run();
+#ifdef GLR_WITH_VULKAN
+            if (want_vulkan && !vkh_make_context())
+            {
+               fprintf(stderr, "gl_run: no second Vulkan device\n");
+               return 1;
+            }
+#endif
             hw.context_reset();
          }
          retro_run();
@@ -457,9 +530,9 @@ int main(int argc, char **argv)
             add_picture(0);
          else if (getenv("GLR_PICTURE") && (i == frames - 1 || atoi(getenv("GLR_PICTURE")) > 1))
             add_picture(atoi(getenv("GLR_PICTURE")) == 1);
-         if ((err = get_error()) != 0)
+         if ((err = take_error()) != 0)
          {
-            fprintf(stderr, "gl_run: GL error 0x%04X after frame %d\n", err, i);
+            fprintf(stderr, "gl_run: %s error 0x%04X after frame %d\n", API_NAME(), err, i);
             return 1;
          }
       }
@@ -471,22 +544,24 @@ int main(int argc, char **argv)
             printf("%08x %08x\n", (unsigned)i * 4, ram[0] | ((unsigned)ram[1] << 8) | ((unsigned)ram[2] << 16) | ((unsigned)ram[3] << 24));
       }
       /* Some frontends destroy the context once the game is unloaded. */
-      if (hw.context_destroy && !getenv("GLR_DESTROY_LAST"))
-         hw.context_destroy();
+      if (!getenv("GLR_DESTROY_LAST"))
+         destroy_context();
       retro_unload_game();
-      if (hw.context_destroy && getenv("GLR_DESTROY_LAST"))
-         hw.context_destroy();
+      if (getenv("GLR_DESTROY_LAST"))
+         destroy_context();
       retro_deinit();
       free((void*)game.data);
    }
 
+   if ((err = want_vulkan ? take_error() : 0) != 0)
+      return 1;
    if (!hw_frames)
    {
       fprintf(stderr, "gl_run: no frame came from the hardware framebuffer\n");
       return 1;
    }
    printf("gl_run: %s %u.%u, %u of %d frames from the hardware renderer, %u names unresolved\n",
-         want_gles ? "OpenGL ES" : "OpenGL", hw.version_major, hw.version_minor, hw_frames, frames, unresolved);
+         API_NAME(), hw.version_major, hw.version_minor, hw_frames, frames, unresolved);
    if (getenv("GLR_PICTURE"))
       printf("picture: sum %08x\n", (unsigned)picture_hash);
    return 0;

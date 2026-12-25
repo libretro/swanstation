@@ -74,8 +74,9 @@
 #                                     with, against the texels each must give
 #   vulkan                            the Vulkan renderer's device negotiated as RetroArch does (v2,
 #                                     made through the frontend's wrapper) and as a frontend without
-#                                     v2 does (v1), under the validation layer; needs a Vulkan
-#                                     driver, e.g. lavapipe
+#                                     v2 does (v1), then the renderer run on it as the opengl suite
+#                                     does, both under the validation layer; needs a Vulkan driver,
+#                                     e.g. lavapipe
 #   deko3d                            the deko3d renderer's calls: memory refused at every point, the
 #                                     size of its frames, and barriers between sampling an image and
 #                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
@@ -95,8 +96,9 @@
 #   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
 #                                     OpenGL ES 3 one, every entry point resolved through the
 #                                     frontend, with no GL error after any frame, the context remade
-#                                     part way and destroyed before or after the game; needs EGL and a
-#                                     driver that makes a context with no display, e.g. Mesa
+#                                     part way and destroyed before or after the game, and pictures and
+#                                     VRAM like the software renderer's; needs EGL and a driver that
+#                                     makes a context with no display, e.g. Mesa
 #   metal                             the Metal renderer on the stand-in for Metal in tests/metal, whose
 #                                     build.sh makes the core this is run with and the hw_run beside
 #                                     it (HW_RUN to name another): the pictures of
@@ -197,6 +199,155 @@ run_golden()
 }
 
 build_frontend
+
+# The hardware renderer against the software one, on a driver that draws on the CPU:
+# run_hardware OpenGL|Vulkan gl|gles|vulkan
+run_hardware() {
+  renderer=$1
+  api=$2
+  dir="$WORK/bios-gl"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+  if ! GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 300 \
+    swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+    swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 ||
+    grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
+    cat "$WORK/run.log"
+    echo "$SUITE: $api failed"
+    exit 1
+  fi
+  grep "^gl_run:" "$WORK/run.log"
+
+  # A picture with uneven borders is where the software renderer has it. These are from before the context
+  # is made anew, which takes a frame that is not looked at.
+  build_rom display_range
+  want=$(FE_BOX=1 run_rom display_range 1 0 160 "$WORK/disc.cue" && grep "^box:" "$WORK/run.log" | head -n 12)
+  python3 "$TESTS/guest/mkrom.py" "$WORK/display_range.rom" "$dir/bios.bin" 1 0
+  GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 160 \
+    swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+    swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 || true
+  have=$(grep "^box:" "$WORK/run.log" | head -n 12)
+  if [ -z "$want" ] || [ "$have" != "$want" ]; then
+    cat "$WORK/run.log"
+    echo "$SUITE: $api, the software renderer has the pictures at:"
+    echo "$want"
+    exit 1
+  fi
+
+  # The same 24-bit picture from each place in VRAM, as in display24.
+  build_rom display_24bit
+  for mode in 0 1 2 3 4; do
+    python3 "$TESTS/guest/mkrom.py" "$WORK/display_24bit.rom" "$dir/bios.bin" 1 "$mode"
+    if ! GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 90 \
+      swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+      swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+      cat "$WORK/run.log"
+      echo "$SUITE: $api, 24-bit place $mode failed"
+      exit 1
+    fi
+    picture=$(grep "^picture:" "$WORK/run.log")
+    [ "$mode" = 0 ] && want=$picture
+    if [ "$picture" != "$want" ]; then
+      echo "$SUITE: $api, 24-bit place 0: $want, place $mode: $picture"
+      exit 1
+    fi
+  done
+
+  # What is in VRAM after fills, copies and writes is what the software renderer has there.
+  build_rom vram_ops
+  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2"; do
+    set -- $case
+    want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
+    python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
+    # There is no mask bit to check in PGXP's depth mode, so it runs what has none.
+    pgxp=false
+    [ "$2" = 2 ] && pgxp=true
+    GLR_RAMDUMP=26 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 260 \
+      swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+      swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_TrueColor=false \
+      swanstation_GPU_ResolutionScale="$3" swanstation_GPU_PGXPEnable=$pgxp \
+      swanstation_GPU_PGXPDepthBuffer=$pgxp > "$WORK/run.log" 2>&1 || true
+    have=$(grep "^0000" "$WORK/run.log") || true
+    if ! echo "$want" | grep -q "^00000000 00c0ffee" || [ "$have" != "$want" ]; then
+      cat "$WORK/run.log"
+      echo "$SUITE: $api, seed $1, mode $2, scale $3: VRAM is not what the software renderer has:"
+      echo "$want"
+      exit 1
+    fi
+  done
+
+  # An option that changes on the way comes to the same picture as one that is there from the start.
+  for case in "ResolutionScale 2 4 Disabled" "ResolutionScale 2 4 Box" "ResolutionScale 4 1 Box" \
+    "ResolutionScale 4 2 Adaptive" \
+    "DownsampleMode Disabled Box Disabled" "MSAA 1 4 Disabled" "TextureFilter Nearest Bilinear Disabled"; do
+    set -- $case
+    python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
+    want=
+    for change in "" "60:swanstation_GPU_$1=$3"; do
+      first=$3
+      [ -n "$change" ] && first=$2
+      if ! GLR_CHANGE=$change GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
+        "$WORK/disc.cue" 91 "swanstation_GPU_$1=$first" swanstation_GPU_Renderer=$renderer \
+        swanstation_GPU_DownsampleMode="$4" swanstation_CPU_ExecutionMode="$FE_CPU" \
+        swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
+        cat "$WORK/run.log"
+        echo "$SUITE: $api, $1 $2 to $3 failed"
+        exit 1
+      fi
+      picture=$(grep "^picture:" "$WORK/run.log")
+      [ -z "$change" ] && want=$picture
+      if [ "$picture" != "$want" ]; then
+        echo "$SUITE: $api, $1 $2 to $3 with downsampling $4: $picture, and $want from the start"
+        exit 1
+      fi
+    done
+  done
+
+  # Interlaced, a picture that is drawn larger and brought down again is where a native one is.
+  build_rom gpu_readback
+  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 0
+  want=
+  for scale in 1 2; do
+    GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 91 \
+      swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+      swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing=false \
+      swanstation_GPU_ResolutionScale=$scale swanstation_GPU_DownsampleMode=Box > "$WORK/run.log" 2>&1 || true
+    # Where it starts: the last line depends on the scale, as fields do.
+    have=$(grep "^box:" "$WORK/run.log" | tail -n 1 | cut -d " " -f 2)
+    [ $scale = 1 ] && want=$have
+    if [ -z "$want" ] || [ "$have" != "$want" ]; then
+      cat "$WORK/run.log"
+      echo "$SUITE: $api, downsampled from $scale: $have, native: $want"
+      exit 1
+    fi
+  done
+
+  # What the software renderer kept alongside reads back has to be what is on screen, also after a
+  # runahead went back to an earlier frame.
+  build_rom gpu_readback
+  for case in "0 true 0" "0 false 0" "1 true 2"; do
+    set -- $case
+    python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 "$1"
+    for soft in false true; do
+      if ! GLR_INPUT=$3 GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
+        "$WORK/disc.cue" 91 swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
+        swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing="$2" \
+        swanstation_Main_RunaheadFrameCount="$3" \
+        swanstation_GPU_UseSoftwareRendererForReadbacks=$soft > "$WORK/run.log" 2>&1; then
+        cat "$WORK/run.log"
+        echo "$SUITE: $api, readback failed"
+        exit 1
+      fi
+      picture=$(grep "^picture:" "$WORK/run.log")
+      [ $soft = false ] && want=$picture
+      if [ "$picture" != "$want" ]; then
+        echo "$SUITE: $api, progressive $2, runahead $3: $want, with software readbacks $picture"
+        exit 1
+      fi
+    done
+  done
+}
 
 case "$SUITE" in
   mdec)
@@ -759,6 +910,10 @@ EOF
       fi
       cat "$WORK/run.log"
     done
+    build_rom gpu_display
+    "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -DGLR_WITH_VULKAN -I"$TESTS/../dep/libretro-common/include" \
+      -I"$TESTS/../dep/vulkan-headers/include" "$TESTS/harness/gl_run.c" -o "$WORK/gl_run" -ldl -lEGL
+    run_hardware Vulkan vulkan
     ;;
 
   deko3d)
@@ -773,152 +928,10 @@ EOF
     python3 "$TESTS/make_disc.py" "$WORK"
     "$CC" -O1 -g ${FRONTEND_CFLAGS:-} -I"$TESTS/../dep/libretro-common/include" \
       "$TESTS/harness/gl_run.c" -o "$WORK/gl_run" -ldl -lEGL
-    for api in gl gles; do
-      if [ $api = gles ]; then
-        export GLR_DESTROY_LAST=1
-      fi
-      dir="$WORK/bios-gl"
-      rm -rf "$dir"
-      mkdir -p "$dir"
-      python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
-      if ! GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 300 \
-        swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-        swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 ||
-        grep -qE "runtime error|ERROR: (Address|Leak)Sanitizer" "$WORK/run.log"; then
-        cat "$WORK/run.log"
-        echo "opengl: $api failed"
-        exit 1
-      fi
-      grep "^gl_run:" "$WORK/run.log"
-
-      # A picture with uneven borders is where the software renderer has it. These are from before the context
-      # is made anew, which takes a frame that is not looked at.
-      build_rom display_range
-      want=$(FE_BOX=1 run_rom display_range 1 0 160 "$WORK/disc.cue" && grep "^box:" "$WORK/run.log" | head -n 12)
-      python3 "$TESTS/guest/mkrom.py" "$WORK/display_range.rom" "$dir/bios.bin" 1 0
-      GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 160 \
-        swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-        swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1 || true
-      have=$(grep "^box:" "$WORK/run.log" | head -n 12)
-      if [ -z "$want" ] || [ "$have" != "$want" ]; then
-        cat "$WORK/run.log"
-        echo "opengl: $api, the software renderer has the pictures at:"
-        echo "$want"
-        exit 1
-      fi
-
-      # The same 24-bit picture from each place in VRAM, as in display24.
-      build_rom display_24bit
-      for mode in 0 1 2 3 4; do
-        python3 "$TESTS/guest/mkrom.py" "$WORK/display_24bit.rom" "$dir/bios.bin" 1 "$mode"
-        if ! GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 90 \
-          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-          swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
-          cat "$WORK/run.log"
-          echo "opengl: $api, 24-bit place $mode failed"
-          exit 1
-        fi
-        picture=$(grep "^picture:" "$WORK/run.log")
-        [ "$mode" = 0 ] && want=$picture
-        if [ "$picture" != "$want" ]; then
-          echo "opengl: $api, 24-bit place 0: $want, place $mode: $picture"
-          exit 1
-        fi
-      done
-
-      # What is in VRAM after fills, copies and writes is what the software renderer has there.
-      build_rom vram_ops
-      for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2"; do
-        set -- $case
-        want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
-        python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
-        # There is no mask bit to check in PGXP's depth mode, so it runs what has none.
-        pgxp=false
-        [ "$2" = 2 ] && pgxp=true
-        GLR_RAMDUMP=26 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 260 \
-          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-          swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_TrueColor=false \
-          swanstation_GPU_ResolutionScale="$3" swanstation_GPU_PGXPEnable=$pgxp \
-          swanstation_GPU_PGXPDepthBuffer=$pgxp > "$WORK/run.log" 2>&1 || true
-        have=$(grep "^0000" "$WORK/run.log") || true
-        if ! echo "$want" | grep -q "^00000000 00c0ffee" || [ "$have" != "$want" ]; then
-          cat "$WORK/run.log"
-          echo "opengl: $api, seed $1, mode $2, scale $3: VRAM is not what the software renderer has:"
-          echo "$want"
-          exit 1
-        fi
-      done
-
-      # An option that changes on the way comes to the same picture as one that is there from the start.
-      for case in "ResolutionScale 2 4 Disabled" "ResolutionScale 2 4 Box" "ResolutionScale 4 1 Box" \
-        "DownsampleMode Disabled Box Disabled" "MSAA 1 4 Disabled" "TextureFilter Nearest Bilinear Disabled"; do
-        set -- $case
-        python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_display.rom" "$dir/bios.bin" 1 0
-        want=
-        for change in "" "60:swanstation_GPU_$1=$3"; do
-          first=$3
-          [ -n "$change" ] && first=$2
-          if ! GLR_CHANGE=$change GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
-            "$WORK/disc.cue" 91 "swanstation_GPU_$1=$first" swanstation_GPU_Renderer=OpenGL \
-            swanstation_GPU_DownsampleMode="$4" swanstation_CPU_ExecutionMode="$FE_CPU" \
-            swanstation_CPU_FastmemMode="$FE_FASTMEM" > "$WORK/run.log" 2>&1; then
-            cat "$WORK/run.log"
-            echo "opengl: $api, $1 $2 to $3 failed"
-            exit 1
-          fi
-          picture=$(grep "^picture:" "$WORK/run.log")
-          [ -z "$change" ] && want=$picture
-          if [ "$picture" != "$want" ]; then
-            echo "opengl: $api, $1 $2 to $3 with downsampling $4: $picture, and $want from the start"
-            exit 1
-          fi
-        done
-      done
-
-      # Interlaced, a picture that is drawn larger and brought down again is where a native one is.
-      build_rom gpu_readback
-      python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 0
-      want=
-      for scale in 1 2; do
-        GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 91 \
-          swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-          swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing=false \
-          swanstation_GPU_ResolutionScale=$scale swanstation_GPU_DownsampleMode=Box > "$WORK/run.log" 2>&1 || true
-        # Where it starts: the last line depends on the scale, as fields do.
-        have=$(grep "^box:" "$WORK/run.log" | tail -n 1 | cut -d " " -f 2)
-        [ $scale = 1 ] && want=$have
-        if [ -z "$want" ] || [ "$have" != "$want" ]; then
-          cat "$WORK/run.log"
-          echo "opengl: $api, downsampled from $scale: $have, native: $want"
-          exit 1
-        fi
-      done
-
-      # What the software renderer kept alongside reads back has to be what is on screen, also after a
-      # runahead went back to an earlier frame.
-      build_rom gpu_readback
-      for case in "0 true 0" "0 false 0" "1 true 2"; do
-        set -- $case
-        python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 "$1"
-        for soft in false true; do
-          if ! GLR_INPUT=$3 GLR_PICTURE=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" \
-            "$WORK/disc.cue" 91 swanstation_GPU_Renderer=OpenGL swanstation_CPU_ExecutionMode="$FE_CPU" \
-            swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_DisableInterlacing="$2" \
-            swanstation_Main_RunaheadFrameCount="$3" \
-            swanstation_GPU_UseSoftwareRendererForReadbacks=$soft > "$WORK/run.log" 2>&1; then
-            cat "$WORK/run.log"
-            echo "opengl: $api, readback failed"
-            exit 1
-          fi
-          picture=$(grep "^picture:" "$WORK/run.log")
-          [ $soft = false ] && want=$picture
-          if [ "$picture" != "$want" ]; then
-            echo "opengl: $api, progressive $2, runahead $3: $want, with software readbacks $picture"
-            exit 1
-          fi
-        done
-      done
-    done
+    run_hardware OpenGL gl
+    GLR_DESTROY_LAST=1
+    export GLR_DESTROY_LAST
+    run_hardware OpenGL gles
     ;;
 
   metal)
