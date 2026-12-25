@@ -44,7 +44,9 @@ static TickCount ticks_until_next_interrupt(void)
       }
    }
 
-   return system_scale_ticks_to_overclock((min_ticks > 1) ? min_ticks : 1);
+   /* Always ahead: with an event that is due at once the CPU would never run again. */
+   min_ticks = system_scale_ticks_to_overclock(min_ticks);
+   return (min_ticks > 1) ? min_ticks : 1;
 }
 
 static void update_sysclk_event(void)

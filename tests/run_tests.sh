@@ -87,6 +87,8 @@
 #                                     for the next one
 #   gamecode                          the code and region of discs that name their program in different
 #                                     ways or not at all, and a disc that needs an SBI file without one
+#   clock                             timer interrupts every few ticks with the CPU slower and faster
+#                                     than the console's: it must not stop
 #   opengl                            the OpenGL renderer run on a desktop OpenGL context and on an
 #                                     OpenGL ES 3 one, every entry point resolved through the
 #                                     frontend, with no GL error after any frame, the context remade
@@ -566,6 +568,18 @@ case "$SUITE" in
       "$src/core/settings.c" "$src/libretro/libretro_game_settings.c" "$src/common/log.c" \
       "$lrc/compat/compat_strl.c" -o "$WORK/game_settings"
     timeout "$TIMEOUT" "$WORK/game_settings"
+    ;;
+
+  clock)
+    build_rom timer_irq
+    for percent in 10 50 75 100 150 1000; do
+      if ! TIMEOUT=60 FE_OVERCLOCK=$percent RAMDUMP=0:1 run_rom timer_irq 1 0 60 ||
+        grep -q "^00000000 00000000" "$WORK/run.log"; then
+        echo "clock: at $percent% the CPU stopped"
+        exit 1
+      fi
+    done
+    echo "clock: passed"
     ;;
 
   gamecode)
