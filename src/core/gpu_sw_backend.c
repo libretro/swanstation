@@ -195,7 +195,12 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
    const uint32_t r            = command->color & 0xFFu;
    const uint32_t g            = (command->color >> 8) & 0xFFu;
    const uint32_t b            = (command->color >> 16) & 0xFFu;
-   const uint32_t texcoord     = command->texcoord;
+   /* From right to left, it starts at an odd texel. */
+   const bool     flip_x       = textured && (command->draw.draw_mode & GPU_DRAW_MODE_FLIP_X);
+   const bool     flip_y       = textured && (command->draw.draw_mode & GPU_DRAW_MODE_FLIP_Y);
+   const uint32_t step_x       = flip_x ? 0xFFu : 1u;
+   const uint32_t first_u      = command->texcoord | (flip_x ? 1u : 0u);
+   const uint32_t first_v      = command->texcoord >> 8;
    const bool     interlaced   = (command->draw.header.params & GPU_PARAM_INTERLACED_RENDERING) != 0;
    const uint32_t skipped_line = GPU_PARAM_ACTIVE_LINE(command->draw.header.params);
    /* The part that is in the drawing area. */
@@ -215,7 +220,7 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
    for (y = first_y; y < end_y; y++)
    {
       const uint32_t  line = (uint32_t)(origin_y + y);
-      const uint32_t  v    = ((texcoord >> 8) + (uint32_t)y) & 0xFFu;
+      const uint32_t  v    = (flip_y ? first_v - (uint32_t)y : first_v + (uint32_t)y) & 0xFFu;
       uint16_t       *dst;
 
       if (interlaced && skipped_line == (line & 1u))
@@ -225,13 +230,13 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
       if (sp.mask_and)
       {
          for (x = first_x; x < end_x; x++)
-            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (texcoord + (uint32_t)x) & 0xFFu, v, textured, raw,
+            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw,
                   transparent, true);
       }
       else
       {
          for (x = first_x; x < end_x; x++)
-            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (texcoord + (uint32_t)x) & 0xFFu, v, textured, raw,
+            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw,
                   transparent, false);
       }
    }

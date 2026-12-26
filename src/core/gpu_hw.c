@@ -17,9 +17,9 @@ gpu_hw_state_t g_gpu_hw;
 /* The last step the depth buffer has for a command that checks the mask bit. */
 #define MAX_DEPTH_STEP 65534
 
-/* A rectangle is split where its texture repeats. */
+/* A rectangle is split where its texture repeats, and at 1x before the last texel of one that is flipped. */
 #define MAX_RECTANGLE_VERTICES \
-   (6u * (((MAX_PRIMITIVE_WIDTH + (TEXTURE_PAGE_WIDTH - 1u)) / TEXTURE_PAGE_WIDTH) + 1u) * \
+   (6u * 4u * (((MAX_PRIMITIVE_WIDTH + (TEXTURE_PAGE_WIDTH - 1u)) / TEXTURE_PAGE_WIDTH) + 1u) * \
     (((MAX_PRIMITIVE_HEIGHT + (TEXTURE_PAGE_HEIGHT - 1u)) / TEXTURE_PAGE_HEIGHT) + 1u))
 
 #define RECTS_INTERSECT(a, b) \
@@ -746,6 +746,43 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    }
 }
 
+/* A run of texels along one axis that stays within the page */
+typedef struct texture_span
+{
+   int32_t  count;
+   uint32_t low, high; /* the smallest and the largest texel */
+   uint32_t from, to;  /* the coordinates at its two edges */
+} texture_span_t;
+
+/* The next of at most length texels from *first, which moves on. Drawn larger, a pixel's texel is what its
+ * coordinate comes down to, so one that goes backwards starts one higher. At 1x the vertices are in the middle of
+ * pixels, and it is what the coordinate is: that cannot go below the page's first texel, which is a span of its own. */
+static texture_span_t next_span(uint32_t *first, int32_t length, bool flip)
+{
+   const bool     middle = g_gpu_hw.resolution_scale == 1;
+   texture_span_t span;
+
+   if (!flip)
+   {
+      span.count = MIN_OF(length, (int32_t)(TEXTURE_PAGE_WIDTH - *first));
+      span.low   = *first;
+      span.high  = span.low + (uint32_t)span.count - 1u;
+      span.from  = span.low;
+      span.to    = span.high + 1u;
+      *first     = 0;
+      return span;
+   }
+   span.count = MIN_OF(length, (int32_t)*first + 1);
+   if (middle && span.count > 1 && span.count > (int32_t)*first)
+      span.count--;
+   span.high = *first;
+   span.low  = span.high + 1u - (uint32_t)span.count;
+   span.from = middle ? span.high : span.high + 1u;
+   span.to   = (middle && span.low > 0) ? span.low - 1u : span.low;
+   *first    = (span.low - 1u) & 0xFFu;
+   return span;
+}
+
 static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
 {
    static const uint8_t sizes[4] = { 0, 1, 8, 16 };
@@ -757,7 +794,11 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
    int32_t        width    = sizes[GPU_RC_RECTANGLE_SIZE(rc)];
    int32_t        height   = width;
    int32_t        x, y;
-   uint32_t       top      = texcoord >> 8;
+   const bool     flip_x   = (rc & GPU_RC_TEXTURED) && (g_gpu.draw_mode.mode & GPU_DRAW_MODE_FLIP_X);
+   const bool     flip_y   = (rc & GPU_RC_TEXTURED) && (g_gpu.draw_mode.mode & GPU_DRAW_MODE_FLIP_Y);
+   /* The first texel; from right to left, that is an odd one. */
+   const uint32_t first_u  = (texcoord & 0xFFu) | (flip_x ? 1u : 0u);
+   uint32_t       first_v  = texcoord >> 8;
    gpu_rect_t     clip;
 
    if (width == 0)
@@ -773,34 +814,30 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
    /* The texture page repeats, so it is drawn in pieces that end where the page does. */
    for (y = 0; y < height;)
    {
-      const int32_t  rows   = MIN_OF(height - y, (int32_t)(TEXTURE_PAGE_HEIGHT - top));
-      const uint32_t bottom = top + (uint32_t)rows;
-      const float    y0     = (float)(pos_y + y);
-      const float    y1     = y0 + (float)rows;
-      uint32_t       left   = texcoord & 0xFFu;
+      const texture_span_t v     = next_span(&first_v, height - y, flip_y);
+      const float          y0    = (float)(pos_y + y);
+      const float          y1    = y0 + (float)v.count;
+      uint32_t             u_pos = first_u;
 
       for (x = 0; x < width;)
       {
-         const int32_t    columns = MIN_OF(width - x, (int32_t)(TEXTURE_PAGE_WIDTH - left));
-         const uint32_t   right   = left + (uint32_t)columns;
-         const float      x0      = (float)(pos_x + x);
-         const float      x1      = x0 + (float)columns;
-         const uint32_t   limits  = UV_LIMITS(left, top, right - 1u, bottom - 1u);
-         gpu_hw_vertex_t *v       = g_gpu_hw.next_vertex;
+         const texture_span_t u      = next_span(&u_pos, width - x, flip_x);
+         const float          x0     = (float)(pos_x + x);
+         const float          x1     = x0 + (float)u.count;
+         const uint32_t       limits = UV_LIMITS(u.low, v.low, u.high, v.high);
+         gpu_hw_vertex_t     *next   = g_gpu_hw.next_vertex;
 
-         SET_VERTEX(&v[0], x0, y0, depth, color, texpage, left, top, limits);
-         SET_VERTEX(&v[1], x1, y0, depth, color, texpage, right, top, limits);
-         SET_VERTEX(&v[2], x0, y1, depth, color, texpage, left, bottom, limits);
-         SET_VERTEX(&v[3], x0, y1, depth, color, texpage, left, bottom, limits);
-         SET_VERTEX(&v[4], x1, y0, depth, color, texpage, right, top, limits);
-         SET_VERTEX(&v[5], x1, y1, depth, color, texpage, right, bottom, limits);
-         g_gpu_hw.next_vertex = v + 6;
+         SET_VERTEX(&next[0], x0, y0, depth, color, texpage, u.from, v.from, limits);
+         SET_VERTEX(&next[1], x1, y0, depth, color, texpage, u.to, v.from, limits);
+         SET_VERTEX(&next[2], x0, y1, depth, color, texpage, u.from, v.to, limits);
+         SET_VERTEX(&next[3], x0, y1, depth, color, texpage, u.from, v.to, limits);
+         SET_VERTEX(&next[4], x1, y0, depth, color, texpage, u.to, v.from, limits);
+         SET_VERTEX(&next[5], x1, y1, depth, color, texpage, u.to, v.to, limits);
+         g_gpu_hw.next_vertex = next + 6;
 
-         x   += columns;
-         left = 0;
+         x += u.count;
       }
-      y  += rows;
-      top = 0;
+      y += v.count;
    }
 
    gpu_clip_to_drawing_area(&clip, pos_x, pos_y, pos_x + width, pos_y + height);

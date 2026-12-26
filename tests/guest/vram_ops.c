@@ -12,7 +12,11 @@
  * mode 2 over one without. RAM[4] is the checksum after them.
  *
  * Mode 3 is the random operations again, all in one small area, so each finds
- * the mask bits that others left. */
+ * the mask bits that others left.
+ *
+ * Mode 4 draws textured rectangles with their texture running either way in
+ * either direction, from every depth, many over the edges of the page and of
+ * the drawing area. RAM[4 + 4 * n] is the checksum after 64 of them. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -86,6 +90,38 @@ static void many_rectangles(u32 mask)
   RAM32(4) = checksum();
 }
 
+static void flipped_rectangles(void)
+{
+  u32 op, i;
+
+  /* a page of noise, whose texels are never 0, and a palette in it */
+  GP0(0xA0000000u);
+  GP0(XY(512, 0));
+  GP0(XY(256, 256));
+  for (i = 0; i < 256u * 256u / 2u; i++)
+    GP0((((rng() << 16) ^ rng()) & 0x7FFF7FFFu) | 0x00010001u);
+  GP0(0xE3000000u | (20u << 10) | 30u);
+  GP0(0xE4000000u | (400u << 10) | 480u);
+  for (op = 0; op < 8u; op++)
+  {
+    for (i = 0; i < 64u; i++)
+    {
+      static const u32 commands[4] = {0x65000000u, 0x6D000000u, 0x75000000u, 0x7D000000u};
+      const u32 depth = rng() % 3u;
+      const u32 size = rng() & 3u;
+      wait_status(0x04000000u);
+      GP0(0xE1000400u | ((rng() & 3u) << 12) | (depth << 7) | 8u);
+      GP0(commands[size]);
+      GP0(XY(rng() % 500u, rng() % 420u));
+      /* the CLUT is a row of the page */
+      GP0((((rng() & 255u) << 6 | (512u / 16u)) << 16) | (rng() & 0xFFFFu));
+      if (size == 0)
+        GP0(XY(1u + rng() % 300u, 1u + rng() % 280u));
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 void test_main(void)
 {
   u32 op, i;
@@ -101,6 +137,14 @@ void test_main(void)
   if (param_mode == 1 || param_mode == 2)
   {
     many_rectangles((param_mode == 1) ? 0x80008000u : 0u);
+    RAM32(0) = 0xC0FFEEu;
+    for (;;)
+    {
+    }
+  }
+  if (param_mode == 4)
+  {
+    flipped_rectangles();
     RAM32(0) = 0xC0FFEEu;
     for (;;)
     {

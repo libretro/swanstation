@@ -94,13 +94,15 @@ typedef enum
 } GPUTransparencyMode;
 
 /* GP0(E1h), and most of it in the second texture coordinate word of a polygon */
-#define GPU_DRAW_MODE_MASK              0x1FFFu
+#define GPU_DRAW_MODE_MASK              0x3FFFu
 #define GPU_DRAW_MODE_TEXTURE_PAGE_MASK 0x001Fu
 #define GPU_DRAW_MODE_POLYGON_MASK      0x09FFu
 #define GPU_DRAW_MODE_GPUSTAT_MASK      0x07FFu /* also in GPUSTAT, in the same place */
 #define GPU_DRAW_MODE_DITHER            (1u << 9)
 #define GPU_DRAW_MODE_DRAW_TO_DISPLAYED_FIELD (1u << 10)
 #define GPU_DRAW_MODE_TEXTURE_DISABLE   (1u << 11)
+#define GPU_DRAW_MODE_FLIP_X            (1u << 12) /* a rectangle's texture runs right to left */
+#define GPU_DRAW_MODE_FLIP_Y            (1u << 13) /* and bottom to top */
 #define GPU_DRAW_MODE_PAGE_X(mode)       (((uint32_t)(mode) & 15u) * 64u)
 #define GPU_DRAW_MODE_PAGE_Y(mode)       ((((uint32_t)(mode) >> 4) & 1u) * 256u)
 #define GPU_DRAW_MODE_TRANSPARENCY(mode) (((uint32_t)(mode) >> 5) & 3u)
