@@ -349,7 +349,9 @@ static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
             coeff = (int32_t)((uint32_t)val << 5);
          else
             coeff = (int32_t)((uint32_t)((val * scq) >> 3) << 4) + (val ? ((val < 0) ? 8 : -8) : 0);
-         blk[zigzag[s_current_coefficient]] = (int16_t)CLAMP(coeff, -0x4000, 0x3FFF);
+         /* Without a quantiser scale they come row by row, not in zigzag. */
+         blk[s_current_q_scale == 0 ? ((s_current_coefficient & 7u) << 3) | (s_current_coefficient >> 3)
+                                    : zigzag[s_current_coefficient]] = (int16_t)CLAMP(coeff, -0x4000, 0x3FFF);
       }
 
       if (s_current_coefficient >= 63)
