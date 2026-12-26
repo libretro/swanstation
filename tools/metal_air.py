@@ -999,16 +999,46 @@ PASSES = ("-sroa", "-instcombine", "-simplifycfg", "-gvn", "-instcombine",
           "-simplifycfg", "-dce", "-strip")
 
 
+def conversions(text):
+    """An integer made a float, or a float an integer, is a call to a function
+    of Metal's in the AIR of Apple's compiler, and never LLVM's instruction:
+    air.convert.f.v2f32.u.v2i32. LLVM is let have its own up to here, as it
+    works out those of constants."""
+    kinds    = {"sitofp": ("f", "s"), "uitofp": ("f", "u"),
+                "fptosi": ("s", "f"), "fptoui": ("u", "f")}
+    declares = {}
+    def short(kind):
+        m = re.match(r"(?:<(\d) x )?(float|i32)>?$", kind)
+        if not m:
+            fail("a conversion of " + kind)
+        return ("v" + m.group(1) if m.group(1) else "") \
+            + {"float": "f32", "i32": "i32"}[m.group(2)]
+    def call(m):
+        to, of = kinds[m.group(2)]
+        name   = "air.convert.%s.%s.%s.%s" % (to, short(m.group(5)), of,
+                                              short(m.group(3)))
+        declares[name] = "declare %s @%s(%s) nounwind readnone" % (
+            m.group(5), name, m.group(3))
+        return "%s = tail call %s @%s(%s %s) nounwind readnone" % (
+            m.group(1), m.group(5), name, m.group(3), m.group(4))
+    text = re.sub(r"^(  %\S+) = (sitofp|uitofp|fptosi|fptoui) "
+                  r"(<\d x \w+>|\w+) (.+) to (<\d x \w+>|\w+)$", call, text,
+                  flags=re.M)
+    if re.search(r"\b(sitofp|uitofp|fptosi|fptoui)\b", text):
+        fail("a conversion that is left\n" + text)
+    return text + "\n" + "\n".join(sorted(declares.values())) + "\n"
+
+
 def compile_module(text):
     """Bitcode and the text of what is in it"""
-    def opt(*options):
-        done = subprocess.run((os.environ["OPT"],) + PASSES + options,
-                              input=text.encode(), stdout=subprocess.PIPE)
+    def opt(source, *options):
+        done = subprocess.run((os.environ["OPT"],) + options,
+                              input=source.encode(), stdout=subprocess.PIPE)
         if done.returncode:
-            fail("LLVM does not take\n" + text)
+            fail("LLVM does not take\n" + source)
         return done.stdout
-    printed = opt("-S").decode()
-    code    = opt()
+    printed = conversions(opt(text, "-S", *PASSES).decode())
+    code    = opt(printed)
     if "@llvm." in printed or "alloca" in printed:
         fail("something LLVM's own is left\n" + printed)
     # For Apple's systems LLVM puts it in a wrapper of 16 byte units

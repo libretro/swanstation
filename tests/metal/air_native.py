@@ -124,6 +124,10 @@ def define_air(name, result, args):
                 % (result, llvm, ", ".join("%s %s" % a for a in zip(args, names)),
                    result)
                 + "declare %s @%s(%s)\n" % (result, llvm, ", ".join(args)))
+    m = re.match(r"air\.convert\.([fsu])\.(?:v\d)?[fi]32\.([fsu])\.(?:v\d)?[fi]32$", name)
+    if m and "f" in m.groups() and m.group(1) != m.group(2):
+        how = {"fs": "sitofp", "fu": "uitofp", "sf": "fptosi", "uf": "fptoui"}[m.group(1) + m.group(2)]
+        return head + "  %%r = %s %s %%a0 to %s\n  ret %s %%r\n}\n" % (how, args[0], result, result)
     if name == "air.sample_texture_2d.v4f32":
         # texture, sampler, where, an offset?, the offset, a level?, level
         # or bias
