@@ -34,6 +34,7 @@ struct gl_loader_extension
 static const struct gl_loader_extension gl_loader_extensions[] = {
    GL_LOADER_EXTENSION(ARB_blend_func_extended),
    GL_LOADER_EXTENSION(ARB_buffer_storage),
+   GL_LOADER_EXTENSION(ARB_clip_control),
    GL_LOADER_EXTENSION(ARB_explicit_attrib_location),
    GL_LOADER_EXTENSION(ARB_explicit_uniform_location),
    GL_LOADER_EXTENSION(ARB_get_program_binary),
@@ -44,6 +45,7 @@ static const struct gl_loader_extension gl_loader_extensions[] = {
    GL_LOADER_EXTENSION(ARB_uniform_buffer_object),
    GL_LOADER_EXTENSION(EXT_blend_func_extended),
    GL_LOADER_EXTENSION(EXT_buffer_storage),
+   GL_LOADER_EXTENSION(EXT_clip_control),
    GL_LOADER_EXTENSION(EXT_copy_image),
    GL_LOADER_EXTENSION(KHR_debug),
    GL_LOADER_EXTENSION(OES_copy_image)
@@ -120,6 +122,7 @@ bool gl_loader_init(rglgen_proc_address_t proc, bool gles)
       gl_caps.version_4_0 = version >= 40;
       gl_caps.version_4_3 = version >= 43;
       gl_caps.version_4_4 = version >= 44;
+      gl_caps.version_4_5 = version >= 45;
    }
 
    if (major >= 3 && glGetStringi)

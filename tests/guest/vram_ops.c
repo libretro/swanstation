@@ -16,7 +16,12 @@
  *
  * Mode 4 draws textured rectangles with their texture running either way in
  * either direction, from every depth, many over the edges of the page and of
- * the drawing area. RAM[4 + 4 * n] is the checksum after 64 of them. */
+ * the drawing area. RAM[4 + 4 * n] is the checksum after 64 of them.
+ *
+ * Mode 5 draws dithered triangles of one colour each, of any slope, whose
+ * edges go through the middle of many pixels: those on the left and at the
+ * top are in, and the others are not. RAM[4 + 4 * n] is the checksum after
+ * 32 of them. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -122,6 +127,32 @@ static void flipped_rectangles(void)
   }
 }
 
+static void dithered_triangles(void)
+{
+  u32 op, i, k;
+
+  GP0(0xE1000600u);
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    /* Smaller ones have more of their pixels on an edge. */
+    const u32 mask = (op & 1u) ? 255u : 31u;
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 colour = rng() & 0xFFFFFFu;
+      const u32 x = rng() % 700u, y = rng() & 255u;
+      wait_status(0x04000000u);
+      GP0(0x30000000u | colour);
+      for (k = 0; k < 3u; k++)
+      {
+        if (k)
+          GP0(colour);
+        GP0(XY(x + (rng() & mask), y + (rng() & mask)));
+      }
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 void test_main(void)
 {
   u32 op, i;
@@ -142,9 +173,12 @@ void test_main(void)
     {
     }
   }
-  if (param_mode == 4)
+  if (param_mode == 4 || param_mode == 5)
   {
-    flipped_rectangles();
+    if (param_mode == 4)
+      flipped_rectangles();
+    else
+      dithered_triangles();
     RAM32(0) = 0xC0FFEEu;
     for (;;)
     {

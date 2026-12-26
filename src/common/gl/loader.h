@@ -25,12 +25,14 @@ struct gl_loader_caps
    bool version_4_0;
    bool version_4_3;
    bool version_4_4;
+   bool version_4_5;
    bool es_version_2_0;
    bool es_version_3_0;
    bool es_version_3_1;
    bool es_version_3_2;
    bool ARB_blend_func_extended;
    bool ARB_buffer_storage;
+   bool ARB_clip_control;
    bool ARB_explicit_attrib_location;
    bool ARB_explicit_uniform_location;
    bool ARB_get_program_binary;
@@ -41,12 +43,23 @@ struct gl_loader_caps
    bool ARB_uniform_buffer_object;
    bool EXT_blend_func_extended;
    bool EXT_buffer_storage;
+   bool EXT_clip_control;
    bool EXT_copy_image;
    bool KHR_debug;
    bool OES_copy_image;
 };
 
 extern struct gl_loader_caps gl_caps;
+
+#ifndef GL_LOWER_LEFT
+#define GL_LOWER_LEFT 0x8CA1
+#endif
+#ifndef GL_UPPER_LEFT
+#define GL_UPPER_LEFT 0x8CA2
+#endif
+#ifndef GL_NEGATIVE_ONE_TO_ONE
+#define GL_NEGATIVE_ONE_TO_ONE 0x935E
+#endif
 
 /* Resolves every entry point through @proc and reads the context's
  * capabilities; the context must be current. @gles says which kind it
@@ -78,6 +91,8 @@ bool gl_loader_init(rglgen_proc_address_t proc, bool gles);
    X(void,            Viewport,      (GLint x, GLint y, GLsizei width, GLsizei height)) \
    X(void,            BindFragDataLocationIndexedEXT, (GLuint program, GLuint colorNumber, GLuint index, const GLchar *name)) \
    X(void,            BufferStorageEXT, (GLenum target, GLsizeiptr size, const void *data, GLbitfield flags)) \
+   X(void,            ClipControl,   (GLenum origin, GLenum depth)) \
+   X(void,            ClipControlEXT, (GLenum origin, GLenum depth)) \
    X(void,            CopyImageSubDataEXT, (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth)) \
    X(void,            CopyImageSubDataOES, (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth)) \
    X(void,            DebugMessageCallbackKHR, (RGLGENGLDEBUGPROC callback, const void *userParam))
@@ -110,6 +125,8 @@ GL_LOADER_ENTRY_POINTS(GL_LOADER_DECLARE)
 #define glViewport                       gl_loader_Viewport
 #define glBindFragDataLocationIndexedEXT gl_loader_BindFragDataLocationIndexedEXT
 #define glBufferStorageEXT               gl_loader_BufferStorageEXT
+#define glClipControl                    gl_loader_ClipControl
+#define glClipControlEXT                 gl_loader_ClipControlEXT
 #define glCopyImageSubDataEXT            gl_loader_CopyImageSubDataEXT
 #define glCopyImageSubDataOES            gl_loader_CopyImageSubDataOES
 #define glDebugMessageCallbackKHR        gl_loader_DebugMessageCallbackKHR

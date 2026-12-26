@@ -37,6 +37,8 @@ static struct
 {
    bool               gles;
    bool               binding_layout;
+   bool               have_clip_origin;
+   bool               clip_origin;   /* batches' is what is set */
    upload_mode_t      upload_mode;
    uint32_t           upload_buffer_size;
    uint32_t           uniform_alignment;
@@ -129,8 +131,22 @@ static void set_clear_depth(float depth)
       glClearDepth(depth);
 }
 
+/* Batches have their own, see gl_shaders_have_clip_origin. */
+static void set_clip_origin(bool batch)
+{
+   const GLenum origin = batch ? GL_UPPER_LEFT : GL_LOWER_LEFT;
+   if (!s_gl.have_clip_origin || s_gl.clip_origin == batch)
+      return;
+   s_gl.clip_origin = batch;
+   if (s_gl.gles)
+      glClipControlEXT(origin, GL_NEGATIVE_ONE_TO_ONE);
+   else
+      glClipControl(origin, GL_NEGATIVE_ONE_TO_ONE);
+}
+
 static void reset_api_state(void)
 {
+   set_clip_origin(false);
    glEnable(GL_CULL_FACE);
    glDisable(GL_SCISSOR_TEST);
    glDisable(GL_BLEND);
@@ -171,6 +187,7 @@ static void upload_uniforms(const void *uniforms, uint32_t size)
 /* Draws over the viewport. */
 static void draw_screen(void)
 {
+   set_clip_origin(false);
    glBindVertexArray(s_gl.empty_vertex_array);
    glDrawArrays(GL_TRIANGLES, 0, 3);
 }
@@ -499,6 +516,7 @@ static void destroy(void)
    if (host_display_renderer(g_gpu.display) != GPU_RENDERER_HARDWARE_OPENGL)
       return;
 
+   set_clip_origin(false);
    glUseProgram(0);
    gl_program_forget();
    delete_batch_programs();
@@ -946,6 +964,7 @@ static void draw_batch(gpu_hw_render_mode_t mode, uint32_t base_vertex, uint32_t
       set_blending();
    }
    set_batch_depth_func();
+   set_clip_origin(true);
    glDrawArrays(GL_TRIANGLES, (GLint)base_vertex, (GLsizei)count);
 }
 
@@ -1115,6 +1134,7 @@ static bool initialize(void)
    }
    s_gl.gles              = host_display_opengl_is_gles(g_gpu.display);
    s_gl.binding_layout    = gl_shaders_have_binding_layout();
+   s_gl.have_clip_origin  = gl_shaders_have_clip_origin();
    s_gl.transparency_mode = GPU_TRANSPARENCY_MODE_DISABLED;
    if (!is_supported())
    {

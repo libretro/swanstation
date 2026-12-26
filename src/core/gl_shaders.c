@@ -73,14 +73,19 @@ static const char s_common[] =
    "  return float4(float(r) / 31.0, float(g) / 31.0, float(b) / 31.0, float(a));\n"
    "}\n";
 
+/* Without glClipControl, a pixel whose middle is on an edge comes out right, for all but the flattest of edges,
+ * where everything is a little higher and, by more, to the left. */
 static const char s_position_epsilon[] =
    "  #ifdef DRIVER_V3D\n"
    "    CONSTANT float POS_EPSILON = 0.0001;\n"
+   "    CONSTANT float POS_EPSILON_X = 0.0001;\n"
    "  #else\n"
    "    #ifdef DRIVER_POWERVR\n"
    "      CONSTANT float POS_EPSILON = 0.001;\n"
+   "      CONSTANT float POS_EPSILON_X = 0.0;\n"
    "    #else\n"
    "      CONSTANT float POS_EPSILON = 0.00001;\n"
+   "      CONSTANT float POS_EPSILON_X = 0.00004;\n"
    "    #endif\n"
    "  #endif\n";
 
@@ -89,7 +94,12 @@ static const char s_batch_vertex_main[] =
    "  float vertex_offset = (RESOLUTION_SCALE == 1u) ? 0.5 : 0.0;\n"
    "  float pos_x = ((a_pos.x + vertex_offset) / 512.0) - 1.0;\n"
    "  float pos_y = ((a_pos.y + vertex_offset) / -256.0) + 1.0;\n"
-   "  pos_y += POS_EPSILON;\n"
+   "  #if CLIP_ORIGIN\n"
+   "    pos_y = -pos_y;\n"
+   "  #else\n"
+   "    pos_x -= POS_EPSILON_X;\n"
+   "    pos_y += POS_EPSILON;\n"
+   "  #endif\n"
    "  float pos_z = (u_pgxp_depth != 0u) ? a_pos.w : a_pos.z;\n"
    "  float pos_w = a_pos.w;\n"
    "  pos_z = (pos_z * 2.0) - 1.0;\n"
@@ -449,6 +459,7 @@ static const char s_batch_functions[] =
    "uint3 ApplyDithering(uint2 coord, uint3 icol)\n"
    "{\n"
    "  uint2 fc;\n"
+   "  coord.y = fixYCoord(coord.y);\n"
    "  if (u_scaled_dithering != 0u)\n"
    "    fc = coord & uint2(3u, 3u);\n"
    "  else\n"
@@ -1066,6 +1077,12 @@ static unsigned parse_version(const char *string)
    return (end == string) ? 0 : (unsigned)(major * 100 + minor);
 }
 
+bool gl_shaders_have_clip_origin(void)
+{
+   return ((gl_caps.version_4_5 || gl_caps.ARB_clip_control) && glClipControl)
+      || (gl_caps.EXT_clip_control && glClipControlEXT);
+}
+
 void gl_shaders_initialize(bool gles)
 {
    const char *vendor   = (const char*)glGetString(GL_VENDOR);
@@ -1148,9 +1165,11 @@ void gl_shader_batch_vertex(gl_shader_text_t *text, bool textured)
 
    begin(text);
    add_define(text, "TEXTURED", textured);
+   add_define(text, "CLIP_ORIGIN", gl_shaders_have_clip_origin());
    add_uniforms(text, BATCH_UNIFORMS);
    add_common(text, true);
-   ADD_LITERAL(text, s_position_epsilon);
+   if (!gl_shaders_have_clip_origin())
+      ADD_LITERAL(text, s_position_epsilon);
    for (i = 0; i < count; i++)
    {
       if (s_dialect.binding_layout)

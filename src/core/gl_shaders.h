@@ -19,6 +19,10 @@ typedef struct gl_shader_text
    uint32_t capacity;
 } gl_shader_text_t;
 
+/* Whether batches are drawn with glClipControl's upper left origin. VRAM is upside down, and this has the
+ * pixels on the left and top edges of a primitive as the console has them be in it, not those at the bottom. */
+bool gl_shaders_have_clip_origin(void);
+
 /* In a context that is current. */
 void gl_shaders_initialize(bool gles);
 void gl_shader_text_free(gl_shader_text_t *text);
