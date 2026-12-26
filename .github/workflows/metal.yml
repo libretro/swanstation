@@ -114,7 +114,7 @@ jobs:
           # What went wrong, where it is read without the log: the end of the
           # output as an annotation on the run's page.
           if [ "$rc" != 0 ]; then
-            echo "::error title=mac_check, exit $rc::$(tail -n 60 mac_check.txt | cut -c1-240 \
+            echo "::error title=mac_check, exit $rc::$(tail -n 60 mac_check.txt | cut -c1-400 | tail -c 3800 \
               | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
           fi
           exit "$rc"
