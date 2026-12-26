@@ -1,79 +1,54 @@
-#pragma once
-#include "../types.h"
-#include "../windows_headers.h"
-#include "descriptor_heap_manager.h"
-#include <d3d12.h>
-#include <wrl/client.h>
+#ifndef SWANSTATION_D3D12_TEXTURE_H
+#define SWANSTATION_D3D12_TEXTURE_H
 
-namespace D3D12 {
+#include "context.h"
 
-class StreamBuffer;
+RETRO_BEGIN_DECLS
 
-class Texture final
+/* What a texture is for besides being copied */
+#define D3D12_TEXTURE_SAMPLED      (1u << 0)
+#define D3D12_TEXTURE_COLOR_TARGET (1u << 1) /* starts out as one */
+#define D3D12_TEXTURE_DEPTH_TARGET (1u << 2) /* the same */
+#define D3D12_TEXTURE_OPAQUE       (1u << 3) /* it is cleared to black, others to nothing */
+
+typedef struct d3d12_texture
 {
-public:
-  template<typename T>
-  using ComPtr = Microsoft::WRL::ComPtr<T>;
+   ID3D12Resource       *resource; /* NULL for none */
+   d3d12_descriptor_t    srv;
+   d3d12_descriptor_t    target;   /* a colour or a depth one */
+   uint32_t              width;
+   uint32_t              height;
+   uint32_t              levels;
+   uint32_t              samples;
+   uint32_t              usage;
+   DXGI_FORMAT           format;
+   D3D12_RESOURCE_STATES state;
+} d3d12_texture_t;
 
-  Texture();
-  Texture(ID3D12Resource* resource, D3D12_RESOURCE_STATES state);
-  Texture(Texture&& texture);
-  Texture(const Texture&) = delete;
-  ~Texture();
+/* In place of what there was, only if it works. */
+bool d3d12_texture_create(d3d12_texture_t *texture, uint32_t width, uint32_t height, uint32_t levels,
+      uint32_t samples, DXGI_FORMAT format, uint32_t usage);
+/* None is fine. in_use: what was recorded has something to do with it still. */
+void d3d12_texture_destroy(d3d12_texture_t *texture, bool in_use);
 
-  ALWAYS_INLINE ID3D12Resource* GetResource() const { return m_resource.Get(); }
-  ALWAYS_INLINE const DescriptorHandle& GetSRVDescriptor() const { return m_srv_descriptor; }
-  ALWAYS_INLINE const DescriptorHandle& GetRTVOrDSVDescriptor() const { return m_rtv_or_dsv_descriptor; }
-  ALWAYS_INLINE D3D12_RESOURCE_STATES GetState() const { return m_state; }
+void d3d12_texture_transition(d3d12_texture_t *texture, D3D12_RESOURCE_STATES state);
+/* A view of levels of it, or of one to draw to */
+void d3d12_texture_view(const d3d12_texture_t *texture, uint32_t first_level, uint32_t levels,
+      const d3d12_descriptor_t *descriptor);
+void d3d12_texture_target_view(const d3d12_texture_t *texture, uint32_t level, const d3d12_descriptor_t *descriptor);
 
-  ALWAYS_INLINE uint32_t GetWidth() const { return m_width; }
-  ALWAYS_INLINE uint32_t GetHeight() const { return m_height; }
-  ALWAYS_INLINE uint32_t GetSamples() const { return m_samples; }
-  ALWAYS_INLINE DXGI_FORMAT GetFormat() const { return m_format; }
-  ALWAYS_INLINE bool IsMultisampled() const { return m_samples > 1; }
+/* Between the first levels. Both have the state for it. */
+void d3d12_texture_copy(const d3d12_texture_t *from, uint32_t from_x, uint32_t from_y, const d3d12_texture_t *to,
+      uint32_t to_x, uint32_t to_y, uint32_t width, uint32_t height);
+/* How far apart lines are in a buffer that goes to a texture or comes from one */
+#define D3D12_BUFFER_PITCH(width, pixel_size) (((width) * (pixel_size) + 255u) & ~255u)
+#define D3D12_BUFFER_ALIGNMENT                512u /* and where they can start */
+/* The top left part, which leaves the texture ready to be copied to or from */
+void d3d12_texture_upload(d3d12_texture_t *texture, ID3D12Resource *buffer, uint32_t offset, uint32_t width,
+      uint32_t height, uint32_t pitch);
+void d3d12_texture_download(d3d12_texture_t *texture, ID3D12Resource *buffer, uint32_t width, uint32_t height,
+      uint32_t pitch);
 
-  ALWAYS_INLINE operator ID3D12Resource*() const { return m_resource.Get(); }
-  ALWAYS_INLINE operator bool() const { return static_cast<bool>(m_resource); }
+RETRO_END_DECLS
 
-  bool Create(uint32_t width, uint32_t height, uint32_t samples, DXGI_FORMAT format, DXGI_FORMAT srv_format, DXGI_FORMAT rtv_format,
-              DXGI_FORMAT dsv_format, D3D12_RESOURCE_FLAGS flags);
-
-  D3D12_RESOURCE_DESC GetDesc() const;
-
-  void Destroy(bool defer = true);
-
-  void TransitionToState(D3D12_RESOURCE_STATES state) const;
-
-  Texture& operator=(const Texture&) = delete;
-  Texture& operator=(Texture&& texture);
-
-  bool BeginStreamUpdate(uint32_t x, uint32_t y, uint32_t width, uint32_t height, void** out_data, uint32_t* out_data_pitch);
-  void EndStreamUpdate(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-
-  bool LoadData(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, uint32_t pitch);
-
-  static void CopyToUploadBuffer(const void* src_data, uint32_t src_pitch, uint32_t height, void* dst_data, uint32_t dst_pitch);
-  void CopyFromBuffer(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t pitch, ID3D12Resource* buffer, uint32_t buffer_offset);
-
-private:
-  static bool CreateSRVDescriptor(ID3D12Resource* resource, DXGI_FORMAT format, bool multisampled,
-                                  DescriptorHandle* dh);
-  static bool CreateRTVDescriptor(ID3D12Resource* resource, DXGI_FORMAT format, bool multisampled,
-                                  DescriptorHandle* dh);
-  static bool CreateDSVDescriptor(ID3D12Resource* resource, DXGI_FORMAT format, bool multisampled,
-                                  DescriptorHandle* dh);
-
-  ComPtr<ID3D12Resource> m_resource;
-  DescriptorHandle m_srv_descriptor = {};
-  DescriptorHandle m_rtv_or_dsv_descriptor = {};
-  uint32_t m_width = 0;
-  uint32_t m_height = 0;
-  uint32_t m_samples = 0;
-  DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
-
-  mutable D3D12_RESOURCE_STATES m_state = D3D12_RESOURCE_STATE_COMMON;
-
-  bool m_is_depth_view = false;
-};
-
-} // namespace D3D12
+#endif

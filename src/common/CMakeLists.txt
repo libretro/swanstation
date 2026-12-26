@@ -10,7 +10,6 @@ add_library(common
   cd_image_ppf.c
   cd_xa.c
   cd_xa.h
-  dimensional_array.h
   fifo.h
   file_view.c
   file_view.h
@@ -30,7 +29,6 @@ add_library(common
   jit_code_buffer.c
   jit_code_buffer.h
   log.c
-  lockfree.h
   log.h
   memory_arena.c
   memory_arena.h
@@ -39,7 +37,6 @@ add_library(common
   switch_host.c
   switch_host.h
   platform.h
-  rectangle.h
   state_wrapper.c
   state_wrapper.h
   thread_priority.c
@@ -65,38 +62,22 @@ target_compile_definitions(common PRIVATE -D__LIBRETRO__)
 
 if(WIN32)
   target_sources(common PRIVATE
-    d3d11/shader_compiler.cpp
-    d3d11/shader_compiler.h
-    d3d11/staging_texture.cpp
-    d3d11/staging_texture.h
-    d3d11/stream_buffer.cpp
-    d3d11/stream_buffer.h
-    d3d11/texture.cpp
-    d3d11/texture.h
-    d3d_common/embedded_shaders.cpp
+    d3d11/context.c
+    d3d11/context.h
+    d3d_common/embedded_shaders.c
     d3d_common/embedded_shaders.h
-    display.hlsl.h
     windows_headers.h
   )
   if(USE_D3D12)
     target_sources(common PRIVATE
-      d3d12/context.cpp
+      d3d12/context.c
       d3d12/context.h
-      d3d12/descriptor_heap_manager.cpp
-      d3d12/descriptor_heap_manager.h
-      d3d12/shader_cache.cpp
-      d3d12/shader_cache.h
-      d3d12/staging_texture.cpp
-      d3d12/staging_texture.h
-      d3d12/stream_buffer.cpp
-      d3d12/stream_buffer.h
-      d3d12/texture.cpp
+      d3d12/pipeline.c
+      d3d12/pipeline.h
+      d3d12/texture.c
       d3d12/texture.h
-      d3d12/util.cpp
-      d3d12/util.h
     )
   endif()
-
 endif()
 
 if(HAVE_METAL)

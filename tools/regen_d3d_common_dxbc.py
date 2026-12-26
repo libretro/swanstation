@@ -40,10 +40,8 @@ INC_DIR = REPO_ROOT / "src" / "common" / "d3d_common" / "embedded_dxbc"
 
 # Map HLSL filename suffix to (fxc target prefix, identifier suffix). The
 # first element is what we pass to fxc /T (e.g. "ps_5_0"); the second is the
-# C++ identifier tail (e.g. k_<stem>_ps). Anything not in this table is
-# skipped with a warning. Shader Model 5.0 matches the runtime baseline of
-# D3D_FEATURE_LEVEL_11_0 which the D3D12 backend targets via the shared
-# D3D11::ShaderCompiler path; see src/common/d3d11/shader_compiler.cpp.
+# identifier tail (e.g. k_<stem>_ps). Anything not in this table is skipped
+# with a warning. Shader Model 5.0 is what D3D_FEATURE_LEVEL_11_0 has.
 STAGE_FROM_SUFFIX = {
     ".vs.hlsl": ("vs_5_0", "vs"),
     ".ps.hlsl": ("ps_5_0", "ps"),
@@ -52,10 +50,9 @@ STAGE_FROM_SUFFIX = {
 }
 
 # Templates: shader sources that produce more than one .inc output, each
-# with a different combination of /D preprocessor defines. Index ordering
-# here MUST match the helper in src/common/d3d_common/embedded_shaders.cpp that
-# picks the right blob at runtime - if you add a variant here, add the
-# matching entry there too.
+# with a different combination of /D preprocessor defines. If you add a
+# variant here, add it to its table in
+# src/common/d3d_common/embedded_shaders.c too.
 #
 # For each entry: filename -> [(variant_suffix, [/D defines]), ...]
 #
@@ -83,9 +80,7 @@ TEMPLATE_VARIANTS = {
     # (PGXP_DEPTH, WRAPPED, INTERLACED) = 8 blobs. Variant suffix
     # encodes the three flags as p{0,1}w{0,1}i{0,1} so the
     # alphabetical ordering of the .inc files matches the natural
-    # nested-loop iteration order; the embedded_shaders.{h,cpp}
-    # extern declarations and the GetVRAMFillPipeline call site
-    # mirror this naming convention.
+    # nested-loop iteration order.
     "vram_fill.ps.hlsl": [
         ("p0w0i0", ["PGXP_DEPTH=0", "WRAPPED=0", "INTERLACED=0"]),
         ("p0w0i1", ["PGXP_DEPTH=0", "WRAPPED=0", "INTERLACED=1"]),
@@ -135,10 +130,8 @@ TEMPLATE_VARIANTS = {
     #   i=2 (SeparateFields):    (1, 0)
     # MULTISAMPLES is padded to 2 digits in the suffix so
     # alphabetical sort of .inc filenames matches the natural
-    # nested-loop iteration order. Runtime selection in
-    # GetDisplayPipeline uses two arrays (k_display_d0 and
-    # k_display_d1) so the chroma dimension is genuinely
-    # absent on the d=0 path rather than indexed-and-ignored.
+    # nested-loop iteration order. There is no chroma to smooth
+    # with d=0.
     "display.ps.hlsl": [
         ("d0i0c0m01", ["DEPTH_24BIT=0", "INTERLACED=0", "INTERLEAVED=0", "SMOOTH_CHROMA=0", "MULTISAMPLES=1"]),
         ("d0i0c0m02", ["DEPTH_24BIT=0", "INTERLACED=0", "INTERLEAVED=0", "SMOOTH_CHROMA=0", "MULTISAMPLES=2"]),
@@ -219,7 +212,7 @@ TEMPLATE_VARIANTS = {
     #
     # Variant suffix: d{0,1}_{none,centroid,sample}_p{0,1}.
     # Alphabetical sort matches the natural nested-loop iteration
-    # order in the matching helper at embedded_shaders.cpp.
+    # order.
     # batch_vertex_vs: the batch vertex shader, shared by both D3D
     # backends. 1 axis (TEXTURED) = 2 blobs. TEXTURED adds the
     # a_texcoord/a_texpage/a_uv_limits inputs + v_tex0/v_texpage/
@@ -231,8 +224,7 @@ TEMPLATE_VARIANTS = {
     # VS DXBC for every interp/persp permutation (verified by hashing).
     # The matching interp axes live on the FS templates only.
     #
-    # Variant suffix: untextured / textured. Picker at
-    # embedded_shaders.cpp indexes [textured].
+    # Variant suffix: untextured / textured.
     "batch_vertex.vs.hlsl": [
         ("untextured", []),
         ("textured",   ["TEXTURED=1"]),
@@ -284,7 +276,7 @@ TEMPLATE_VARIANTS = {
     # m_multisamples; MSAA only affects the interp qualifier which
     # the INTERP_* axes already cover.
     #
-    # Variant suffix: pXrY_d{0,1}_{none,centroid,sample}_n{0,1}
+    # Variant suffix: pXrY_d{0,1}_{none,centroid,sample}_n{0,1}_b0
     # where:
     #   pX: palette mode (X = 4 for Palette4Bit, 8 for Palette8Bit,
     #                     0 for non-palette / Direct16Bit)
@@ -292,80 +284,64 @@ TEMPLATE_VARIANTS = {
     #   dZ: USE_DUAL_SOURCE bit (Z = 0 or 1)
     #   nW: NOPERSP bit (W = 0 or 1)
     # Alphabetical sort matches the natural nested-loop iteration
-    # order in the matching helper at gpu_hw_d3d12.cpp.
+    # order. There is no n1 for raw textures (r1): they take no
+    # colour, so it comes to the same as n0. The _b0 at the end is
+    # there for the table's sake, as for the filters below.
     "batch_textured_nearest.ps.hlsl": [
-        ("p0r0_d0_none_n0", []),
-        ("p0r0_d0_none_n1", ["NOPERSP=1"]),
-        ("p0r0_d0_centroid_n0", ["INTERP_CENTROID=1"]),
-        ("p0r0_d0_centroid_n1", ["INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r0_d0_sample_n0", ["INTERP_SAMPLE=1"]),
-        ("p0r0_d0_sample_n1", ["INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r0_d1_none_n0", ["USE_DUAL_SOURCE=1"]),
-        ("p0r0_d1_none_n1", ["USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p0r0_d1_centroid_n0", ["USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p0r0_d1_centroid_n1", ["USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r0_d1_sample_n0", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p0r0_d1_sample_n1", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d0_none_n0", ["RAW_TEXTURE=1"]),
-        ("p0r1_d0_none_n1", ["RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p0r1_d0_centroid_n0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
-        ("p0r1_d0_centroid_n1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d0_sample_n0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
-        ("p0r1_d0_sample_n1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d1_none_n0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
-        ("p0r1_d1_none_n1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p0r1_d1_centroid_n0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p0r1_d1_centroid_n1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d1_sample_n0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p0r1_d1_sample_n1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r0_d0_none_n0", ["PALETTE_4_BIT=1"]),
-        ("p4r0_d0_none_n1", ["PALETTE_4_BIT=1", "NOPERSP=1"]),
-        ("p4r0_d0_centroid_n0", ["PALETTE_4_BIT=1", "INTERP_CENTROID=1"]),
-        ("p4r0_d0_centroid_n1", ["PALETTE_4_BIT=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r0_d0_sample_n0", ["PALETTE_4_BIT=1", "INTERP_SAMPLE=1"]),
-        ("p4r0_d0_sample_n1", ["PALETTE_4_BIT=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r0_d1_none_n0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1"]),
-        ("p4r0_d1_none_n1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p4r0_d1_centroid_n0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p4r0_d1_centroid_n1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r0_d1_sample_n0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p4r0_d1_sample_n1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d0_none_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1"]),
-        ("p4r1_d0_none_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p4r1_d0_centroid_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
-        ("p4r1_d0_centroid_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d0_sample_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
-        ("p4r1_d0_sample_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d1_none_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
-        ("p4r1_d1_none_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p4r1_d1_centroid_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p4r1_d1_centroid_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d1_sample_n0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p4r1_d1_sample_n1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r0_d0_none_n0", ["PALETTE_8_BIT=1"]),
-        ("p8r0_d0_none_n1", ["PALETTE_8_BIT=1", "NOPERSP=1"]),
-        ("p8r0_d0_centroid_n0", ["PALETTE_8_BIT=1", "INTERP_CENTROID=1"]),
-        ("p8r0_d0_centroid_n1", ["PALETTE_8_BIT=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r0_d0_sample_n0", ["PALETTE_8_BIT=1", "INTERP_SAMPLE=1"]),
-        ("p8r0_d0_sample_n1", ["PALETTE_8_BIT=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r0_d1_none_n0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1"]),
-        ("p8r0_d1_none_n1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p8r0_d1_centroid_n0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p8r0_d1_centroid_n1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r0_d1_sample_n0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p8r0_d1_sample_n1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d0_none_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1"]),
-        ("p8r1_d0_none_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p8r1_d0_centroid_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
-        ("p8r1_d0_centroid_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d0_sample_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
-        ("p8r1_d0_sample_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d1_none_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
-        ("p8r1_d1_none_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p8r1_d1_centroid_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
-        ("p8r1_d1_centroid_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d1_sample_n0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
-        ("p8r1_d1_sample_n1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p0r0_d0_none_n0_b0", []),
+        ("p0r0_d0_none_n1_b0", ["NOPERSP=1"]),
+        ("p0r0_d0_centroid_n0_b0", ["INTERP_CENTROID=1"]),
+        ("p0r0_d0_centroid_n1_b0", ["INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p0r0_d0_sample_n0_b0", ["INTERP_SAMPLE=1"]),
+        ("p0r0_d0_sample_n1_b0", ["INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p0r0_d1_none_n0_b0", ["USE_DUAL_SOURCE=1"]),
+        ("p0r0_d1_none_n1_b0", ["USE_DUAL_SOURCE=1", "NOPERSP=1"]),
+        ("p0r0_d1_centroid_n0_b0", ["USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p0r0_d1_centroid_n1_b0", ["USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p0r0_d1_sample_n0_b0", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
+        ("p0r0_d1_sample_n1_b0", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p0r1_d0_none_n0_b0", ["RAW_TEXTURE=1"]),
+        ("p0r1_d0_centroid_n0_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
+        ("p0r1_d0_sample_n0_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
+        ("p0r1_d1_none_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
+        ("p0r1_d1_centroid_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p0r1_d1_sample_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
+        ("p4r0_d0_none_n0_b0", ["PALETTE_4_BIT=1"]),
+        ("p4r0_d0_none_n1_b0", ["PALETTE_4_BIT=1", "NOPERSP=1"]),
+        ("p4r0_d0_centroid_n0_b0", ["PALETTE_4_BIT=1", "INTERP_CENTROID=1"]),
+        ("p4r0_d0_centroid_n1_b0", ["PALETTE_4_BIT=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p4r0_d0_sample_n0_b0", ["PALETTE_4_BIT=1", "INTERP_SAMPLE=1"]),
+        ("p4r0_d0_sample_n1_b0", ["PALETTE_4_BIT=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p4r0_d1_none_n0_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1"]),
+        ("p4r0_d1_none_n1_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
+        ("p4r0_d1_centroid_n0_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p4r0_d1_centroid_n1_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p4r0_d1_sample_n0_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
+        ("p4r0_d1_sample_n1_b0", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p4r1_d0_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1"]),
+        ("p4r1_d0_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
+        ("p4r1_d0_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
+        ("p4r1_d1_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
+        ("p4r1_d1_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p4r1_d1_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
+        ("p8r0_d0_none_n0_b0", ["PALETTE_8_BIT=1"]),
+        ("p8r0_d0_none_n1_b0", ["PALETTE_8_BIT=1", "NOPERSP=1"]),
+        ("p8r0_d0_centroid_n0_b0", ["PALETTE_8_BIT=1", "INTERP_CENTROID=1"]),
+        ("p8r0_d0_centroid_n1_b0", ["PALETTE_8_BIT=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p8r0_d0_sample_n0_b0", ["PALETTE_8_BIT=1", "INTERP_SAMPLE=1"]),
+        ("p8r0_d0_sample_n1_b0", ["PALETTE_8_BIT=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p8r0_d1_none_n0_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1"]),
+        ("p8r0_d1_none_n1_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
+        ("p8r0_d1_centroid_n0_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p8r0_d1_centroid_n1_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
+        ("p8r0_d1_sample_n0_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
+        ("p8r0_d1_sample_n1_b0", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
+        ("p8r1_d0_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1"]),
+        ("p8r1_d0_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
+        ("p8r1_d0_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
+        ("p8r1_d1_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
+        ("p8r1_d1_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
+        ("p8r1_d1_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
     ],
 
     # batch_textured_bilinear_ps: third batch FS pre-bake template.
@@ -422,28 +398,16 @@ TEMPLATE_VARIANTS = {
         ("p0r0_d1_sample_n1_b1", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_none_n0_b0", ["RAW_TEXTURE=1"]),
         ("p0r1_d0_none_n0_b1", ["RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p0r1_d0_none_n1_b0", ["RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p0r1_d0_none_n1_b1", ["RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_centroid_n0_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d0_centroid_n0_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d0_centroid_n1_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d0_centroid_n1_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_sample_n0_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d0_sample_n0_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d0_sample_n1_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d0_sample_n1_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_none_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p0r1_d1_none_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p0r1_d1_none_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p0r1_d1_none_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_centroid_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d1_centroid_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d1_centroid_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d1_centroid_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_sample_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d1_sample_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d1_sample_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d1_sample_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n0_b0", ["PALETTE_4_BIT=1"]),
         ("p4r0_d0_none_n0_b1", ["PALETTE_4_BIT=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n1_b0", ["PALETTE_4_BIT=1", "NOPERSP=1"]),
@@ -470,28 +434,16 @@ TEMPLATE_VARIANTS = {
         ("p4r0_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1"]),
         ("p4r1_d0_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p4r1_d0_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p4r1_d0_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d0_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d0_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d0_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d0_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d0_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d0_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p4r1_d1_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p4r1_d1_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p4r1_d1_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d1_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d1_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d1_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d1_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d1_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n0_b0", ["PALETTE_8_BIT=1"]),
         ("p8r0_d0_none_n0_b1", ["PALETTE_8_BIT=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n1_b0", ["PALETTE_8_BIT=1", "NOPERSP=1"]),
@@ -518,28 +470,16 @@ TEMPLATE_VARIANTS = {
         ("p8r0_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1"]),
         ("p8r1_d0_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p8r1_d0_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p8r1_d0_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d0_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d0_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d0_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d0_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d0_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d0_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p8r1_d1_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p8r1_d1_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p8r1_d1_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d1_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d1_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d1_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d1_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d1_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
     ],
 
 
@@ -592,28 +532,16 @@ TEMPLATE_VARIANTS = {
         ("p0r0_d1_sample_n1_b1", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_none_n0_b0", ["RAW_TEXTURE=1"]),
         ("p0r1_d0_none_n0_b1", ["RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p0r1_d0_none_n1_b0", ["RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p0r1_d0_none_n1_b1", ["RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_centroid_n0_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d0_centroid_n0_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d0_centroid_n1_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d0_centroid_n1_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_sample_n0_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d0_sample_n0_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d0_sample_n1_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d0_sample_n1_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_none_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p0r1_d1_none_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p0r1_d1_none_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p0r1_d1_none_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_centroid_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d1_centroid_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d1_centroid_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d1_centroid_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_sample_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d1_sample_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d1_sample_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d1_sample_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n0_b0", ["PALETTE_4_BIT=1"]),
         ("p4r0_d0_none_n0_b1", ["PALETTE_4_BIT=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n1_b0", ["PALETTE_4_BIT=1", "NOPERSP=1"]),
@@ -640,28 +568,16 @@ TEMPLATE_VARIANTS = {
         ("p4r0_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1"]),
         ("p4r1_d0_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p4r1_d0_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p4r1_d0_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d0_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d0_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d0_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d0_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d0_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d0_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p4r1_d1_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p4r1_d1_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p4r1_d1_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d1_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d1_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d1_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d1_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d1_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n0_b0", ["PALETTE_8_BIT=1"]),
         ("p8r0_d0_none_n0_b1", ["PALETTE_8_BIT=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n1_b0", ["PALETTE_8_BIT=1", "NOPERSP=1"]),
@@ -688,28 +604,16 @@ TEMPLATE_VARIANTS = {
         ("p8r0_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1"]),
         ("p8r1_d0_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p8r1_d0_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p8r1_d0_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d0_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d0_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d0_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d0_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d0_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d0_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p8r1_d1_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p8r1_d1_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p8r1_d1_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d1_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d1_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d1_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d1_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d1_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
     ],
 
     # batch_textured_xbr_ps: fifth and final batch FS pre-bake
@@ -757,28 +661,16 @@ TEMPLATE_VARIANTS = {
         ("p0r0_d1_sample_n1_b1", ["USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_none_n0_b0", ["RAW_TEXTURE=1"]),
         ("p0r1_d0_none_n0_b1", ["RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p0r1_d0_none_n1_b0", ["RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p0r1_d0_none_n1_b1", ["RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_centroid_n0_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d0_centroid_n0_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d0_centroid_n1_b0", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d0_centroid_n1_b1", ["RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d0_sample_n0_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d0_sample_n0_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d0_sample_n1_b0", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d0_sample_n1_b1", ["RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_none_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p0r1_d1_none_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p0r1_d1_none_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p0r1_d1_none_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_centroid_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p0r1_d1_centroid_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p0r1_d1_centroid_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p0r1_d1_centroid_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p0r1_d1_sample_n0_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p0r1_d1_sample_n0_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p0r1_d1_sample_n1_b0", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p0r1_d1_sample_n1_b1", ["RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n0_b0", ["PALETTE_4_BIT=1"]),
         ("p4r0_d0_none_n0_b1", ["PALETTE_4_BIT=1", "BINALPHA=1"]),
         ("p4r0_d0_none_n1_b0", ["PALETTE_4_BIT=1", "NOPERSP=1"]),
@@ -805,28 +697,16 @@ TEMPLATE_VARIANTS = {
         ("p4r0_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1"]),
         ("p4r1_d0_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p4r1_d0_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p4r1_d0_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d0_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d0_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d0_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d0_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d0_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d0_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d0_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_none_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p4r1_d1_none_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p4r1_d1_none_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p4r1_d1_none_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_centroid_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p4r1_d1_centroid_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p4r1_d1_centroid_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p4r1_d1_centroid_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p4r1_d1_sample_n0_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p4r1_d1_sample_n0_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p4r1_d1_sample_n1_b0", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p4r1_d1_sample_n1_b1", ["PALETTE_4_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n0_b0", ["PALETTE_8_BIT=1"]),
         ("p8r0_d0_none_n0_b1", ["PALETTE_8_BIT=1", "BINALPHA=1"]),
         ("p8r0_d0_none_n1_b0", ["PALETTE_8_BIT=1", "NOPERSP=1"]),
@@ -853,28 +733,16 @@ TEMPLATE_VARIANTS = {
         ("p8r0_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1"]),
         ("p8r1_d0_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "BINALPHA=1"]),
-        ("p8r1_d0_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1"]),
-        ("p8r1_d0_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d0_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d0_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d0_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d0_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d0_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d0_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d0_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_none_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1"]),
         ("p8r1_d1_none_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "BINALPHA=1"]),
-        ("p8r1_d1_none_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1"]),
-        ("p8r1_d1_none_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_centroid_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1"]),
         ("p8r1_d1_centroid_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "BINALPHA=1"]),
-        ("p8r1_d1_centroid_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1"]),
-        ("p8r1_d1_centroid_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_CENTROID=1", "NOPERSP=1", "BINALPHA=1"]),
         ("p8r1_d1_sample_n0_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1"]),
         ("p8r1_d1_sample_n0_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "BINALPHA=1"]),
-        ("p8r1_d1_sample_n1_b0", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1"]),
-        ("p8r1_d1_sample_n1_b1", ["PALETTE_8_BIT=1", "RAW_TEXTURE=1", "USE_DUAL_SOURCE=1", "INTERP_SAMPLE=1", "NOPERSP=1", "BINALPHA=1"]),
     ],
 
     # adaptive_downsample_blur.ps.hlsl is NOT listed here: no variant
@@ -1195,25 +1063,16 @@ def compile_one(fxc_cmd, hlsl_path, target, defines=None):
 def emit_inc(identifier, hlsl_name, target, defines, data, out_path):
     # 16 bytes per line keeps the file diff-friendly without being too tall.
     PER_LINE = 16
-    lines = []
     define_summary = " ".join(f"/D{d}" for d in defines) if defines else "(no /D)"
-    lines.append(
-        f"// Autogenerated from data/shaders/d3d_common/{hlsl_name}.\n"
-        f"// DO NOT EDIT. Regenerate with tools/regen_d3d_common_dxbc.py.\n"
-        f"// fxc /T {target} /E main /O3 {define_summary}\n"
-        f"//\n"
-        f"// Included inside namespace D3DCommon::EmbeddedShaders in\n"
-        f"// embedded_shaders.cpp. The matching extern declaration lives in\n"
-        f"// embedded_shaders.h.\n"
-        f"\n"
-        f"const uint8_t k_{identifier}[] = {{\n")
+    rows = []
     for i in range(0, len(data), PER_LINE):
-        chunk = data[i:i + PER_LINE]
-        bytes_str = ", ".join(f"0x{b:02x}" for b in chunk)
-        lines.append(f"  {bytes_str},\n")
-    lines.append(f"}};\n")
-    lines.append(f"const size_t k_{identifier}_size_bytes = sizeof(k_{identifier});\n")
-    out_path.write_text("".join(lines))
+        rows.append("  " + ", ".join(f"0x{b:02x}" for b in data[i:i + PER_LINE]))
+    out_path.write_text(
+        f"/* Autogenerated from data/shaders/d3d_common/{hlsl_name}.\n"
+        f" * DO NOT EDIT. Regenerate with tools/regen_d3d_common_dxbc.py.\n"
+        f" * fxc /T {target} /E main /O3 {define_summary} */\n"
+        f"static const uint8_t k_{identifier}[] = {{\n"
+        + ",\n".join(rows) + "\n};\n")
 
 
 def main():

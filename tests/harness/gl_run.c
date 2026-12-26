@@ -1,4 +1,4 @@
-/* OpenGL and Vulkan renderer test host.
+/* OpenGL, Vulkan and Direct3D renderer test host.
  *
  * usage: gl_run core content frames [key=value ...]
  *
@@ -14,6 +14,8 @@
  *                          is preferred
  *   GLR_API=vulkan         a Vulkan device the core makes, where this is
  *                          built with GLR_WITH_VULKAN
+ *   GLR_API=d3d11, d3d12   a Direct3D device, in a build for Windows, which
+ *                          has nothing but these
  *
  * Every entry point the core resolves goes through the host's
  * get_proc_address, which counts the names EGL does not have. The run
@@ -21,7 +23,7 @@
  * out of the hardware framebuffer, or if the context has an error pending
  * after any frame, for Vulkan from the validation layer. GLR_DIR is the system/save directory (default ".").
  * GLR_PICTURE=1 prints a checksum of the last picture and GLR_PICTURE=2 one
- * of all of them. GLR_INPUT=1 presses a button every few frames.
+ * of all of them. GLR_DUMP=file writes the last one there as a PPM. GLR_INPUT=1 presses a button every few frames.
  * GLR_BOX=1 prints where in the picture the part that is not black is,
  * each time it is somewhere else. GLR_RAMDUMP=count prints the first count words of the console's RAM.
  * GLR_GUN=position has a light gun with a crosshair point there both ways, from
@@ -36,10 +38,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "libretro.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include "d3d_host.h"
+#define dlopen(name, flags) ((void*)LoadLibraryA(name))
+#define dlsym(lib, name)    ((void*)GetProcAddress((HMODULE)(lib), name))
+#else
 #include <dlfcn.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include "libretro.h"
+#endif
 #ifdef GLR_WITH_VULKAN
 #include "vk_host.h"
 #endif
@@ -74,7 +84,8 @@ static struct retro_hw_render_callback hw;
 static int have_hw;
 static int want_gles;
 static int want_vulkan;
-#define API_NAME() (want_vulkan ? "Vulkan" : want_gles ? "OpenGL ES" : "OpenGL")
+static int want_d3d;
+#define API_NAME() (want_d3d ? "Direct3D" : want_vulkan ? "Vulkan" : want_gles ? "OpenGL ES" : "OpenGL")
 static unsigned host_fbo;
 static unsigned hw_frames;
 static unsigned unresolved;
@@ -95,7 +106,11 @@ static uintptr_t get_current_framebuffer(void) { return host_fbo; }
 
 static retro_proc_address_t get_proc_address(const char *sym)
 {
+#ifdef _WIN32
+   retro_proc_address_t p = NULL;
+#else
    retro_proc_address_t p = (retro_proc_address_t)eglGetProcAddress(sym);
+#endif
    if (!p)
    {
       unresolved++;
@@ -149,7 +164,8 @@ static bool environ_cb(unsigned cmd, void *data)
          return false;
       }
       case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
-         *(unsigned*)data = want_vulkan ? RETRO_HW_CONTEXT_VULKAN : want_gles ? RETRO_HW_CONTEXT_OPENGLES3 : RETRO_HW_CONTEXT_OPENGL_CORE;
+         *(unsigned*)data = want_d3d == 12 ? RETRO_HW_CONTEXT_D3D12 : want_d3d ? RETRO_HW_CONTEXT_D3D11
+            : want_vulkan ? RETRO_HW_CONTEXT_VULKAN : want_gles ? RETRO_HW_CONTEXT_OPENGLES3 : RETRO_HW_CONTEXT_OPENGL_CORE;
          return true;
       case RETRO_ENVIRONMENT_SET_HW_RENDER:
       {
@@ -158,7 +174,8 @@ static bool environ_cb(unsigned cmd, void *data)
                || cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION;
          int gl   = cb->context_type == RETRO_HW_CONTEXT_OPENGL_CORE
                || cb->context_type == RETRO_HW_CONTEXT_OPENGL;
-         if (want_vulkan ? cb->context_type != RETRO_HW_CONTEXT_VULKAN : want_gles ? !gles : !gl)
+         if (want_d3d ? cb->context_type != (want_d3d == 12 ? RETRO_HW_CONTEXT_D3D12 : RETRO_HW_CONTEXT_D3D11)
+               : want_vulkan ? cb->context_type != RETRO_HW_CONTEXT_VULKAN : want_gles ? !gles : !gl)
             return false;
          cb->get_current_framebuffer = get_current_framebuffer;
          cb->get_proc_address        = get_proc_address;
@@ -166,6 +183,11 @@ static bool environ_cb(unsigned cmd, void *data)
          have_hw = 1;
          return true;
       }
+#ifdef _WIN32
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+         *(const void**)data = want_d3d == 12 ? (const void*)&d3h_interface12 : (const void*)&d3h_interface11;
+         return true;
+#endif
 #ifdef GLR_WITH_VULKAN
       case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT:
          ((struct retro_hw_render_context_negotiation_interface*)data)->interface_version = 2;
@@ -191,6 +213,9 @@ static void video_cb(const void *d, unsigned w, unsigned h, size_t p)
       hw_frames++;
       picture_w = w;
       picture_h = h;
+#ifdef _WIN32
+      d3h_take_frame();
+#endif
    }
 }
 static void audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
@@ -234,6 +259,12 @@ static void print_box(const unsigned char *pixels)
 
 static void read_picture(unsigned char *pixels)
 {
+#ifdef _WIN32
+   if (want_d3d == 12)
+      d3h_read_picture12(picture_w, picture_h, pixels);
+   else
+      d3h_read_picture11(picture_w, picture_h, pixels);
+#else
    glr_bind_t bind_fb = (glr_bind_t)eglGetProcAddress("glBindFramebuffer");
    glr_read_t read_px = (glr_read_t)eglGetProcAddress("glReadPixels");
 
@@ -247,6 +278,20 @@ static void read_picture(unsigned char *pixels)
    bind_fb(GLR_FRAMEBUFFER, host_fbo);
    read_px(0, 0, (int)picture_w, (int)picture_h, GLR_RGBA, GLR_UNSIGNED_BYTE, pixels);
    bind_fb(GLR_FRAMEBUFFER, 0);
+#endif
+}
+
+static void dump_picture(const char *path, const unsigned char *pixels)
+{
+   FILE    *f = fopen(path, "wb");
+   unsigned x, y;
+   if (!f)
+      return;
+   fprintf(f, "P6\n%u %u\n255\n", picture_w, picture_h);
+   for (y = 0; y < picture_h; y++)
+      for (x = 0; x < picture_w; x++)
+         fwrite(pixels + ((size_t)(picture_h - 1 - y) * picture_w + x) * 4, 1, 3, f);
+   fclose(f);
 }
 
 /* Adds the picture of the frame that just ran to the checksum, or starts it again with it */
@@ -261,6 +306,8 @@ static void add_picture(int restart)
    read_picture(pixels);
    if (getenv("GLR_BOX"))
       print_box(pixels);
+   if (getenv("GLR_DUMP"))
+      dump_picture(getenv("GLR_DUMP"), pixels);
    if (restart)
       picture_hash = 0;
    picture_hash = (picture_hash * 16777619u + picture_w) * 16777619u + picture_h;
@@ -290,6 +337,7 @@ static void *load_file(const char *path, size_t *size)
    return buf;
 }
 
+#ifndef _WIN32
 /* A context of the kind and version the core asked for, current with no
  * window behind it */
 static int make_context(void)
@@ -378,6 +426,7 @@ static int make_framebuffer(void)
    bind_fb(GLR_FRAMEBUFFER, 0);
    return 1;
 }
+#endif
 
 /* What the core draws with, and what is left of it when the window goes away */
 static int make_host(void)
@@ -386,7 +435,11 @@ static int make_host(void)
    if (want_vulkan)
       return vkh_make_context();
 #endif
+#ifdef _WIN32
+   return d3h_make_context(want_d3d);
+#else
    return make_context() && make_framebuffer();
+#endif
 }
 
 static void destroy_context(void)
@@ -397,6 +450,9 @@ static void destroy_context(void)
    if (want_vulkan)
       vkh_destroy_context();
 #endif
+#ifdef _WIN32
+   d3h_destroy_context();
+#endif
 }
 
 static unsigned take_error(void)
@@ -405,7 +461,11 @@ static unsigned take_error(void)
    if (want_vulkan)
       return vkh_take_error();
 #endif
+#ifdef _WIN32
+   return d3h_take_error();
+#else
    return ((glr_error_t)eglGetProcAddress("glGetError"))();
+#endif
 }
 
 #define CORE_FN(type, name) type name = (type)dlsym(core, #name)
@@ -463,6 +523,11 @@ int main(int argc, char **argv)
    }
    want_gles   = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "gles");
    want_vulkan = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "vulkan");
+#ifdef _WIN32
+   /* What is printed is compared with what a program for the host's own system prints. */
+   _setmode(_fileno(stdout), _O_BINARY);
+   want_d3d    = getenv("GLR_API") && !strcmp(getenv("GLR_API"), "d3d12") ? 12 : 11;
+#endif
 #ifndef GLR_WITH_VULKAN
    if (want_vulkan)
    {

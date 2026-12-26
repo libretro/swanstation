@@ -33,7 +33,6 @@ add_library(core
     gl_shaders.h
     gpu_hw.c
     gpu_hw.h
-    gpu_hw_cxx.h
     gpu_hw_opengl.c
     gpu_hw_opengl.h
     gpu_hw_vulkan.c
@@ -99,13 +98,16 @@ target_link_libraries(core PRIVATE openbios)
 
 if(WIN32)
   target_sources(core PRIVATE
-    gpu_hw_d3d11.cpp
-    gpu_hw_d3d11.h
+    gpu_hw_d3d.c
+    gpu_hw_d3d.h
+    gpu_hw_d3d11.c
+    host_display_d3d11.c
   )
   if(USE_D3D12)
+    target_compile_definitions(core PUBLIC "USE_D3D12=1")
     target_sources(core PRIVATE
-      gpu_hw_d3d12.cpp
-      gpu_hw_d3d12.h
+      gpu_hw_d3d12.c
+      host_display_d3d12.c
     )
   endif()
   target_link_libraries(core PRIVATE winmm.lib)

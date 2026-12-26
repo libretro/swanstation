@@ -1,148 +1,164 @@
-// Copyright 2019 Dolphin Emulator Project
-// Licensed under GPLv2+
-// Refer to the license.txt file included.
+#ifndef SWANSTATION_D3D12_CONTEXT_H
+#define SWANSTATION_D3D12_CONTEXT_H
 
-#pragma once
+#include <stdint.h>
 
-#include "../types.h"
-#include "../windows_headers.h"
-#include "descriptor_heap_manager.h"
-#include "stream_buffer.h"
-#include <array>
+#include <boolean.h>
+#include <retro_common_api.h>
+
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include "common/windows_headers.h"
 #include <d3d12.h>
-#include <memory>
-#include <vector>
-#include <wrl/client.h>
 
-struct IDXGIFactory;
+RETRO_BEGIN_DECLS
 
-namespace D3D12 {
+/* The device, which is the frontend's, and what is recorded for it: one
+ * command list is, while the GPU is at the one before. */
 
-class Context
+#define D3D12_NUM_FRAMES 2u
+
+/* Where a view of something is; an index of 0 is for none. */
+typedef struct d3d12_descriptor
 {
-public:
-  template<typename T>
-  using ComPtr = Microsoft::WRL::ComPtr<T>;
+   uint32_t                    index;
+   D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu; /* only for textures the shaders take */
+} d3d12_descriptor_t;
 
-  static constexpr uint32_t
-    // Number of command lists. One is being built while the other(s) are executed.
-    NUM_COMMAND_LISTS = 3,
+typedef enum
+{
+   D3D12_HEAP_SRV = 0,
+   D3D12_HEAP_RTV,
+   D3D12_HEAP_DSV,
+   D3D12_HEAP_COUNT
+} d3d12_heap_kind_t;
 
-    // Textures that don't fit into this buffer will be uploaded with a staging buffer.
-    TEXTURE_UPLOAD_BUFFER_SIZE = 16 * 1024 * 1024;
+#define D3D12_HEAP_CAPACITY 1024u
 
-  ~Context();
+typedef struct d3d12_heap
+{
+   ID3D12DescriptorHeap       *heap;
+   D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu;
+   uint32_t                    step;
+   uint32_t                    used;     /* up to here they have been given out */
+   uint32_t                    num_free; /* and these came back */
+   uint16_t                    free[D3D12_HEAP_CAPACITY];
+} d3d12_heap_t;
 
-  // Creates new device and context.
-  static bool Create(IDXGIFactory* dxgi_factory, uint32_t adapter_index, bool enable_debug_layer);
+/* Something to release when the GPU is done with it; NULL and no descriptor are fine. */
+typedef struct d3d12_garbage
+{
+   IUnknown          *object;
+   d3d12_descriptor_t descriptors[D3D12_HEAP_COUNT];
+} d3d12_garbage_t;
 
-  // Creates a context that adopts the frontend's ID3D12Device and
-  // ID3D12CommandQueue (e.g. via retro_hw_render_interface_d3d12).
-  // The frontend retains ownership of both - we just AddRef them
-  // and create the rest of the context (descriptor heaps, command
-  // lists, fence, texture upload buffer) on top. enable_debug_layer
-  // is ignored; the frontend already configured the device.
-  static bool CreateForLibretro(ID3D12Device* device, ID3D12CommandQueue* command_queue);
+typedef struct d3d12_frame
+{
+   ID3D12CommandAllocator    *allocator;
+   ID3D12GraphicsCommandList *commands;
+   uint64_t                   counter; /* its place among all there were, from 1 on; the fence gets there */
+   d3d12_garbage_t           *garbage;
+   uint32_t                   garbage_count;
+   uint32_t                   garbage_capacity;
+} d3d12_frame_t;
 
-  // Destroys active context.
-  static void Destroy();
+typedef struct d3d12_context
+{
+   ID3D12Device              *device; /* NULL without a context */
+   ID3D12CommandQueue        *queue;
+   ID3D12GraphicsCommandList *commands; /* what is recorded */
+   d3d12_frame_t              frames[D3D12_NUM_FRAMES];
+   uint32_t                   current;  /* frame */
+   ID3D12Fence               *fence;
+   HANDLE                     event;
+   uint64_t                   completed; /* the last counter the GPU is known to be done with */
+   d3d12_heap_t               heaps[D3D12_HEAP_COUNT];
+} d3d12_context_t;
 
-  ID3D12Device* GetDevice() const { return m_device.Get(); }
-  ID3D12CommandQueue* GetCommandQueue() const { return m_command_queue.Get(); }
+extern d3d12_context_t g_d3d12;
 
-  // Returns the current command list, commands can be recorded directly.
-  ID3D12GraphicsCommandList* GetCommandList() const
-  {
-    return m_command_lists[m_current_command_list].command_list.Get();
-  }
+/* Both get a reference. g_d3d12 is empty if it does not work. */
+bool d3d12_context_create(ID3D12Device *device, ID3D12CommandQueue *queue);
+/* Waits for the GPU. */
+void d3d12_context_destroy(void);
 
-  // Descriptor manager access.
-  DescriptorHeapManager& GetDescriptorHeapManager() { return m_descriptor_heap_manager; }
-  DescriptorHeapManager& GetRTVHeapManager() { return m_rtv_heap_manager; }
-  DescriptorHeapManager& GetDSVHeapManager() { return m_dsv_heap_manager; }
-  DescriptorHeapManager& GetSamplerHeapManager() { return m_sampler_heap_manager; }
-  ID3D12DescriptorHeap* const* GetGPUDescriptorHeaps() const { return m_gpu_descriptor_heaps.data(); }
-  uint32_t GetGPUDescriptorHeapCount() const { return static_cast<uint32_t>(m_gpu_descriptor_heaps.size()); }
-  const DescriptorHandle& GetNullSRVDescriptor() const { return m_null_srv_descriptor; }
-  StreamBuffer& GetTextureStreamBuffer() { return m_texture_stream_buffer; }
+/* Hands over what is recorded and starts anew, with wait only when the GPU is done with all of it. */
+void d3d12_submit(bool wait);
+/* Until the GPU is done with the command list that had this counter, which is not the current one. */
+void d3d12_wait_for(uint64_t counter);
+#define d3d12_counter() (g_d3d12.frames[g_d3d12.current].counter)
 
-  // Root signature access.
-  ComPtr<ID3DBlob> SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC* desc);
-  ComPtr<ID3D12RootSignature> CreateRootSignature(const D3D12_ROOT_SIGNATURE_DESC* desc);
+/* Once the GPU is done with what is recorded now. */
+void d3d12_destroy_later(const d3d12_garbage_t *garbage);
+void d3d12_destroy_now(const d3d12_garbage_t *garbage);
+void d3d12_release_later(IUnknown *object);
+/* These two leave NULL behind, and it is fine to begin with. */
+#define D3D12_RELEASE(object) \
+   do \
+   { \
+      if (object) \
+         IUnknown_Release((IUnknown*)(object)); \
+      (object) = NULL; \
+   } while (0)
+#define D3D12_RELEASE_LATER(object) \
+   do \
+   { \
+      d3d12_release_later((IUnknown*)(object)); \
+      (object) = NULL; \
+   } while (0)
 
-  // Fence value for current command list.
-  uint64_t GetCurrentFenceValue() const { return m_current_fence_value; }
+bool d3d12_descriptor_allocate(d3d12_heap_kind_t kind, d3d12_descriptor_t *descriptor);
 
-  // Last "completed" fence.
-  uint64_t GetCompletedFenceValue() const { return m_completed_fence_value; }
+/* A buffer or a texture in memory of its own; NULL if there cannot be one. */
+ID3D12Resource *d3d12_resource_create(D3D12_HEAP_TYPE heap, const D3D12_RESOURCE_DESC *desc,
+      D3D12_RESOURCE_STATES state, const D3D12_CLEAR_VALUE *clear);
+/* One level of it, or D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES */
+void d3d12_barrier(ID3D12Resource *resource, uint32_t level, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to);
 
-  // Feature level to use when compiling shaders.
-  D3D_FEATURE_LEVEL GetFeatureLevel() const { return m_feature_level; }
+/* Memory that both the CPU and the GPU see */
+typedef struct d3d12_buffer
+{
+   ID3D12Resource           *resource; /* NULL for none */
+   uint8_t                  *data;     /* NULL for one to read back from, which is mapped to do that */
+   uint32_t                  size;
+   D3D12_GPU_VIRTUAL_ADDRESS address;
+} d3d12_buffer_t;
 
-  // Test for support for the specified texture format.
-  bool SupportsTextureFormat(DXGI_FORMAT format);
+/* In place of what there was, only if it works. */
+bool d3d12_buffer_create(d3d12_buffer_t *buffer, uint32_t size, bool readback);
+/* None is fine. in_use: what was recorded has something to do with it still. */
+void d3d12_buffer_destroy(d3d12_buffer_t *buffer, bool in_use);
 
-  // Executes the current command list.
-  void ExecuteCommandList(bool wait_for_completion);
+/* Data that is written once and used by the commands recorded next, going around in a buffer. What the two command
+ * lists use lies one after the other: the older's from oldest on, the current one's from newest on, up to where it
+ * is written next. */
+typedef struct d3d12_stream
+{
+   d3d12_buffer_t base;
+   uint32_t       position;
+   uint32_t       oldest;
+   uint32_t       newest;
+   uint64_t       counter; /* of the command list from newest on */
+} d3d12_stream_t;
 
-  // Waits for a specific fence.
-  void WaitForFence(uint64_t fence);
+bool d3d12_stream_create(d3d12_stream_t *stream, uint32_t size);
+#define d3d12_stream_destroy(stream) d3d12_buffer_destroy(&(stream)->base, false)
+/* Room for at least size bytes, at position, which is then a multiple of alignment. NULL if what is recorded now
+ * uses too much of it, and has to be submitted first. */
+uint8_t *d3d12_stream_reserve(d3d12_stream_t *stream, uint32_t size, uint32_t alignment, uint32_t *space);
+#define d3d12_stream_commit(stream, used) ((void)((stream)->position += (used)))
 
-  // Waits for any in-flight command buffers to complete.
-  void WaitForGPUIdle();
+void d3d12_set_scissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+void d3d12_set_viewport(int32_t x, int32_t y, uint32_t width, uint32_t height, float max_depth);
+void d3d12_set_viewport_and_scissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 
-  // Defers destruction of a D3D resource (associates it with the current list).
-  void DeferResourceDestruction(ID3D12Resource* resource);
+/* Whether it worked; says so in the log if not. */
+#define d3d12_check(result, what) (SUCCEEDED(result) || (d3d12_log_failure(result, what), false))
+void d3d12_log_failure(HRESULT result, const char *what);
 
-  // Defers destruction of a descriptor handle (associates it with the current list).
-  void DeferDescriptorDestruction(DescriptorHeapManager& manager, uint32_t index);
-  void DeferDescriptorDestruction(DescriptorHeapManager& manager, DescriptorHandle* handle);
+RETRO_END_DECLS
 
-private:
-  struct CommandListResources
-  {
-    ComPtr<ID3D12CommandAllocator> command_allocator;
-    ComPtr<ID3D12GraphicsCommandList> command_list;
-    std::vector<ID3D12Resource*> pending_resources;
-    std::vector<std::pair<DescriptorHeapManager&, uint32_t>> pending_descriptors;
-    uint64_t ready_fence_value = 0;
-  };
-
-  Context();
-
-  bool CreateDevice(IDXGIFactory* dxgi_factory, uint32_t adapter_index, bool enable_debug_layer);
-  bool CreateCommandQueue();
-  bool CreateFence();
-  bool CreateDescriptorHeaps();
-  bool CreateCommandLists();
-  bool CreateTextureStreamBuffer();
-  void MoveToNextCommandList();
-  void DestroyPendingResources(CommandListResources& cmdlist);
-  void DestroyResources();
-
-  ComPtr<ID3D12Debug> m_debug_interface;
-  ComPtr<ID3D12Device> m_device;
-  ComPtr<ID3D12CommandQueue> m_command_queue;
-
-  ComPtr<ID3D12Fence> m_fence = nullptr;
-  HANDLE m_fence_event = {};
-  uint32_t m_current_fence_value = 0;
-  uint64_t m_completed_fence_value = 0;
-
-  std::array<CommandListResources, NUM_COMMAND_LISTS> m_command_lists;
-  uint32_t m_current_command_list = NUM_COMMAND_LISTS - 1;
-
-  DescriptorHeapManager m_descriptor_heap_manager;
-  DescriptorHeapManager m_rtv_heap_manager;
-  DescriptorHeapManager m_dsv_heap_manager;
-  DescriptorHeapManager m_sampler_heap_manager;
-  std::array<ID3D12DescriptorHeap*, 2> m_gpu_descriptor_heaps = {};
-  DescriptorHandle m_null_srv_descriptor;
-  StreamBuffer m_texture_stream_buffer;
-
-  D3D_FEATURE_LEVEL m_feature_level = D3D_FEATURE_LEVEL_11_0;
-};
-
-} // namespace D3D12
-
-extern std::unique_ptr<D3D12::Context> g_d3d12_context;
+#endif

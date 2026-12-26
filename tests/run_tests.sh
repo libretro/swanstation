@@ -83,6 +83,10 @@
 #                                     v2 does (v1), then the renderer run on it as the opengl suite
 #                                     does, both under the validation layer; needs a Vulkan driver,
 #                                     e.g. lavapipe
+#   d3d core.dll                      the Direct3D 11 and 12 renderers of a build for Windows, under
+#                                     Wine: the same as opengl does, with core.so for what the
+#                                     software renderer has; needs MinGW, Wine for 64-bit programs
+#                                     and a display, e.g. from xvfb-run
 #   deko3d                            the deko3d renderer's calls: memory refused at every point, the
 #                                     size of its frames, and barriers between sampling an image and
 #                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
@@ -208,7 +212,7 @@ run_golden()
 build_frontend
 
 # The hardware renderer against the software one, on a driver that draws on the CPU:
-# run_hardware OpenGL|Vulkan gl|gles|vulkan
+# run_hardware OpenGL|Vulkan|D3D11|D3D12 gl|gles|vulkan|d3d11|d3d12
 run_hardware() {
   renderer=$1
   api=$2
@@ -1019,6 +1023,25 @@ EOF
           ;;
       esac
     done
+    ;;
+
+  d3d)
+    [ -f "${1:-}" ] || { echo "usage: run_tests.sh core.so d3d core.dll"; exit 2; }
+    build_rom gpu_display
+    python3 "$TESTS/make_disc.py" "$WORK"
+    x86_64-w64-mingw32-gcc -O1 -I"$TESTS/../dep/libretro-common/include" "$TESTS/harness/gl_run.c" \
+      -o "$WORK/d3d_run.exe" -ld3d11 -ld3d12
+    # In place of gl_run, with the library for Windows in place of the core. Wine gets no more of the environment
+    # than it needs: with a large one it can fail to start.
+    cat > "$WORK/gl_run" << EOF
+#!/bin/sh
+shift
+exec env -i PATH="\$PATH" HOME="\$HOME" DISPLAY="\$DISPLAY" WINEPREFIX="$WORK/wine" WINEDEBUG=-all \\
+  WINEDLLOVERRIDES="mscoree,mshtml=" \$(env | grep "^GLR_") wine "$WORK/d3d_run.exe" "Z:$(realpath "$1")" "\$@"
+EOF
+    chmod +x "$WORK/gl_run"
+    run_hardware D3D11 d3d11
+    run_hardware D3D12 d3d12
     ;;
 
   deko3d)

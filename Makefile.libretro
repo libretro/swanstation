@@ -176,10 +176,10 @@ else ifeq ($(platform), win)
    CXX     ?= g++
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    LDFLAGS += -static-libgcc -static-libstdc++
-   # winmm: timeBeginPeriod (used by core), d3d11/dxgi for D3D11
+   # winmm: timeBeginPeriod (used by core)
    # Vulkan entry points come from the frontend at runtime, so no -lvulkan-1
    # is required at link time.
-   LDFLAGS += -lwinmm -ld3d11 -ldxgi -lopengl32 -lgdi32 -luser32 -lkernel32
+   LDFLAGS += -lwinmm -lopengl32 -lgdi32 -luser32 -lkernel32
 
 # Generic Windows fallback (covers e.g. `make platform=win-x86_64`)
 else ifneq (,$(findstring win,$(platform)))
@@ -188,7 +188,7 @@ else ifneq (,$(findstring win,$(platform)))
    CXX     ?= g++
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    LDFLAGS += -static-libgcc -static-libstdc++
-   LDFLAGS += -lwinmm -ld3d11 -ldxgi -lopengl32 -lgdi32 -luser32 -lkernel32
+   LDFLAGS += -lwinmm -lopengl32 -lgdi32 -luser32 -lkernel32
 
 # Nintendo Switch (libnx, devkitA64): a static library the frontend links
 # in. This target and the next are the ones with the deko3d renderer.
@@ -317,28 +317,21 @@ COMMON_DIR := $(SRC_DIR)/common
 
 # Direct3D 11 backend - Windows only.
 ifeq ($(IS_WINDOWS),1)
-SOURCES_CXX += \
-   $(COMMON_DIR)/d3d11/shader_compiler.cpp \
-   $(COMMON_DIR)/d3d11/staging_texture.cpp \
-   $(COMMON_DIR)/d3d11/stream_buffer.cpp \
-   $(COMMON_DIR)/d3d11/texture.cpp \
-   $(COMMON_DIR)/d3d_common/embedded_shaders.cpp
+SOURCES_C += \
+   $(COMMON_DIR)/d3d11/context.c \
+   $(COMMON_DIR)/d3d_common/embedded_shaders.c
 
 # Direct3D 12 backend - Windows only. d3d12 ships with Windows 10+ and
 # the libretro frontend exposes it via retro_hw_render_interface_d3d12.
 # Compiled in on every Windows build; the runtime requirement is just
 # that RetroArch was built with D3D12 support and the user has the
-# video driver set to d3d12 (or "Auto" with d3d12 preferred).
-CXXFLAGS += -DUSE_D3D12=1
-LDFLAGS  += -ld3d12
-SOURCES_CXX += \
-   $(COMMON_DIR)/d3d12/context.cpp \
-   $(COMMON_DIR)/d3d12/descriptor_heap_manager.cpp \
-   $(COMMON_DIR)/d3d12/shader_cache.cpp \
-   $(COMMON_DIR)/d3d12/staging_texture.cpp \
-   $(COMMON_DIR)/d3d12/stream_buffer.cpp \
-   $(COMMON_DIR)/d3d12/texture.cpp \
-   $(COMMON_DIR)/d3d12/util.cpp
+# video driver set to d3d12 (or "Auto" with d3d12 preferred). d3d12.dll is
+# loaded when it is used, so there is nothing to link with.
+FLAGS += -DUSE_D3D12=1
+SOURCES_C += \
+   $(COMMON_DIR)/d3d12/context.c \
+   $(COMMON_DIR)/d3d12/pipeline.c \
+   $(COMMON_DIR)/d3d12/texture.c
 endif
 
 # The OpenGL loader.
@@ -416,12 +409,14 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/timers.c \
    $(CORE_SRC_DIR)/timing_event.c
 
-# D3D11 hardware GPU backend - Windows only.
+# D3D11 and D3D12 hardware GPU backends - Windows only.
 ifeq ($(IS_WINDOWS),1)
-SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_d3d11.cpp
-
-# D3D12 hardware GPU backend - Windows only (see common-section comment).
-SOURCES_CXX += $(CORE_SRC_DIR)/gpu_hw_d3d12.cpp
+SOURCES_C += \
+   $(CORE_SRC_DIR)/gpu_hw_d3d.c \
+   $(CORE_SRC_DIR)/gpu_hw_d3d11.c \
+   $(CORE_SRC_DIR)/gpu_hw_d3d12.c \
+   $(CORE_SRC_DIR)/host_display_d3d11.c \
+   $(CORE_SRC_DIR)/host_display_d3d12.c
 endif
 
 # deko3d hardware GPU backend - the Switch and the Switch 2: the renderer in
