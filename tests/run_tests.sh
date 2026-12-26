@@ -688,8 +688,8 @@ case "$SUITE" in
     ;;
 
   cpu)
-    # The recompiler leaves out the breakpoints of the last case.
-    for m in Interpreter:11 CachedInterpreter:11 Recompiler:10; do
+    # The recompiler leaves out breakpoints, and what is written right ahead.
+    for m in Interpreter:12 CachedInterpreter:12 Recompiler:10; do
       echo "cpu: ${m%%:*}"
       FE_CPU=${m%%:*} run_golden cpu_ops 1200 200 "${m#*:}"
     done

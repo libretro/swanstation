@@ -719,6 +719,16 @@ static cpu_code_block_t *lookup_block(uint32_t key, bool allow_flush)
    block->can_link               = true;
    block->recompile_frame_number = g_system.frame_number;
 
+   /* Without the instruction cache between them, a program sees what it writes over itself from the second instruction
+    * on. That is fetched one by one. */
+   if (!SETTINGS_USING_RECOMPILER() && CPU_SEGMENT_FOR_ADDRESS(CPU_BLOCK_KEY_PC(key)) == CPU_SEGMENT_KSEG1
+         && BUS_IS_RAM_ADDRESS(CPU_BLOCK_KEY_PHYSICAL_PC(key)))
+   {
+      block->interpret = true;
+      insert_block(block);
+      return NULL;
+   }
+
    compiled = compile_block(block, allow_flush);
    if (!compiled)
    {

@@ -20,7 +20,9 @@
  *   9  branches on registers that a load just before them or their delay slot
  *      changes, which they do not see
  *  10  coprocessor 0's breakpoint on an instruction: it is raised before the
- *      instruction, which then runs once */
+ *      instruction, which then runs once
+ *  11  code outside of the instruction cache that writes over what is right
+ *      ahead of it: all but the next instruction is new */
 typedef unsigned int u32;
 typedef unsigned char u8;
 
@@ -30,7 +32,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define MEM32(a) (*(volatile u32*)(a))
 #define RAM32(a) MEM32(0xA0000000u + (a))
 
-#define NUM_CASES 11
+#define NUM_CASES 12
 #define PROGRAMS 220
 #define LENGTH 48
 #define NOINLINE __attribute__((noinline))
@@ -460,6 +462,29 @@ static NOINLINE u32 case_breakpoint(u32 address)
   return sum;
 }
 
+static NOINLINE u32 case_ahead(u32 address)
+{
+  u32 i, j, sum = 0;
+  for (i = 1; i < 7u; i++, address += 0x40u)
+  {
+    /* sw a1, i * 4(a0), then six additions with one of them written over */
+    u32 (*const run)(u32, u32) = (u32(*)(u32, u32))(0xA0000000u | address);
+    for (j = 0; j < 4u; j++)
+    {
+      u32 k;
+      RAM32(address)      = I_TYPE(9, 0, 2, 0);
+      RAM32(address + 4u) = I_TYPE(43, 4, 5, i * 4u);
+      for (k = 0; k < 6u; k++)
+        RAM32(address + 8u + k * 4u) = I_TYPE(9, 2, 2, 1u << k);
+      RAM32(address + 32u) = R_TYPE(8, 31, 0, 0, 0);
+      RAM32(address + 36u) = I_TYPE(9, 2, 2, 0x40);
+      sum = sum * 0x1000193u + run(0xA0000004u + address, I_TYPE(9, 2, 2, 0x100u * (j + 1u)));
+      sum = sum * 0x1000193u + run(0xA0000004u + address, I_TYPE(9, 2, 2, 0x100u * (j + 2u)));
+    }
+  }
+  return sum;
+}
+
 void test_main(void)
 {
   const u32 seed = param_seed * 0x9E3779B9u;
@@ -478,6 +503,7 @@ void test_main(void)
   RAM32(0x100u + 8u * 4u) = case_changes(code);
   RAM32(0x100u + 9u * 4u) = case_compared(code + 0x800u);
   RAM32(0x100u + 10u * 4u) = case_breakpoint(code + 0x400u);
+  RAM32(0x100u + 11u * 4u) = case_ahead(code + 0x1400u);
   RAM32(0) = 0xC0FFEE;
   for (;;)
     ;
