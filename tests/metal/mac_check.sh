@@ -53,7 +53,11 @@ while IFS='|' read -r name guest mode frames vulkan software options; do
     failed=1
     continue
   fi
-  if grep "Metal refused" "$work/run.log" > /dev/null; then
+  if grep "second colour, trying without" "$work/run.log" > /dev/null; then
+    echo "$name: drawn without a second colour"
+    failed=1
+  fi
+  if grep "Metal refused the" "$work/run.log" > /dev/null; then
     echo "$name: drawn in software"
     grep -v "disk control" "$work/run.log" | tail -n 4
     failed=1

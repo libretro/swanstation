@@ -25,6 +25,7 @@
  * HWR_DIR is the system and save directory (default "."). With the stand-in,
  *   HWR_LAG=n          the GPU gets to a command buffer n of them later (2)
  *   HWR_REFUSE=n       Metal refuses the n-th library or pipeline state
+ *   HWR_ONE_COLOUR=1   Metal refuses each pipeline state that blends by a second colour
  *   HWR_NO_MEMORY=n    there is no memory for the n-th buffer or texture
  *
  * With Metal the run also fails if a picture changes after it was handed
@@ -729,6 +730,8 @@ int main(int argc, char **argv)
 #ifdef HWR_MTLSIM
       if (getenv("HWR_REFUSE"))
          mtlsim_refuse = (unsigned)atoi(getenv("HWR_REFUSE"));
+      if (getenv("HWR_ONE_COLOUR"))
+         mtlsim_one_colour = 1;
       if (getenv("HWR_NO_MEMORY"))
          mtlsim_no_memory = (unsigned)atoi(getenv("HWR_NO_MEMORY"));
 #endif

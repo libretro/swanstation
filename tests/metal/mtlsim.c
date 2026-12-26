@@ -16,7 +16,7 @@ typedef unsigned long nsuint;
 typedef void (*imp_t)(void);
 
 unsigned mtlsim_errors, mtlsim_triangles, mtlsim_most_draws, mtlsim_most_passes, mtlsim_waits;
-unsigned mtlsim_refuse, mtlsim_no_memory;
+unsigned mtlsim_refuse, mtlsim_one_colour, mtlsim_no_memory;
 
 void mtlsim_error(const char *fmt, ...)
 {
@@ -377,6 +377,7 @@ typedef struct
    sim_pso_t *pso;
    sim_dss_t *dss;
    mtl_viewport_t vp;
+   float half;  /* what is there is multiplied by, where the pipeline state says a constant */
    sim_buffer_t *vbuf[MAX_BUFFERS], *fbuf[2];
    nsuint voff[MAX_BUFFERS], foff[2];
    sim_texture_t *ftex[4];
@@ -863,8 +864,9 @@ static id device_new_pso(id dev, SEL s, id desc, id *error)
    why[0] = 0;
    if (mtlsim_refuse && !--mtlsim_refuse)
       snprintf(why, sizeof(why), "refused, as it was told to");
-   else
-   if (!vs || vs->fragment || !fs || !fs->fragment)
+   else if (mtlsim_one_colour && d->color.blend && d->color.dst_rgb == 17)
+      snprintf(why, sizeof(why), "no second colour to blend by, as it was told to");
+   else if (!vs || vs->fragment || !fs || !fs->fragment)
       snprintf(why, sizeof(why), "a pipeline state needs a vertex and a fragment function");
    else if (d->color.format != FMT_RGBA8 && d->color.format != FMT_R8 && (d->color.format || !d->depth_format))
       snprintf(why, sizeof(why), "colour format %u cannot be drawn into", d->color.format);
@@ -922,7 +924,7 @@ static id device_new_pso(id dev, SEL s, id desc, id *error)
       j |= fs->outs[i].kind == MTLSIM_TARGET && fs->outs[i].index == 1;
    if (p->color.blend && p->color.dst_rgb == 17 && !j)
       mtlsim_error("a blend by a second colour that %s does not have", fs->name);
-   if (p->color.blend && ((p->color.src_rgb > 5) || (p->color.dst_rgb > 5 && p->color.dst_rgb != 17) || p->color.src_a > 5
+   if (p->color.blend && ((p->color.src_rgb > 5) || (p->color.dst_rgb > 5 && p->color.dst_rgb != 11 && p->color.dst_rgb != 17) || p->color.src_a > 5
             || p->color.dst_a > 5 || (p->color.op_rgb && p->color.op_rgb != 2) || p->color.op_a))
       mtlsim_error("a blend mtlsim does not have");
    return &p->o;
@@ -1184,6 +1186,14 @@ static void render_pso(id o, SEL s, id v)
       e->st.pso = p;
 }
 static void render_dss(id o, SEL s, id v) { (void)s; ((sim_encoder_t *)o)->st.dss = (sim_dss_t *)v; }
+/* (grey is all that is asked for) */
+static void render_blend_colour(id o, SEL s, float r, float g, float b, float a)
+{
+   (void)s; (void)a;
+   if (r != g || g != b)
+      mtlsim_error("a colour to blend by that is not grey");
+   ((sim_encoder_t *)o)->st.half = r;
+}
 static void render_viewport(id o, SEL s, mtl_viewport_t vp)
 {
    sim_encoder_t *e = (sim_encoder_t *)o;
@@ -1645,7 +1655,8 @@ static void put_sample(const sim_op_t *op, unsigned x, unsigned y, unsigned samp
    {
       const float one[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
       const float *src1 = color1 ? color1 : one;
-      float sf = blend_factor(p->color.src_rgb, src, src1), df = blend_factor(p->color.dst_rgb, src, src1);
+      float sf = blend_factor(p->color.src_rgb, src, src1);
+      float df = p->color.dst_rgb == 11 ? op->st.half : blend_factor(p->color.dst_rgb, src, src1);
       float sa = blend_factor(p->color.src_a, src, src1), da = blend_factor(p->color.dst_a, src, src1);
       texel_get(color, 0, x, y, sample, dst);
       for (i = 0; i < 3; i++)
@@ -2104,6 +2115,7 @@ static void sim_setup(void)
    method(c, "setRenderPipelineState:", render_pso);
    method(c, "setDepthStencilState:", render_dss);
    method(c, "setViewport:", render_viewport);
+   method(c, "setBlendColorRed:green:blue:alpha:", render_blend_colour);
    method(c, "setVertexBuffer:offset:atIndex:", render_vbuf);
    method(c, "setFragmentBuffer:offset:atIndex:", render_fbuf);
    method(c, "setFragmentBufferOffset:atIndex:", render_foff);

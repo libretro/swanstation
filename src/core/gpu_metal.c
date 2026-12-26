@@ -52,6 +52,7 @@ typedef unsigned long mtl_uint; /* NSUInteger */
 #define MTL_BLEND_ONE              1
 #define MTL_BLEND_SRC_ALPHA        4
 #define MTL_BLEND_INV_SRC_ALPHA    5
+#define MTL_BLEND_CONSTANT         11
 #define MTL_BLEND_SRC1_ALPHA       17
 #define MTL_BLEND_OP_REVSUB        2
 #define MTL_COMPARE_LESS_EQUAL     3
@@ -110,10 +111,11 @@ typedef struct { double x, y, width, height, znear, zfar; } mtl_viewport_t;
 
 /* Blending of a pipeline state */
 #define MTL_MIX_OFF           0u
-#define MTL_MIX_DUAL_ADD      1u
-#define MTL_MIX_DUAL_REVSUB   2u
-#define MTL_MIX_ALPHA         3u
-#define MTL_BATCH_MIXES       3u
+#define MTL_MIX_ADD           1u
+#define MTL_MIX_REVSUB        2u
+#define MTL_MIX_ADD_HALF      3u /* one colour: half of what is there */
+#define MTL_MIX_ALPHA         4u
+#define MTL_BATCH_MIXES       4u
 
 /* Texture modes with shaders of their own: palette * 2 + raw, and none */
 #define MTL_TEXMODE_NONE      6u
@@ -247,6 +249,7 @@ struct mtl_context
   id cur_vertices;
   id cur_uniforms;
   uint32_t cur_uniforms_offset;
+  bool cur_half; /* the colour that is blended by is a half */
 };
 
 struct mtl_gpu
@@ -517,6 +520,7 @@ static bool mtl_pass_begin(mtl_context_t* ctx, uint32_t pass, id color, mtl_uint
   memset(ctx->cur_samplers, 0xFF, sizeof(ctx->cur_samplers));
   ctx->cur_vertices = NULL;
   ctx->cur_uniforms = NULL;
+  ctx->cur_half = false;
   return true;
 }
 
@@ -894,6 +898,7 @@ typedef struct mtl_pipeline_desc
   mtl_uint depth;
   uint32_t samples;
   uint32_t mix;         /* MTL_MIX_* */
+  bool one_colour;      /* no second one to blend by */
   bool no_color_writes;
 } mtl_pipeline_desc_t;
 
@@ -919,14 +924,17 @@ static id mtl_pipeline(mtl_context_t* ctx, const mtl_pipeline_desc_t* from)
     if (from->mix != MTL_MIX_OFF)
     {
       const bool alpha = (from->mix == MTL_MIX_ALPHA);
-      mtl_set_bool(color, "setBlendingEnabled:", 1);
       /* The second colour carries the factor of what is already in the
        * VRAM. */
+      const mtl_uint there = alpha ? MTL_BLEND_INV_SRC_ALPHA :
+                             !from->one_colour ? MTL_BLEND_SRC1_ALPHA :
+                             (from->mix == MTL_MIX_ADD_HALF) ? MTL_BLEND_CONSTANT : MTL_BLEND_ONE;
+      mtl_set_bool(color, "setBlendingEnabled:", 1);
       mtl_set(color, "setSourceRGBBlendFactor:", alpha ? MTL_BLEND_SRC_ALPHA : MTL_BLEND_ONE);
-      mtl_set(color, "setDestinationRGBBlendFactor:", alpha ? MTL_BLEND_INV_SRC_ALPHA : MTL_BLEND_SRC1_ALPHA);
+      mtl_set(color, "setDestinationRGBBlendFactor:", there);
       mtl_set(color, "setSourceAlphaBlendFactor:", MTL_BLEND_ONE);
       mtl_set(color, "setDestinationAlphaBlendFactor:", MTL_BLEND_ZERO);
-      if (from->mix == MTL_MIX_DUAL_REVSUB)
+      if (from->mix == MTL_MIX_REVSUB)
         mtl_set(color, "setRgbBlendOperation:", MTL_BLEND_OP_REVSUB);
     }
   }
@@ -1079,6 +1087,7 @@ static bool mtl_batch_pipelines(mtl_gpu_t* gpu, const mtl_air_t* common, const m
   desc.color = MTL_FORMAT_RGBA8;
   desc.depth = MTL_FORMAT_DEPTH32;
   desc.samples = config->samples;
+  desc.one_colour = config->one_colour != 0;
   for (mode = 0; ok && mode < MTL_TEXMODE_COUNT; mode++)
   {
     const bool textured = (mode != MTL_TEXMODE_NONE);
@@ -1087,7 +1096,8 @@ static bool mtl_batch_pipelines(mtl_gpu_t* gpu, const mtl_air_t* common, const m
     desc.fs = textured ? mtl_function(ctx, &air, MTL_SH_BATCH_TEXTURED_FS + config->filter * MTL_SH_PER_FILTER +
                                                    interp * 12u + no_persp * 6u + mode) :
                          mtl_function(ctx, common, MTL_SH_BATCH_UNTEXTURED_FS + interp * 2u + no_persp);
-    for (mix = 0; ok && mix < MTL_BATCH_MIXES; mix++)
+    /* (the last is for one colour alone) */
+    for (mix = 0; ok && mix < MTL_BATCH_MIXES - !config->one_colour; mix++)
     {
       desc.mix = mix;
       gpu->batch_pso[mode][mix] = mtl_pipeline(ctx, &desc);
@@ -1584,7 +1594,8 @@ bool mtl_gpu_set_pipelines(mtl_gpu_t* gpu, const mtl_gpu_config_t* config)
   id pool;
 
   if (gpu->has_pipelines && old->samples == config->samples && old->filter == config->filter &&
-      old->sample_shading == config->sample_shading && old->no_perspective == config->no_perspective)
+      old->sample_shading == config->sample_shading && old->no_perspective == config->no_perspective &&
+      old->one_colour == config->one_colour)
   {
     return true;
   }
@@ -1604,6 +1615,7 @@ bool mtl_gpu_set_pipelines(mtl_gpu_t* gpu, const mtl_gpu_config_t* config)
   gpu->config.filter = config->filter;
   gpu->config.sample_shading = config->sample_shading;
   gpu->config.no_perspective = config->no_perspective;
+  gpu->config.one_colour = config->one_colour;
   return gpu->has_pipelines;
 }
 
@@ -1753,10 +1765,11 @@ void mtl_gpu_draw_batch(mtl_gpu_t* gpu, uint32_t batch_key, uint32_t base_vertex
     /* The filters that blend the edges of what is not transparent with what
      * lies beneath, whatever the transparency: 1, 3 and 5 */
     if (gpu->config.filter & 1u)
-      mix = MTL_MIX_DUAL_ADD;
+      mix = MTL_MIX_ADD;
   }
   if (transparent)
-    mix = (transparency == 2u) ? MTL_MIX_DUAL_REVSUB : MTL_MIX_DUAL_ADD;
+    mix = (transparency == 2u) ? MTL_MIX_REVSUB :
+          (transparency == 0u && gpu->config.one_colour) ? MTL_MIX_ADD_HALF : MTL_MIX_ADD;
 
   if (gpu->uniforms_serial != ctx->serial)
   {
@@ -1765,6 +1778,12 @@ void mtl_gpu_draw_batch(mtl_gpu_t* gpu, uint32_t batch_key, uint32_t base_vertex
     gpu->uniforms_serial = ctx->serial;
   }
 
+  if (mix == MTL_MIX_ADD_HALF && !ctx->cur_half)
+  {
+    ((void (*)(id, SEL, float, float, float, float))mtl_message)(
+      ctx->render, MTL_SEL("setBlendColorRed:green:blue:alpha:"), 0.5f, 0.5f, 0.5f, 0.5f);
+    ctx->cur_half = true;
+  }
   mtl_bind_pipeline(ctx, gpu->batch_pso[mode][mix]);
   mtl_bind_depth(ctx, (batch_key >> 9) & 3u);
   mtl_bind_viewport(ctx, 0, 0, gpu->vram.dims);

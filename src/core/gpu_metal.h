@@ -71,6 +71,7 @@ typedef struct mtl_gpu_config
   uint32_t filter;         /* a GPUTextureFilter value */
   uint8_t sample_shading;  /* the fragment functions run for every sample */
   uint8_t no_perspective;  /* of the colours */
+  uint8_t one_colour;      /* batches blend by the first colour alone, in two passes */
   uint8_t adaptive;        /* the downsampling is the adaptive one */
 } mtl_gpu_config_t;
 

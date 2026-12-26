@@ -223,6 +223,7 @@ static bool configure(bool *new_framebuffer)
    config.filter         = (uint32_t)g_gpu_hw.texture_filter;
    config.sample_shading = g_gpu_hw.per_sample_shading ? 1 : 0;
    config.no_perspective = g_gpu_hw.disable_color_perspective ? 1 : 0;
+   config.one_colour     = g_gpu_hw.supports_dual_source_blend ? 0 : 1;
    if (!mtl_gpu_set_pipelines(s_gpu, &config))
       return false;
 
@@ -521,7 +522,7 @@ static bool initialize(void)
 {
    mtl_context_t *context;
    uint32_t       samples;
-   bool           new_framebuffer;
+   bool           new_framebuffer, configured;
 
    if (host_display_renderer(g_gpu.display) != GPU_RENDERER_HARDWARE_METAL)
    {
@@ -542,7 +543,17 @@ static bool initialize(void)
    gpu_hw_initialize(&s_driver);
 
    s_gpu = mtl_gpu_create(context);
-   if (!s_gpu || !configure(&new_framebuffer))
+   configured = s_gpu && configure(&new_framebuffer);
+   if (s_gpu && !configured)
+   {
+      /* What a driver is likeliest to refuse is the second colour. Without it what is transparent takes two passes,
+       * and the filters that blend their edges are not to be had. */
+      Log_Write(s_channel, s_channel, LOGLEVEL_ERROR, "Metal refused to blend by a second colour, trying without");
+      g_gpu_hw.supports_dual_source_blend = false;
+      gpu_hw_update_settings();
+      configured = configure(&new_framebuffer);
+   }
+   if (!configured)
    {
       Log_Write(s_channel, s_channel, LOGLEVEL_ERROR,
             "Metal refused the shaders, the pipeline states or the framebuffer");

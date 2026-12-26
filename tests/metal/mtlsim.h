@@ -29,6 +29,8 @@ extern unsigned mtlsim_errors;
 extern unsigned mtlsim_triangles, mtlsim_most_draws, mtlsim_most_passes;
 /* n: the n-th library or pipeline state from now is refused; 0: none */
 extern unsigned mtlsim_refuse;
+/* Not 0: a pipeline state that blends by a second colour is refused */
+extern unsigned mtlsim_one_colour;
 /* n: there is no memory for the n-th buffer or texture from now; 0: none */
 extern unsigned mtlsim_no_memory;
 /* the GPU gets to all but the newest `lag` command buffers */
