@@ -129,12 +129,9 @@ ifneq (,$(findstring unix,$(platform)))
    else
       SHARED := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    endif
-   ifeq ($(LINK_STATIC_LIBCPLUSPLUS),1)
-      LDFLAGS += -static-libgcc -static-libstdc++
-   endif
-   LDFLAGS += $(PTHREAD_FLAGS) -ldl -lrt
+   LDFLAGS += $(PTHREAD_FLAGS) -ldl -lrt -lm
    ifneq ($(findstring Haiku,$(shell uname -s)),)
-      LDFLAGS := $(filter-out -ldl -lrt,$(LDFLAGS)) -lroot
+      LDFLAGS := $(filter-out -ldl -lrt -lm,$(LDFLAGS)) -lroot
    endif
    ifeq ($(CPU_ARCH),aarch32)
       FLAGS += -marm -march=armv7-a
@@ -165,7 +162,6 @@ else ifeq ($(platform), osx)
    ifeq ($(CROSS_COMPILE),1)
       TARGET_RULE := -target $(LIBRETRO_APPLE_PLATFORM) -isysroot $(LIBRETRO_APPLE_ISYSROOT)
       CFLAGS   += $(TARGET_RULE)
-      CXXFLAGS += $(TARGET_RULE)
       LDFLAGS  += $(TARGET_RULE)
    endif
 
@@ -173,9 +169,8 @@ else ifeq ($(platform), osx)
 else ifeq ($(platform), win)
    TARGET  := $(TARGET_NAME)_libretro.dll
    CC      ?= gcc
-   CXX     ?= g++
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
-   LDFLAGS += -static-libgcc -static-libstdc++
+   LDFLAGS += -static-libgcc
    # winmm: timeBeginPeriod (used by core)
    # Vulkan entry points come from the frontend at runtime, so no -lvulkan-1
    # is required at link time.
@@ -185,9 +180,8 @@ else ifeq ($(platform), win)
 else ifneq (,$(findstring win,$(platform)))
    TARGET  := $(TARGET_NAME)_libretro.dll
    CC      ?= gcc
-   CXX     ?= g++
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
-   LDFLAGS += -static-libgcc -static-libstdc++
+   LDFLAGS += -static-libgcc
    LDFLAGS += -lwinmm -lopengl32 -lgdi32 -luser32 -lkernel32
 
 # Nintendo Switch (libnx, devkitA64): a static library the frontend links
@@ -213,7 +207,6 @@ else ifeq ($(platform), libounce)
    TARGET     := $(TARGET_NAME)_libretro_libounce.elf
    TARGET_NRO := $(TARGET:.elf=.nro)
    CC      := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
-   CXX     := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
    fpic    := $(SWITCH2_SHARED_ARCH)
    SHARED  := -shared -Wl,-soname,$(TARGET_NRO) -Wl,--version-script=link.T
    FLAGS   += -D__SWITCH__ -D__SWITCH2__ -DSWITCH=1
@@ -246,9 +239,7 @@ endif
 # CMakeLists.txt files in src/ and dep/. When a file is added to a
 # CMakeLists.txt it must be added here too.
 
-SOURCES_C   :=
-SOURCES_CC  :=
-SOURCES_CXX :=
+SOURCES_C :=
 
 CORE_DIR     ?= .
 DEPS_DIR     := $(CORE_DIR)/dep
@@ -258,8 +249,6 @@ LIBRETRO_COMM_DIR := $(DEPS_DIR)/libretro-common
 GL_HEADERS_DIR    := $(DEPS_DIR)/gl-headers
 VULKAN_HEADERS_DIR := $(DEPS_DIR)/vulkan-headers
 OPENBIOS_DIR      := $(DEPS_DIR)/openbios
-XBYAK_DIR         := $(DEPS_DIR)/xbyak
-VIXL_DIR          := $(DEPS_DIR)/vixl
 
 # Include paths.
 #
@@ -284,30 +273,6 @@ ifeq ($(platform), osx)
 else
    INCFLAGS += -idirafter $(GL_HEADERS_DIR)/include
 endif
-endif
-
-ifeq ($(CPU_ARCH),x64)
-   INCFLAGS += -I$(XBYAK_DIR)/xbyak
-endif
-
-ifneq (,$(filter $(CPU_ARCH),aarch64 aarch32))
-   # vixl's own sources include their headers without the "vixl/" prefix
-   # (e.g. #include "code-buffer-vixl.h"), while consumers in src/core use
-   # the "vixl/..." prefix. vixl's CMake makes ${SRC}/include "PUBLIC" and
-   # ${SRC}/include/vixl plus the per-target subdir "PRIVATE". This single
-   # %.o pattern rule has no notion of PRIVATE/PUBLIC, so add all three to
-   # INCFLAGS - the per-target subdir is selected here so we don't pull in
-   # both aarch32 and aarch64 internal headers at once. The vixl bare-name
-   # headers (code-buffer-vixl.h, cpu-features.h, ...) do not collide with
-   # anything else in the tree (verified by name search).
-   INCFLAGS += -I$(VIXL_DIR)/include
-   INCFLAGS += -I$(VIXL_DIR)/include/vixl
-endif
-ifeq ($(CPU_ARCH),aarch64)
-   INCFLAGS += -I$(VIXL_DIR)/include/vixl/aarch64
-endif
-ifeq ($(CPU_ARCH),aarch32)
-   INCFLAGS += -I$(VIXL_DIR)/include/vixl/aarch32
 endif
 
 # ---------------------------------------------------------------------
@@ -367,8 +332,6 @@ SOURCES_C += \
 # src/core
 # ---------------------------------------------------------------------
 CORE_SRC_DIR := $(SRC_DIR)/core
-SOURCES_CXX += \
-   $(CORE_SRC_DIR)/cpu_code_cache.cpp \
 
 SOURCES_C += \
    $(CORE_SRC_DIR)/bios.c \
@@ -377,6 +340,7 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/cdrom_async_reader.c \
    $(CORE_SRC_DIR)/cheats.c \
    $(CORE_SRC_DIR)/controller.c \
+   $(CORE_SRC_DIR)/cpu_code_cache.c \
    $(CORE_SRC_DIR)/cpu_core.c \
    $(CORE_SRC_DIR)/cpu_types.c \
    $(CORE_SRC_DIR)/dma.c \
@@ -447,21 +411,11 @@ endif
 
 # Recompiler back-ends: shared TUs + per-arch TU.
 ifeq ($(WITH_RECOMPILER),1)
-SOURCES_C   += $(COMMON_DIR)/jit_code_buffer.c
-SOURCES_CXX += \
-   $(CORE_SRC_DIR)/cpu_recompiler_code_generator.cpp \
-   $(CORE_SRC_DIR)/cpu_recompiler_code_generator_generic.cpp \
-   $(CORE_SRC_DIR)/cpu_recompiler_register_cache.cpp
-
-ifeq ($(CPU_ARCH),x64)
-SOURCES_CXX += $(CORE_SRC_DIR)/cpu_recompiler_code_generator_x64.cpp
-endif
-ifeq ($(CPU_ARCH),aarch64)
-SOURCES_CXX += $(CORE_SRC_DIR)/cpu_recompiler_code_generator_aarch64.cpp
-endif
-ifeq ($(CPU_ARCH),aarch32)
-SOURCES_CXX += $(CORE_SRC_DIR)/cpu_recompiler_code_generator_aarch32.cpp
-endif
+SOURCES_C += \
+   $(COMMON_DIR)/jit_code_buffer.c \
+   $(CORE_SRC_DIR)/cpu_recompiler_code_generator.c \
+   $(CORE_SRC_DIR)/cpu_recompiler_code_generator_$(CPU_ARCH).c \
+   $(CORE_SRC_DIR)/cpu_recompiler_register_cache.c
 endif
 
 # ---------------------------------------------------------------------
@@ -525,53 +479,12 @@ SOURCES_C += \
    $(LIBRETRO_COMM_DIR)/vulkan/vulkan_symbol_wrapper.c
 
 # ---------------------------------------------------------------------
-# dep/vixl - aarch32 / aarch64 only
-# ---------------------------------------------------------------------
-ifneq (,$(filter $(CPU_ARCH),aarch64 aarch32))
-SOURCES_CC += \
-   $(VIXL_DIR)/src/code-buffer-vixl.cc \
-   $(VIXL_DIR)/src/compiler-intrinsics-vixl.cc \
-   $(VIXL_DIR)/src/cpu-features.cc \
-   $(VIXL_DIR)/src/utils-vixl.cc
-endif
-
-ifeq ($(CPU_ARCH),aarch64)
-SOURCES_CC += \
-   $(VIXL_DIR)/src/aarch64/assembler-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/cpu-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/cpu-features-auditor-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/decoder-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/disasm-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/instructions-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/instrument-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/logic-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/macro-assembler-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/operands-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/pointer-auth-aarch64.cc \
-   $(VIXL_DIR)/src/aarch64/simulator-aarch64.cc
-endif
-
-ifeq ($(CPU_ARCH),aarch32)
-SOURCES_CC += \
-   $(VIXL_DIR)/src/aarch32/assembler-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/constants-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/disasm-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/instructions-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/location-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/macro-assembler-aarch32.cc \
-   $(VIXL_DIR)/src/aarch32/operands-aarch32.cc
-endif
-
-
-# ---------------------------------------------------------------------
 # Compile / link flags
 # ---------------------------------------------------------------------
 ifeq ($(DEBUG), 1)
    CFLAGS   += -O0 -g -DDEBUG -D_DEBUG -MMD
-   CXXFLAGS += -O0 -g -DDEBUG -D_DEBUG -MMD
 else
    CFLAGS   += -O3 -DNDEBUG -MMD
-   CXXFLAGS += -O3 -DNDEBUG -MMD
 endif
 
 # Position-independent code and shared-library/visibility plumbing.
@@ -580,7 +493,6 @@ FLAGS   += $(fpic)
 
 # Hide non-`retro_` symbols, matching what the CMake build does.
 FLAGS   += -fvisibility=hidden
-CXXFLAGS += -fvisibility-inlines-hidden
 
 # Always-on libretro defines (this Makefile is libretro-only).
 # The HAVE_R* ones select what libretro-common builds in: the image decoders
@@ -597,7 +509,6 @@ FLAGS += \
    -DHAVE_RZSTD \
    -D_FILE_OFFSET_BITS=64 \
    -DRETRO_ATOMIC_FORCE_GCC_NEW \
-   -DVIXL_CODE_BUFFER_MALLOC \
    -DGIT_VERSION='"$(GIT_VERSION)"' \
    -DGIT_HASH='"$(GIT_HASH)"' \
    -DBUILD_DATE='"$(BUILD_DATE)"'
@@ -629,34 +540,18 @@ ifeq ($(WITH_MMAP_FASTMEM),1)
    FLAGS += -DWITH_MMAP_FASTMEM=1
 endif
 
-# vixl needs to know which target it is generating code for.
-ifeq ($(CPU_ARCH),aarch64)
-   FLAGS += -DVIXL_INCLUDE_TARGET_A64
-endif
-ifeq ($(CPU_ARCH),aarch32)
-   FLAGS += -DVIXL_INCLUDE_TARGET_A32
-endif
-
-FLAGS   += $(INCFLAGS)
-CFLAGS   += $(FLAGS) -std=gnu11
-CXXFLAGS += $(FLAGS) -std=gnu++17
-
-# NOTE: Unlike Beetle PSX, swanstation does NOT build with
-# -fno-exceptions. xbyak (the x64 recompiler backend) uses C++ throw to
-# signal bad operand sizes; building with -fno-exceptions would turn
-# every xbyak header inclusion into a hard error.
+FLAGS  += $(INCFLAGS)
+CFLAGS += $(FLAGS) -std=gnu11
 
 # Use semantic interposition off everywhere except Apple, mirroring CMake.
 ifneq ($(platform), osx)
-   CFLAGS   += -fno-semantic-interposition
-   CXXFLAGS += -fno-semantic-interposition
+   CFLAGS += -fno-semantic-interposition
 endif
 
 # Sanitizer hook (optional)
 ifneq ($(SANITIZER),)
-   CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
-   CXXFLAGS := -fsanitize=$(SANITIZER) $(CXXFLAGS)
-   LDFLAGS  := -fsanitize=$(SANITIZER) $(LDFLAGS)
+   CFLAGS  := -fsanitize=$(SANITIZER) $(CFLAGS)
+   LDFLAGS := -fsanitize=$(SANITIZER) $(LDFLAGS)
 endif
 
 # Host endianness opt-in.
@@ -668,17 +563,16 @@ endif
 # `make ... MSB_FIRST=1` and the code's `#ifdef MSB_FIRST` branches
 # will activate.
 ifeq ($(MSB_FIRST),1)
-   CFLAGS   += -DMSB_FIRST=1
-   CXXFLAGS += -DMSB_FIRST=1
+   CFLAGS += -DMSB_FIRST=1
 endif
 
 # ---------------------------------------------------------------------
 # Build rules
 # ---------------------------------------------------------------------
-OBJECTS := $(SOURCES_CXX:.cpp=.o) $(SOURCES_CC:.cc=.o) $(SOURCES_C:.c=.o)
-# C files have names of their own for these, so that what a build from when
-# a file was still C++ left is not read.
-DEPS    := $(SOURCES_CXX:.cpp=.d) $(SOURCES_CC:.cc=.d) $(SOURCES_C:.c=.c.d)
+OBJECTS := $(SOURCES_C:.c=.o)
+# Not named .d, so that what a build from when a file was still C++ left is
+# not read.
+DEPS    := $(SOURCES_C:.c=.c.d)
 
 # libretro-common's libnx code. Not with glsym, which would define the OpenGL
 # functions then, for a program that links Mesa: here they are the frontend's
@@ -687,7 +581,7 @@ ifneq (,$(filter libnx libounce, $(platform)))
 $(filter-out $(LIBRETRO_COMM_DIR)/glsym/%, $(filter $(LIBRETRO_COMM_DIR)/%, $(OBJECTS))): CFLAGS += -DHAVE_LIBNX
 endif
 
-LD = $(CXX)
+LD = $(CC)
 
 .PHONY: all clean
 
@@ -742,14 +636,6 @@ all: $(TARGET_NRO)
 $(TARGET_NRO): $(TARGET)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@
 endif
-
-%.o: %.cpp
-	@if [ "$(SILENT)" != "1" ]; then echo "CXX $<"; fi
-	$(CXX) -c -o $@ $< $(CXXFLAGS)
-
-%.o: %.cc
-	@if [ "$(SILENT)" != "1" ]; then echo "CXX $<"; fi
-	$(CXX) -c -o $@ $< $(CXXFLAGS)
 
 %.o: %.c
 	@if [ "$(SILENT)" != "1" ]; then echo "CC $<"; fi

@@ -45,14 +45,4 @@ void Log_Writef(const char *channel_name, const char *function_name,
 
 RETRO_END_DECLS
 
-#ifdef __cplusplus
-#define Log_SetChannel(ChannelName) static const char* ___LogChannel___ = #ChannelName;
-#define Log_ErrorPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_ERROR, msg)
-#define Log_ErrorPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_ERROR, __VA_ARGS__)
-#define Log_WarningPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_WARNING, msg)
-#define Log_WarningPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_WARNING, __VA_ARGS__)
-#define Log_InfoPrint(msg) Log_Write(___LogChannel___, __func__, LOGLEVEL_INFO, msg)
-#define Log_InfoPrintf(...) Log_Writef(___LogChannel___, __func__, LOGLEVEL_INFO, __VA_ARGS__)
-#endif
-
 #endif

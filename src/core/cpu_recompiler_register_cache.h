@@ -1,350 +1,153 @@
-#pragma once
+#ifndef SWANSTATION_CORE_CPU_RECOMPILER_REGISTER_CACHE_H
+#define SWANSTATION_CORE_CPU_RECOMPILER_REGISTER_CACHE_H
+
+#include <stdint.h>
+
+#include <boolean.h>
+#include <retro_common_api.h>
+
 #include "cpu_recompiler_types.h"
 #include "cpu_types.h"
-#include "types.h"
 
-#include <array>
-#include <optional>
-#include <stack>
-#include <tuple>
+struct code_generator;
 
-namespace CPU::Recompiler {
-
-enum class HostRegState : uint8_t
+/* A constant, or something in a register of the host. A value that is VALUE_SCRATCH owns its register
+ * and has to be given to value_release() or to the cache; there must not be two copies of it in use.
+ * Any other does not have to be. */
+enum
 {
-  None = 0,
-  Usable = (1 << 1),               // Can be allocated
-  CallerSaved = (1 << 2),          // Register is caller-saved, and should be saved/restored after calling a function.
-  CalleeSaved = (1 << 3),          // Register is callee-saved, and should be restored after leaving the block.
-  InUse = (1 << 4),                // In-use, must be saved/restored across function call.
-  CalleeSavedAllocated = (1 << 5), // Register was callee-saved and allocated, so should be restored before returning.
-  Discarded = (1 << 6),            // Register contents is not used, so do not preserve across function calls.
+   VALUE_VALID       = (1 << 0),
+   VALUE_CONSTANT    = (1 << 1),
+   VALUE_IN_HOST_REG = (1 << 2),
+   VALUE_SCRATCH     = (1 << 3),
+   VALUE_DIRTY       = (1 << 4) /* in the cache: the CPU's state does not have it yet */
 };
-IMPLEMENT_ENUM_CLASS_BITWISE_OPERATORS(HostRegState);
 
-enum class ValueFlags : uint8_t
+typedef struct jit_value
 {
-  None = 0,
-  Valid = (1 << 0),
-  Constant = (1 << 1),       // The value itself is constant, and not in a register.
-  InHostRegister = (1 << 2), // The value itself is located in a host register.
-  Scratch = (1 << 3),        // The value is temporary, and will be released after the Value is destroyed.
-  Dirty = (1 << 4),          // For register cache values, the value needs to be written back to the CPU struct.
+   uint64_t   constant_value; /* the upper bits are clear if size is less */
+   uint8_t    host_reg;
+   reg_size_t size;
+   uint8_t    flags;
+} jit_value_t;
+
+#define VALUE_IS_VALID(v)        (((v).flags & VALUE_VALID) != 0)
+#define VALUE_IS_CONSTANT(v)     (((v).flags & VALUE_CONSTANT) != 0)
+#define VALUE_IS_IN_HOST_REG(v)  (((v).flags & VALUE_IN_HOST_REG) != 0)
+#define VALUE_IS_SCRATCH(v)      (((v).flags & VALUE_SCRATCH) != 0)
+#define VALUE_IS_DIRTY(v)        (((v).flags & VALUE_DIRTY) != 0)
+#define VALUE_IS(v, constant)    (VALUE_IS_CONSTANT(v) && (v).constant_value == (constant))
+
+enum
+{
+   HOST_REG_USABLE                 = (1 << 1), /* can be allocated */
+   HOST_REG_CALLER_SAVED           = (1 << 2), /* has to be saved around a call */
+   HOST_REG_CALLEE_SAVED           = (1 << 3), /* has to be as it was when the code returns */
+   HOST_REG_IN_USE                 = (1 << 4),
+   HOST_REG_CALLEE_SAVED_ALLOCATED = (1 << 5), /* has been saved for that */
+   HOST_REG_DISCARDED              = (1 << 6)  /* in use, but what is in it is not needed */
 };
-IMPLEMENT_ENUM_CLASS_BITWISE_OPERATORS(ValueFlags);
 
-struct Value
+typedef struct register_state
 {
-  RegisterCache* regcache = nullptr;
-  uint64_t constant_value = 0;
-  HostReg host_reg = {};
+   uint8_t     host_reg_state[HOST_REG_COUNT];
+   uint8_t     callee_saved_order[HOST_REG_COUNT];
+   uint32_t    callee_saved_order_count;
 
-  RegSize size = RegSize_8;
-  ValueFlags flags = ValueFlags::None;
+   jit_value_t guest_reg_state[CPU_REG_COUNT];
+   /* those in host registers, the last used first */
+   cpu_reg_t   guest_reg_order[HOST_REG_COUNT];
+   uint32_t    guest_reg_order_count;
 
-  Value();
-  Value(RegisterCache* regcache_, uint64_t constant_, RegSize size_, ValueFlags flags_);
-  Value(RegisterCache* regcache_, HostReg reg_, RegSize size_, ValueFlags flags_);
-  Value(const Value& other);
-  Value(Value&& other);
-  ~Value();
+   /* A load arrives after the next instruction. CPU_REG_COUNT if there is none. */
+   cpu_reg_t   load_delay_register;
+   cpu_reg_t   next_load_delay_register;
+   jit_value_t load_delay_value;
+   jit_value_t next_load_delay_value;
+} register_state_t;
 
-  Value& operator=(const Value& other);
-  Value& operator=(Value&& other);
+#define REGISTER_STATE_STACK_SIZE 4
 
-  bool IsConstant() const { return (flags & ValueFlags::Constant) != ValueFlags::None; }
-  bool IsValid() const { return (flags & ValueFlags::Valid) != ValueFlags::None; }
-  bool IsInHostRegister() const { return (flags & ValueFlags::InHostRegister) != ValueFlags::None; }
-  bool IsScratch() const { return (flags & ValueFlags::Scratch) != ValueFlags::None; }
+typedef struct register_cache
+{
+   register_state_t state;
+   uint8_t          allocation_order[HOST_REG_COUNT];
+   uint32_t         allocation_count;
+   uint32_t         stack_count;
+   register_state_t stack[REGISTER_STATE_STACK_SIZE];
+} register_cache_t;
 
-  /// Returns the host register this value is bound to.
-  HostReg GetHostRegister() const
-  {
-    return host_reg;
-  }
+RETRO_BEGIN_DECLS
 
-  /// Returns true if this value is constant and has the specified value.
-  bool HasConstantValue(uint64_t cv) const
-  {
-    return (((flags & ValueFlags::Constant) != ValueFlags::None) && constant_value == cv);
-  }
+/* The upper bits of a constant are dropped if it is smaller. */
+jit_value_t value_constant(uint64_t constant, reg_size_t size);
+#define value_constant8(constant)  value_constant((uint8_t)(constant), REG_SIZE_8)
+#define value_constant32(constant) value_constant((uint32_t)(constant), REG_SIZE_32)
+#define value_constant_ptr(ptr)    value_constant((uintptr_t)(ptr), HOST_POINTER_SIZE)
+/* Somebody else owns the register. */
+jit_value_t value_host_reg(uint32_t reg, reg_size_t size);
+jit_value_t value_none(void);
+/* The low bits of it. */
+jit_value_t value_view(jit_value_t value, reg_size_t size);
+/* Constants are signed for instructions that extend them. */
+int64_t value_signed_constant(jit_value_t value);
+/* Gives the register back if it has one of its own. It is nothing after that. */
+void value_release(struct code_generator *cg, jit_value_t *value);
 
-  /// Removes the contents of this value. Use with care, as scratch/temporaries are not released.
-  void Clear();
+void regcache_initialize(struct code_generator *cg, const uint8_t *allocation_order, uint32_t allocation_count,
+      uint32_t caller_saved_mask, uint32_t callee_saved_mask);
 
-  /// Releases the host register if needed, and clears the contents.
-  void ReleaseAndClear();
+bool regcache_is_in_use(const struct code_generator *cg, uint32_t reg);
+/* Any register, throwing out what was used the longest time ago if there is none. */
+uint32_t regcache_allocate(struct code_generator *cg);
+/* That one, which nothing uses. */
+void regcache_allocate_reg(struct code_generator *cg, uint32_t reg);
+void regcache_free_reg(struct code_generator *cg, uint32_t reg);
+/* Between these the register is not saved around calls. */
+void regcache_discard_reg(struct code_generator *cg, uint32_t reg);
+void regcache_undiscard_reg(struct code_generator *cg, uint32_t reg);
+jit_value_t regcache_allocate_scratch(struct code_generator *cg, reg_size_t size);
 
-  /// Flags the value is being discarded. Call Undiscard() to track again.
-  void Discard();
-  void Undiscard();
+/* The number of registers that it is. */
+uint32_t regcache_push_caller_saved(struct code_generator *cg);
+void regcache_pop_caller_saved(struct code_generator *cg);
+/* The code goes on without them having been popped unless commit is set. */
+void regcache_pop_callee_saved(struct code_generator *cg, bool commit);
+/* Saves all of them, which is what blocks rely on. */
+void regcache_reserve_callee_saved(struct code_generator *cg);
+void regcache_assume_callee_saved(struct code_generator *cg);
 
-  void AddHostReg(RegisterCache* regcache_, HostReg hr)
-  {
-    regcache = regcache_;
-    host_reg = hr;
-    flags |= ValueFlags::InHostRegister;
-  }
+/* Around code for a branch that does not come back. */
+void regcache_push_state(struct code_generator *cg);
+void regcache_pop_state(struct code_generator *cg);
 
-  void SetHostReg(RegisterCache* regcache_, HostReg hr, RegSize size_)
-  {
-    regcache = regcache_;
-    constant_value = 0;
-    host_reg = hr;
-    size = size_;
-    flags = ValueFlags::Valid | ValueFlags::InHostRegister;
-  }
+/* What the register has, which the cache owns. The next instruction may move it. */
+jit_value_t regcache_read(struct code_generator *cg, cpu_reg_t reg);
+/* The same, but not as a constant. Register zero gives a scratch value. */
+jit_value_t regcache_read_host(struct code_generator *cg, cpu_reg_t reg);
+/* A copy for the caller. */
+jit_value_t regcache_read_scratch(struct code_generator *cg, cpu_reg_t reg);
+/* Takes the value. */
+void regcache_write(struct code_generator *cg, cpu_reg_t reg, jit_value_t value);
+/* The same after the next instruction. */
+void regcache_write_delayed(struct code_generator *cg, cpu_reg_t reg, jit_value_t value);
 
-  void ClearConstant()
-  {
-    // By clearing the constant bit, we should already be in a host register.
-    flags &= ~ValueFlags::Constant;
-  }
+/* At the end of an instruction. */
+void regcache_update_load_delay(struct code_generator *cg);
+/* The register was written by something else. */
+void regcache_cancel_load_delay(struct code_generator *cg, cpu_reg_t reg);
+/* Leaves the load to the interpreter, or the next block. */
+void regcache_write_load_delay_to_cpu(struct code_generator *cg);
+/* Writes what was loaded to the register in the CPU's state. */
+void regcache_flush_load_delay(struct code_generator *cg, bool clear);
 
-  bool IsDirty() const { return (flags & ValueFlags::Dirty) != ValueFlags::None; }
-  void SetDirty() { flags |= ValueFlags::Dirty; }
-  void ClearDirty() { flags &= ~ValueFlags::Dirty; }
+void regcache_flush(struct code_generator *cg, cpu_reg_t reg, bool invalidate, bool clear_dirty);
+void regcache_flush_all(struct code_generator *cg, bool invalidate, bool clear_dirty);
+/* Those that a call would have to save, which are not in the cache after that. */
+void regcache_flush_caller_saved(struct code_generator *cg);
+void regcache_invalidate(struct code_generator *cg, cpu_reg_t reg);
+void regcache_invalidate_not_dirty(struct code_generator *cg);
 
-  /// Returns the same register viewed as a different size.
-  Value ViewAsSize(RegSize view_size) const
-  {
-    if (view_size == size)
-      return *this;
+RETRO_END_DECLS
 
-    if (IsConstant())
-    {
-      // truncate to size
-      switch (view_size)
-      {
-        case RegSize_8:
-          return Value::FromConstant(constant_value & UINT64_C(0xFF), RegSize_8);
-        case RegSize_16:
-          return Value::FromConstant(constant_value & UINT64_C(0xFFFF), RegSize_16);
-        case RegSize_32:
-          return Value::FromConstant(constant_value & UINT64_C(0xFFFFFFFF), RegSize_32);
-        case RegSize_64:
-        default:
-          return Value::FromConstant(constant_value, view_size);
-      }
-    }
-
-    if (IsInHostRegister())
-      return Value::FromHostReg(regcache, host_reg, view_size);
-
-    // invalid?
-    return Value();
-  }
-
-  /// Returns the constant value as a signed 32-bit integer, suitable as an immediate.
-  int32_t GetS32ConstantValue() const
-  {
-    switch (size)
-    {
-      case RegSize_8:
-        return static_cast<int32_t>(static_cast<int8_t>(constant_value));
-
-      case RegSize_16:
-        return static_cast<int32_t>(static_cast<int16_t>(constant_value));
-
-      case RegSize_32:
-      case RegSize_64:
-      default:
-        return static_cast<int32_t>(constant_value);
-    }
-  }
-
-  /// Returns the constant value as a signed 64-bit integer, suitable as an immediate.
-  int64_t GetS64ConstantValue() const
-  {
-    switch (size)
-    {
-      case RegSize_8:
-        return static_cast<int64_t>(static_cast<int8_t>(constant_value));
-
-      case RegSize_16:
-        return static_cast<int64_t>(static_cast<int16_t>(constant_value));
-
-      case RegSize_32:
-        return static_cast<int64_t>(static_cast<int32_t>(constant_value));
-
-      case RegSize_64:
-      default:
-        return static_cast<int64_t>(constant_value);
-    }
-  }
-
-  static Value FromHostReg(RegisterCache* regcache, HostReg reg, RegSize size)
-  {
-    return Value(regcache, reg, size, ValueFlags::Valid | ValueFlags::InHostRegister);
-  }
-  static Value FromScratch(RegisterCache* regcache, HostReg reg, RegSize size)
-  {
-    return Value(regcache, reg, size, ValueFlags::Valid | ValueFlags::InHostRegister | ValueFlags::Scratch);
-  }
-  static Value FromConstant(uint64_t cv, RegSize size)
-  {
-    return Value(nullptr, cv, size, ValueFlags::Valid | ValueFlags::Constant);
-  }
-  static Value FromConstantU8(uint8_t value) { return FromConstant(static_cast<uint64_t>(value), RegSize_8); }
-  static Value FromConstantU16(uint16_t value) { return FromConstant(static_cast<uint64_t>(value), RegSize_16); }
-  static Value FromConstantU32(uint32_t value) { return FromConstant(static_cast<uint64_t>(value), RegSize_32); }
-  static Value FromConstantS32(int32_t value) { return FromConstant(static_cast<uint64_t>(static_cast<uint32_t>(value)), RegSize_32); }
-  static Value FromConstantU64(uint64_t value) { return FromConstant(value, RegSize_64); }
-  static Value FromConstantPtr(const void* pointer)
-  {
-#if defined(CPU_AARCH64) || defined(CPU_X64)
-    return FromConstant(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(pointer)), RegSize_64);
-#elif defined(CPU_AARCH32)
-    return FromConstant(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pointer)), RegSize_32);
-#else
-    return FromConstant(0, RegSize_32);
 #endif
-  }
-
-private:
-  void Release();
-};
-
-class RegisterCache
-{
-public:
-  RegisterCache(CodeGenerator& code_generator);
-  ~RegisterCache();
-
-  uint32_t GetActiveCalleeSavedRegisterCount() const { return m_state.callee_saved_order_count; }
-
-  //////////////////////////////////////////////////////////////////////////
-  // Register Allocation
-  //////////////////////////////////////////////////////////////////////////
-  void SetHostRegAllocationOrder(std::initializer_list<HostReg> regs);
-  void SetCallerSavedHostRegs(std::initializer_list<HostReg> regs);
-  void SetCalleeSavedHostRegs(std::initializer_list<HostReg> regs);
-  void SetCPUPtrHostReg(HostReg reg);
-
-  bool IsHostRegInUse(HostReg reg) const;
-  bool HasFreeHostRegister() const;
-
-  /// Allocates a new host register. If there are no free registers, the guest register which was accessed the longest
-  /// time ago will be evicted.
-  HostReg AllocateHostReg(HostRegState state = HostRegState::InUse);
-
-  /// Allocates a specific host register. If this register is not free, returns false.
-  bool AllocateHostReg(HostReg reg, HostRegState state = HostRegState::InUse);
-
-  /// Flags the host register as discard-able. This means that the contents is no longer required, and will not be
-  /// pushed when saving caller-saved registers.
-  void DiscardHostReg(HostReg reg);
-
-  /// Clears the discard-able flag on a host register, so that the contents will be preserved across function calls.
-  void UndiscardHostReg(HostReg reg);
-
-  /// Frees a host register, making it usable in future allocations.
-  void FreeHostReg(HostReg reg);
-
-  /// Push/pop volatile host registers. Returns the number of registers pushed/popped.
-  uint32_t PushCallerSavedRegisters() const;
-  uint32_t PopCallerSavedRegisters() const;
-
-  /// Restore callee-saved registers. Call at the end of the function.
-  uint32_t PopCalleeSavedRegisters(bool commit);
-
-  /// Preallocates caller saved registers, enabling later use without stack pushes.
-  void ReserveCalleeSavedRegisters();
-
-  /// Removes the callee-saved register flag from all registers. Call when compiling code blocks.
-  void AssumeCalleeSavedRegistersAreSaved();
-
-  /// Pushes the register allocator state, use when entering branched code.
-  void PushState();
-
-  /// Pops the register allocator state, use when leaving branched code.
-  void PopState();
-
-  //////////////////////////////////////////////////////////////////////////
-  // Scratch Register Allocation
-  //////////////////////////////////////////////////////////////////////////
-  Value GetCPUPtr();
-  Value AllocateScratch(RegSize size, HostReg reg = HostReg_Invalid);
-
-  //////////////////////////////////////////////////////////////////////////
-  // Guest Register Caching
-  //////////////////////////////////////////////////////////////////////////
-
-  /// Returns true if there is a load delay which will be stored at the end of the instruction.
-  bool HasLoadDelay() const { return m_state.load_delay_register != CPU_REG_COUNT; }
-
-  Value ReadGuestRegister(Reg guest_reg, bool cache = true, bool force_host_register = false,
-                          HostReg forced_host_reg = HostReg_Invalid);
-
-  /// Reads the guest register to a caller-owned scratch register. This will ensure the cache won't invalidate the value
-  /// from some other write.
-  Value ReadGuestRegisterToScratch(Reg guest_reg);
-
-  /// Creates a copy of value, and stores it to guest_reg.
-  Value WriteGuestRegister(Reg guest_reg, Value&& value);
-
-  /// Stores the specified value to the guest register after the next instruction (load delay).
-  void WriteGuestRegisterDelayed(Reg guest_reg, Value&& value);
-
-  /// Returns the current target for a load delay, or CPU_REG_COUNT.
-  Reg GetLoadDelayRegister() const { return m_state.load_delay_register; }
-  const Value& GetLoadDelayValue() const { return m_state.load_delay_value; }
-
-  /// Moves load delay to the next load delay, and writes any previous load delay to the destination register.
-  void UpdateLoadDelay();
-
-  /// Drops a load that has not arrived yet, because the register is written by something else.
-  void CancelLoadDelay(Reg guest_reg);
-
-  /// Writes the load delay to the CPU structure, so it is synced up with the interpreter.
-  void WriteLoadDelayToCPU(bool clear);
-
-  /// Flushes the load delay, i.e. writes it to the destination register.
-  void FlushLoadDelay(bool clear);
-
-  void FlushGuestRegister(Reg guest_reg, bool invalidate, bool clear_dirty);
-  void InvalidateGuestRegister(Reg guest_reg);
-
-  void InvalidateAllNonDirtyGuestRegisters();
-  void FlushAllGuestRegisters(bool invalidate, bool clear_dirty);
-  void FlushCallerSavedGuestRegisters(bool invalidate, bool clear_dirty);
-  bool EvictOneGuestRegister();
-
-  /// Temporarily prevents register allocation.
-  void InhibitAllocation();
-  void UninhibitAllocation();
-
-private:
-  void ClearRegisterFromOrder(Reg reg);
-  void PushRegisterToOrder(Reg reg);
-  void AppendRegisterToOrder(Reg reg);
-
-  CodeGenerator& m_code_generator;
-
-  std::array<HostReg, HostReg_Count> m_host_register_allocation_order{};
-
-  HostReg m_cpu_ptr_host_register = {};
-
-  struct RegAllocState
-  {
-    std::array<HostRegState, HostReg_Count> host_reg_state{};
-    std::array<HostReg, HostReg_Count> callee_saved_order{};
-    std::array<Value, static_cast<uint8_t>(CPU_REG_COUNT)> guest_reg_state{};
-    std::array<Reg, HostReg_Count> guest_reg_order{};
-
-    uint32_t available_count = 0;
-    uint32_t callee_saved_order_count = 0;
-    uint32_t guest_reg_order_count = 0;
-    uint32_t allocator_inhibit_count = 0;
-
-    Reg load_delay_register = CPU_REG_COUNT;
-    Value load_delay_value{};
-
-    Reg next_load_delay_register = CPU_REG_COUNT;
-    Value next_load_delay_value{};
-  } m_state;
-
-  std::stack<RegAllocState> m_state_stack;
-};
-
-} // namespace CPU::Recompiler

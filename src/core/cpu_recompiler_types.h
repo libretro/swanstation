@@ -1,83 +1,53 @@
-#pragma once
+#ifndef SWANSTATION_CORE_CPU_RECOMPILER_TYPES_H
+#define SWANSTATION_CORE_CPU_RECOMPILER_TYPES_H
+
+#include <stdint.h>
+
+#include <boolean.h>
+
 #include "common/platform.h"
 #include "cpu_types.h"
 
-#if defined(CPU_X64)
-
-// We need to include windows.h before xbyak does..
-#ifdef _WIN32
-#include "common/windows_headers.h"
-#endif
-
-#define XBYAK_NO_OP_NAMES 1
-#include "xbyak.h"
-
-#elif defined(CPU_AARCH32)
-
-#include "vixl/aarch32/constants-aarch32.h"
-#include "vixl/aarch32/instructions-aarch32.h"
-#include "vixl/aarch32/macro-assembler-aarch32.h"
-
-#elif defined(CPU_AARCH64)
-
-#include "vixl/aarch64/constants-aarch64.h"
-#include "vixl/aarch64/macro-assembler-aarch64.h"
-
-#endif
-
-namespace CPU {
-
-namespace Recompiler {
-
-class CodeGenerator;
-class RegisterCache;
-
-enum RegSize : uint8_t
+/* The width of a value, in the order of the encodings: 1 << size bytes. */
+typedef uint8_t reg_size_t;
+enum
 {
-  RegSize_8,
-  RegSize_16,
-  RegSize_32,
-  RegSize_64,
+   REG_SIZE_8 = 0,
+   REG_SIZE_16,
+   REG_SIZE_32,
+   REG_SIZE_64
 };
 
-enum class Condition : uint8_t
+typedef enum
 {
-  Always,
-  NotEqual,
-  Equal,
-  Overflow,
-  Greater,
-  GreaterEqual,
-  LessEqual,
-  Less,
-  Negative,
-  PositiveOrZero,
-  Above,      // unsigned variant of Greater
-  AboveEqual, // unsigned variant of GreaterEqual
-  Below,      // unsigned variant of Less
-  BelowEqual, // unsigned variant of LessEqual
+   COND_ALWAYS = 0,
 
-  NotZero,
-  Zero
-};
+   /* what a comparison left behind */
+   COND_NOT_EQUAL,
+   COND_EQUAL,
+   COND_OVERFLOW,
+   COND_GREATER,
+   COND_GREATER_EQUAL,
+   COND_LESS_EQUAL,
+   COND_LESS,
+   COND_ABOVE,       /* unsigned greater */
+   COND_ABOVE_EQUAL, /* unsigned greater or equal */
+   COND_BELOW,       /* unsigned less */
+   COND_BELOW_EQUAL, /* unsigned less or equal */
 
+   /* what a value is by itself */
+   COND_NEGATIVE,
+   COND_POSITIVE_OR_ZERO,
+   COND_NOT_ZERO,
+   COND_ZERO
+} jit_cond_t;
+#define COND_IS_OF_ONE_VALUE(cond) ((cond) >= COND_NEGATIVE)
+
+/* Registers of the host are numbered as its instructions number them. */
 #if defined(CPU_X64)
 
-using HostReg = unsigned;
-using CodeEmitter = Xbyak::CodeGenerator;
-using LabelType = Xbyak::Label;
-constexpr uint32_t HostReg_Count = 16;
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_64;
-
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
-
-// Alignment of code stoarge.
-constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
-
-// ABI selection
+#define HOST_REG_COUNT    16
+#define HOST_POINTER_SIZE REG_SIZE_64
 #if defined(_WIN32)
 #define ABI_WIN64 1
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__FreeBSD__)
@@ -86,65 +56,56 @@ constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
 #error Unknown ABI.
 #endif
 
-#elif defined(CPU_AARCH32)
-
-using HostReg = unsigned;
-using CodeEmitter = vixl::aarch32::MacroAssembler;
-using LabelType = vixl::aarch32::Label;
-constexpr uint32_t HostReg_Count = vixl::aarch32::kNumberOfRegisters;
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_32;
-
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
-
-// Alignment of code stoarge.
-constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
-
 #elif defined(CPU_AARCH64)
 
-using HostReg = unsigned;
-using CodeEmitter = vixl::aarch64::MacroAssembler;
-using LabelType = vixl::aarch64::Label;
-constexpr uint32_t HostReg_Count = vixl::aarch64::kNumberOfRegisters;
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_64;
+#define HOST_REG_COUNT    32
+#define HOST_POINTER_SIZE REG_SIZE_64
 
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
+#elif defined(CPU_AARCH32)
 
-// Alignment of code stoarge.
-constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
+#define HOST_REG_COUNT    16
+#define HOST_POINTER_SIZE REG_SIZE_32
 
 #else
-
-using HostReg = int;
-
-class CodeEmitter
-{
-};
-
-constexpr uint32_t HostReg_Count = 1;
-
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_64;
-constexpr bool SHIFTS_ARE_IMPLICITLY_MASKED = false;
-
+#error There is no recompiler for this CPU.
 #endif
 
-struct LoadStoreBackpatchInfo
+#define HOST_REG_INVALID HOST_REG_COUNT
+
+/* About the most code that an instruction becomes, on average over a block. */
+#define MAX_NEAR_HOST_BYTES_PER_INSTRUCTION 64
+#define MAX_FAR_HOST_BYTES_PER_INSTRUCTION  128
+
+#define CODE_STORAGE_ALIGNMENT 4096
+
+/* Machine code being written. Whatever does not fit or cannot be encoded sets failed, and the code
+ * is not to be used then. */
+typedef struct jit_emitter
 {
-  void* host_pc;            // pointer to instruction which will fault
-  void* host_slowmem_pc;    // pointer to slowmem callback code
-  uint32_t host_code_size;       // size of the fastmem load as well as the add for cycles
-  HostReg address_host_reg; // register containing the guest address to load/store
-  HostReg value_host_reg;   // register containing the source/destination
-  PhysicalMemoryAddress guest_pc;
-  uint32_t fault_count;
-};
+   uint8_t *code;  /* where it runs */
+   uint8_t *write; /* the same memory, where it can be written */
+   uint32_t size;
+   uint32_t pos;
+   bool     failed;
+} jit_emitter_t;
 
-} // namespace Recompiler
+/* A place in the code of one emitter. Set to JIT_LABEL_INIT before use. */
+#define JIT_LABEL_MAX_REFS 4
+typedef struct jit_label
+{
+   int32_t  pos;                      /* negative until it is bound */
+   uint32_t num_refs;                 /* jumps to patch when it is */
+   uint32_t refs[JIT_LABEL_MAX_REFS];
+} jit_label_t;
+#define JIT_LABEL_INIT { -1, 0, { 0, 0, 0, 0 } }
 
-} // namespace CPU
+/* An access to memory that turns into a jump to the slow path when it faults. */
+typedef struct jit_backpatch
+{
+   uint8_t *host_pc;         /* of the instruction that faults */
+   uint8_t *host_slowmem_pc;
+   uint32_t host_code_size;
+   uint32_t fault_count;
+} jit_backpatch_t;
+
+#endif

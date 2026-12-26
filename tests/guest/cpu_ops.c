@@ -15,7 +15,9 @@
  *   5  coprocessor 0's registers, the GTE's and its commands
  *   6  commands the GTE does not have
  *   7  all of it
- *   8  coprocessor 0's breakpoint on an instruction: it is raised before the
+ *   8  isolating the cache in code that does not use memory, and code that
+ *      writes over itself, in delay slots as well
+ *   9  coprocessor 0's breakpoint on an instruction: it is raised before the
  *      instruction, which then runs once */
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -26,7 +28,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define MEM32(a) (*(volatile u32*)(a))
 #define RAM32(a) MEM32(0xA0000000u + (a))
 
-#define NUM_CASES 9
+#define NUM_CASES 10
 #define PROGRAMS 220
 #define LENGTH 48
 #define NOINLINE __attribute__((noinline))
@@ -362,6 +364,38 @@ static NOINLINE u32 case_programs(u32 kind, u32 seed, u32* code)
   return sum;
 }
 
+static NOINLINE u32 case_changes(u32 address)
+{
+  /* a0 comes back as the sum of what it was turned into in seven registers before the cache was isolated */
+  static const u32 isolate[] = {
+    I_TYPE(9, 4, 8, 1),  I_TYPE(9, 8, 9, 2),      I_TYPE(9, 9, 10, 3),       I_TYPE(9, 10, 11, 4),
+    I_TYPE(9, 11, 12, 5), I_TYPE(9, 12, 13, 6),   I_TYPE(9, 13, 14, 7),      I_TYPE(15, 0, 3, 0x4001),
+    0x40836000u,          I_TYPE(15, 0, 3, 0x4000), R_TYPE(33, 8, 9, 2, 0),  R_TYPE(33, 2, 10, 2, 0),
+    0x40836000u,          R_TYPE(33, 2, 11, 2, 0), R_TYPE(33, 2, 12, 2, 0),  R_TYPE(33, 2, 13, 2, 0),
+    R_TYPE(8, 31, 0, 0, 0), R_TYPE(33, 2, 14, 2, 0)};
+  /* a1 is written over the instruction at a2, which is the first one here */
+  static const u32 in_return[] = {I_TYPE(9, 4, 2, 1), R_TYPE(8, 31, 0, 0, 0), I_TYPE(43, 6, 5, 0)};
+  static const u32 in_branch[] = {I_TYPE(9, 4, 2, 1), I_TYPE(5, 4, 0, 2), I_TYPE(43, 6, 5, 0),
+                                  I_TYPE(9, 2, 2, 0x100), R_TYPE(8, 31, 0, 0, 0), 0};
+  static const u32 in_jump[] = {I_TYPE(9, 4, 2, 1), I_TYPE(4, 0, 0, 2), I_TYPE(43, 6, 5, 0),
+                                I_TYPE(9, 2, 2, 0x100), R_TYPE(8, 31, 0, 0, 0), 0};
+  static const u32* const codes[4] = {isolate, in_return, in_branch, in_jump};
+  static const u8 sizes[4] = {18, 3, 6, 6};
+  u32 i, j, sum = 0;
+
+  for (i = 0; i < 4u; i++)
+  {
+    /* not through the instruction cache, which would still have what was there before */
+    const u32 where = 0xA0000000u | (address + i * 0x100u);
+    u32 (*const run)(u32, u32, u32) = (u32(*)(u32, u32, u32))where;
+    for (j = 0; j < sizes[i]; j++)
+      MEM32(where + j * 4u) = codes[i][j];
+    for (j = 0; j < 12u; j++)
+      sum = sum * 0x1000193u + run((j & 3u) * 0x10u, I_TYPE(9, 4, 2, j * 7u), where);
+  }
+  return sum;
+}
+
 /* A loop whose instructions each add something else to v0, with the breakpoint on one of them. */
 static NOINLINE u32 case_breakpoint(u32 address)
 {
@@ -403,12 +437,13 @@ void test_main(void)
   for (i = 0; i < (u32)(vectors_end - vectors); i++)
     RAM32(0x40u + i * 4u) = vectors[i];
   /* the first look at every register of the GTE is not the first write */
-  for (i = 0; i < 8u; i++)
+  for (i = 0; i < NUM_CASES; i++)
     RAM32(0x100u + i * 4u) = 0;
 
   for (i = 0; i < 8u; i++)
     RAM32(0x100u + i * 4u) = case_programs(i, seed + i * 0x01000193u, &code);
-  RAM32(0x100u + 8u * 4u) = case_breakpoint(code);
+  RAM32(0x100u + 8u * 4u) = case_changes(code);
+  RAM32(0x100u + 9u * 4u) = case_breakpoint(code + 0x400u);
   RAM32(0) = 0xC0FFEE;
   for (;;)
     ;

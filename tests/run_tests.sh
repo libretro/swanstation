@@ -129,7 +129,7 @@
 # on Linux by a core for 64-bit ARM made with tests/switch, whose system.c says
 # what SWITCH_WAY and SWITCH_STATS do:
 #   make -f Makefile.libretro CPU_ARCH=aarch64 CC=aarch64-linux-gnu-gcc \
-#        CXX=aarch64-linux-gnu-g++ SWITCH_HOST_TEST=1
+#        SWITCH_HOST_TEST=1
 #   CC=aarch64-linux-gnu-gcc FE_FASTMEM=LUT \
 #        RUN="qemu-aarch64-static -cpu cortex-a72 -L /usr/aarch64-linux-gnu" \
 #        tests/run_tests.sh swanstation_libretro.so bus
@@ -686,12 +686,12 @@ case "$SUITE" in
 
   cpu)
     # The recompiler leaves out the breakpoints of the last case.
-    for m in Interpreter:9 CachedInterpreter:9 Recompiler:8; do
+    for m in Interpreter:10 CachedInterpreter:10 Recompiler:9; do
       echo "cpu: ${m%%:*}"
       FE_CPU=${m%%:*} run_golden cpu_ops 1200 200 "${m#*:}"
     done
     echo "cpu: changing modes"
-    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 8
+    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 9
     ;;
 
   cheats)

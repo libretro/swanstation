@@ -181,11 +181,4 @@ void cpu_set_external_interrupt(uint8_t bit);
 
 RETRO_END_DECLS
 
-#ifdef __cplusplus
-/* The names the C++ that is left knows these by. */
-namespace CPU {
-typedef ::cpu_state_t State;
-} // namespace CPU
-#endif
-
 #endif

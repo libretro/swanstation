@@ -59,9 +59,6 @@ void jit_code_buffer_reset(jit_code_buffer_t *buf);
 void jit_code_buffer_commit_code(jit_code_buffer_t *buf, uint32_t length);
 void jit_code_buffer_commit_far_code(jit_code_buffer_t *buf, uint32_t length);
 
-/* Pads the near region up to a power-of-two alignment. */
-void jit_code_buffer_align(jit_code_buffer_t *buf, uint32_t alignment, uint8_t padding_value);
-
 void jit_code_buffer_flush_instruction_cache(void *address, uint32_t size);
 
 /* Apple Silicon macOS keeps JIT memory either writable or executable

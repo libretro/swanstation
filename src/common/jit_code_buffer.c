@@ -99,9 +99,9 @@ bool jit_code_buffer_initialize(jit_code_buffer_t *buf, void *buffer, uint32_t s
    buf->free_code_ptr     = buf->code_ptr + guard_size;
    buf->code_size         = size - far_code_size - (guard_size * 2);
    buf->code_used         = 0;
-   buf->far_code_ptr      = buf->code_ptr + buf->code_size;
+   buf->far_code_ptr      = buf->free_code_ptr + buf->code_size;
    buf->free_far_code_ptr = buf->far_code_ptr;
-   buf->far_code_size     = far_code_size - guard_size;
+   buf->far_code_size     = far_code_size;
    buf->far_code_used     = 0;
    buf->guard_size        = guard_size;
    buf->owns_buffer       = false;
@@ -167,37 +167,11 @@ void jit_code_buffer_reset(jit_code_buffer_t *buf)
    if (!buf->code_ptr)
       return;
 
-   jit_code_buffer_write_protect(false);
-
-   buf->free_code_ptr = buf->code_ptr + buf->guard_size;
-   buf->code_used     = 0;
-   memset(JIT_CODE_BUFFER_WRITABLE(buf->free_code_ptr), 0, buf->code_size);
-   jit_code_buffer_flush_instruction_cache(buf->free_code_ptr, buf->code_size);
-
-   if (buf->far_code_size > 0)
-   {
-      buf->free_far_code_ptr = buf->far_code_ptr;
-      buf->far_code_used     = 0;
-      memset(JIT_CODE_BUFFER_WRITABLE(buf->free_far_code_ptr), 0, buf->far_code_size);
-      jit_code_buffer_flush_instruction_cache(buf->free_far_code_ptr, buf->far_code_size);
-   }
-
-   jit_code_buffer_write_protect(true);
-}
-
-void jit_code_buffer_align(jit_code_buffer_t *buf, uint32_t alignment, uint8_t padding_value)
-{
-   const uintptr_t pos       = (uintptr_t)buf->free_code_ptr;
-   const uintptr_t aligned   = (pos + (alignment - 1)) & ~(uintptr_t)(alignment - 1);
-   const uint32_t  space     = JIT_CODE_BUFFER_FREE_CODE_SPACE(buf);
-   uint32_t        num_bytes = (uint32_t)(aligned - pos);
-
-   if (num_bytes > space)
-      num_bytes = space;
-
-   memset(JIT_CODE_BUFFER_WRITABLE(buf->free_code_ptr), padding_value, num_bytes);
-   buf->free_code_ptr += num_bytes;
-   buf->code_used     += num_bytes;
+   /* What is in there is only run again where it has been written over. */
+   buf->free_code_ptr     = buf->code_ptr + buf->guard_size;
+   buf->code_used         = 0;
+   buf->free_far_code_ptr = buf->far_code_ptr;
+   buf->far_code_used     = 0;
 }
 
 void jit_code_buffer_flush_instruction_cache(void *address, uint32_t size)

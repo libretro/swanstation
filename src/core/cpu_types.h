@@ -554,17 +554,4 @@ bool cpu_instruction_can_trap(cpu_instruction_t inst, bool in_user_mode);
 
 RETRO_END_DECLS
 
-#ifdef __cplusplus
-/* The names the C++ that is left knows these by. */
-namespace CPU {
-typedef ::cpu_reg_t Reg;
-typedef ::cpu_instruction_op_t InstructionOp;
-typedef ::cpu_instruction_funct_t InstructionFunct;
-typedef ::cpu_cop0_reg_t Cop0Reg;
-typedef ::cpu_exception_t Exception;
-typedef ::cpu_instruction_t Instruction;
-typedef ::cpu_block_instruction_t CodeBlockInstruction;
-} // namespace CPU
-#endif
-
 #endif

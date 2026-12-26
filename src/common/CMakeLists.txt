@@ -1,6 +1,4 @@
 add_library(common
-  align.h
-  bitfield.h
   cd_image.c
   cd_image.h
   cd_image_chd.c
@@ -40,7 +38,6 @@ add_library(common
   state_wrapper.h
   thread_priority.c
   thread_priority.h
-  types.h
   vulkan/buffer.c
   vulkan/buffer.h
   vulkan/context.c

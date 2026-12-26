@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(swanstation C CXX)
+project(swanstation C)
 
 message("CMake Version: ${CMAKE_VERSION}")
 message("CMake System Name: ${CMAKE_SYSTEM_NAME}")
@@ -21,7 +21,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Set _DEBUG macro for Debug builds.
 set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -D_DEBUG")
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -D_DEBUG")
 
 find_package(Git)
 if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
@@ -45,13 +44,11 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/libretro/version.h.in" "${CMAKE_
 # MSVC specific tweaks.
 if(MSVC)
   add_definitions("/D_CRT_SECURE_NO_WARNINGS")
-  foreach(config CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
-    # Set warning level 3 instead of 4.
-    string(REPLACE "/W3" "/W4" ${config} "${${config}}")
+  # Set warning level 4 instead of 3.
+  string(REPLACE "/W3" "/W4" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
 
-    # Enable intrinsic functions, disable minimal rebuild, UTF-8 source, set __cplusplus version.
-    set(${config} "${${config}} /Oi /Gm- /utf-8 /Zc:__cplusplus")
-  endforeach()
+  # Enable intrinsic functions, disable minimal rebuild, UTF-8 source.
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /Oi /Gm- /utf-8")
 endif()
 
 # COMDAT folding/remove unused functions.
@@ -72,26 +69,10 @@ endif()
 
 # Default symbol visibility to hidden, that way we don't go through the PLT for intra-library calls.
 set(CMAKE_C_VISIBILITY_PRESET hidden)
-set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
 # -fno-semantic-interposition appears to be broken on Macs... of course.
-if((CMAKE_COMPILER_IS_GNUCC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang") AND NOT APPLE AND NOT ANDROID)
+if((CMAKE_COMPILER_IS_GNUCC OR CMAKE_C_COMPILER_ID MATCHES "Clang") AND NOT APPLE AND NOT ANDROID)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fno-semantic-interposition")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-semantic-interposition")
-endif()
-
-# Detect C++ version support.
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(CMAKE_COMPILER_IS_GNUCC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    include(CheckCXXFlag)
-    check_cxx_flag(-Wall COMPILER_SUPPORTS_WALL)
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-switch")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-switch")
-    if(NOT ANDROID)
-      check_cxx_flag(-Wno-class-memaccess COMPILER_SUPPORTS_MEMACCESS)
-      check_cxx_flag(-Wno-invalid-offsetof COMPILER_SUPPORTS_OFFSETOF)
-    endif()
 endif()
 
 # Detect processor type.
@@ -116,11 +97,9 @@ elseif(${CMAKE_SYSTEM_PROCESSOR} STREQUAL "arm" OR ${CMAKE_SYSTEM_PROCESSOR} STR
   if(ANDROID)
     # Force ARM mode, since apparently ANDROID_ARM_MODE isn't working..
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -marm")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -marm")
   else()
     # Enable NEON.
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -marm -march=armv7-a")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -marm -march=armv7-a")
   endif()
 else()
   message(FATAL_ERROR "Unknown system processor: " ${CMAKE_SYSTEM_PROCESSOR})
@@ -136,7 +115,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
-# One retro_atomic backend for C and C++ alike, never std::atomic.
+# One retro_atomic backend everywhere.
 if(MSVC)
   add_definitions("-DRETRO_ATOMIC_FORCE_MSVC")
 else()
