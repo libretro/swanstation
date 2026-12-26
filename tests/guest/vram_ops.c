@@ -25,7 +25,11 @@
  *
  * Mode 6 draws lines of any slope, many over the edges of the drawing area,
  * of one colour or shaded, dithered or not, on their own and in lines of many
- * points. RAM[4 + 4 * n] is the checksum after 32 of them. */
+ * points. RAM[4 + 4 * n] is the checksum after 32 of them.
+ *
+ * Mode 7 draws shaded triangles and quads, dithered or not, whose colours the
+ * console steps through in 1/4096ths. None is so thin, or so far from the
+ * corner of VRAM, that a GPU's own precision counts. RAM[4 + 4 * n] is the checksum after 32 of them. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -157,6 +161,32 @@ static void dithered_triangles(void)
   }
 }
 
+static void shaded_polygons(void)
+{
+  u32 op, i, k;
+
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 quad = rng() & 1u;
+      const u32 start = rng() & 1u; /* which corner is the first */
+      const u32 x = rng() & 127u, y = rng() & 127u;
+      wait_status(0x04000000u);
+      GP0(0xE1000400u | ((rng() & 1u) << 9));
+      GP0(0x30000000u | (quad << 27) | (rng() & 0xFFFFFFu));
+      for (k = 0; k < 3u + quad; k++)
+      {
+        const u32 corner = (k == 3u) ? 3u : (start ? 2u - k : k);
+        if (k)
+          GP0(rng() & 0xFFFFFFu);
+        GP0(XY(x + ((corner & 1u) ? 120u : 0u) + (rng() & 63u), y + ((corner & 2u) ? 120u : 0u) + (rng() & 63u)));
+      }
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 static void lines(void)
 {
   u32 op, i, k;
@@ -214,8 +244,10 @@ void test_main(void)
       flipped_rectangles();
     else if (param_mode == 5)
       dithered_triangles();
-    else
+    else if (param_mode == 6)
       lines();
+    else
+      shaded_polygons();
     RAM32(0) = 0xC0FFEEu;
     for (;;)
     {

@@ -27,7 +27,7 @@ extern "C" {
 #define MTL_MAX_DISPLAY_WIDTH  720u
 #define MTL_MAX_DISPLAY_HEIGHT 576u
 
-#define MTL_VERTEX_SIZE 32u
+#define MTL_VERTEX_SIZE 40u
 
 /* What selects the shaders, and the blend and depth state of a batch.
  * texture_mode is a GPUTextureMode value, render_mode a gpu_hw_render_mode_t one,

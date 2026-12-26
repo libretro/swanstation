@@ -30,7 +30,7 @@ extern "C" {
 /* An image is at most 16384 texels a side. */
 #define DK3D_MAX_RESOLUTION_SCALE 16u
 
-#define DK3D_VERTEX_SIZE 32u
+#define DK3D_VERTEX_SIZE 40u
 
 /* What selects the shaders and the blend and depth state of a batch.
  * filter is a GPUTextureFilter value, texture_mode a GPUTextureMode one,

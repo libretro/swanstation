@@ -642,18 +642,69 @@ static void set_uv_limits(gpu_hw_vertex_t *vertices, uint32_t num_vertices)
       vertices[i].uv_limits = UV_LIMITS(min_u, min_v, max_u, max_v);
 }
 
+/* A channel of a color word, for a vertex. The console starts half a step up, too. */
+#define VERTEX_CHANNEL(color, shift) (((float)(((color) >> (shift)) & 0xFFu) + 0.5f) * (1.0f / 255.0f))
+
 #define SET_VERTEX(vertex, vx, vy, vz, vcolor, vtexpage, vu, vv, vlimits) \
    do { \
       (vertex)->x         = (vx); \
       (vertex)->y         = (vy); \
       (vertex)->z         = (vz); \
       (vertex)->w         = 1.0f; \
-      (vertex)->color     = (vcolor); \
+      (vertex)->r         = VERTEX_CHANNEL(vcolor, 0); \
+      (vertex)->g         = VERTEX_CHANNEL(vcolor, 8); \
+      (vertex)->b         = VERTEX_CHANNEL(vcolor, 16); \
       (vertex)->texpage   = (vtexpage); \
       (vertex)->u         = (uint16_t)(vu); \
       (vertex)->v         = (uint16_t)(vv); \
       (vertex)->uv_limits = (vlimits); \
    } while (0)
+
+/* The console steps a color through a triangle in 1/4096ths, from its leftmost vertex and rounded towards 0 (see
+ * calculate_deltas and draw_triangle in gpu_sw_backend.c), so elsewhere it is not quite what the vertices have. The
+ * steps are a plane still: with what that is at each vertex the GPU comes to the same. Half of the smallest step on
+ * top keeps its own rounding from mattering. Only for vertices on the console's pixels, which PGXP may move. */
+static void set_console_shading(gpu_hw_vertex_t *v, const uint32_t *colors)
+{
+   int32_t  x[3], y[3], r[3], g[3], b[3];
+   int32_t  area;
+   unsigned core, i;
+
+   for (i = 0; i < 3; i++)
+   {
+      x[i] = (int32_t)v[i].x;
+      y[i] = (int32_t)v[i].y;
+      if (v[i].w != 1.0f || (float)x[i] != v[i].x || (float)y[i] != v[i].y)
+         return;
+      r[i] = (int32_t)(colors[i] & 0xFFu);
+      g[i] = (int32_t)((colors[i] >> 8) & 0xFFu);
+      b[i] = (int32_t)((colors[i] >> 16) & 0xFFu);
+   }
+#define CROSS(p, q) (((p[1] - p[0]) * (q[2] - q[1])) - ((p[2] - p[1]) * (q[1] - q[0])))
+   area = CROSS(x, y);
+   if (!area)
+      return;
+   if (x[1] <= x[0])
+      core = (x[2] <= x[1]) ? 2u : 1u;
+   else
+      core = (x[2] < x[0]) ? 2u : 0u;
+#define SET_CHANNEL(channel) \
+   do \
+   { \
+      const int32_t along = (CROSS(channel, y) * 4096) / area; \
+      const int32_t down  = (CROSS(x, channel) * 4096) / area; \
+      for (i = 0; i < 3; i++) \
+      { \
+         const int32_t value = channel[core] * 4096 + 2048 + along * (x[i] - x[core]) + down * (y[i] - y[core]); \
+         v[i].channel = ((float)value + 0.5f) * (1.0f / (4096.0f * 255.0f)); \
+      } \
+   } while (0)
+   SET_CHANNEL(r);
+   SET_CHANNEL(g);
+   SET_CHANNEL(b);
+#undef SET_CHANNEL
+#undef CROSS
+}
 
 static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
 {
@@ -665,6 +716,7 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    bool            valid_w      = g_settings.gpu_pgxp_texture_correction;
    gpu_hw_vertex_t vertices[4];
    int32_t         x[4], y[4];
+   uint32_t        colors[4];
    uint32_t        texcoords[4];
    uint32_t        first, i;
 
@@ -677,6 +729,7 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
 
       x[i]         = g_gpu.drawing_offset_x + GPU_VERTEX_X(position);
       y[i]         = g_gpu.drawing_offset_y + GPU_VERTEX_Y(position);
+      colors[i]    = color;
       texcoords[i] = texcoord;
       SET_VERTEX(&vertices[i], (float)x[i], (float)y[i], depth, color, texpage, texcoord & 0xFFu, texcoord >> 8,
             0xFFFF0000u);
@@ -732,6 +785,14 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       g_gpu_hw.next_vertex[0] = vertices[a];
       g_gpu_hw.next_vertex[1] = vertices[b];
       g_gpu_hw.next_vertex[2] = vertices[c];
+      if (shaded && g_gpu_hw.resolution_scale == 1)
+      {
+         uint32_t corners[3];
+         corners[0] = colors[a];
+         corners[1] = colors[b];
+         corners[2] = colors[c];
+         set_console_shading(g_gpu_hw.next_vertex, corners);
+      }
       g_gpu_hw.next_vertex   += 3;
    }
 
@@ -741,7 +802,7 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       for (i = 0; i < num_vertices; i++)
       {
          command->vertices[i].position = GPU_XY(x[i], y[i]);
-         command->vertices[i].color    = vertices[i].color;
+         command->vertices[i].color    = colors[i];
          command->vertices[i].texcoord = texcoords[i];
       }
       gpu_backend_push(&command->draw);

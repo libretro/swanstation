@@ -468,7 +468,7 @@ static VkPipeline make_batch_pipeline(const batch_key_t *key, VkPipelineCache ca
    static const VkVertexInputAttributeDescription attributes[5] =
    {
       { 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(gpu_hw_vertex_t, x)         },
-      { 1, 0, VK_FORMAT_R8G8B8A8_UNORM,      offsetof(gpu_hw_vertex_t, color)     },
+      { 1, 0, VK_FORMAT_R32G32B32_SFLOAT,    offsetof(gpu_hw_vertex_t, r)         },
       { 2, 0, VK_FORMAT_R32_UINT,            offsetof(gpu_hw_vertex_t, u)         },
       { 3, 0, VK_FORMAT_R32_UINT,            offsetof(gpu_hw_vertex_t, texpage)   },
       { 4, 0, VK_FORMAT_R8G8B8A8_UNORM,      offsetof(gpu_hw_vertex_t, uv_limits) }

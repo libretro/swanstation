@@ -234,7 +234,7 @@ static ID3D12PipelineState *make_batch_pipeline(GPUTextureFilter filter, unsigne
    static const D3D12_INPUT_ELEMENT_DESC attributes[5] =
    {
       ATTRIBUTE(0, DXGI_FORMAT_R32G32B32A32_FLOAT, x),
-      ATTRIBUTE(1, DXGI_FORMAT_R8G8B8A8_UNORM, color),
+      ATTRIBUTE(1, DXGI_FORMAT_R32G32B32_FLOAT, r),
       ATTRIBUTE(2, DXGI_FORMAT_R32_UINT, u),
       ATTRIBUTE(3, DXGI_FORMAT_R32_UINT, texpage),
       ATTRIBUTE(4, DXGI_FORMAT_R8G8B8A8_UNORM, uv_limits)

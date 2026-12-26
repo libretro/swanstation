@@ -488,7 +488,7 @@ static bool create_buffers(void)
       glEnableVertexAttribArray(i);
 #define ATTRIBUTE_OFFSET(member) ((const void*)offsetof(gpu_hw_vertex_t, member))
    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, stride, ATTRIBUTE_OFFSET(x));
-   glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, ATTRIBUTE_OFFSET(color));
+   glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, ATTRIBUTE_OFFSET(r));
    glVertexAttribIPointer(2, 1, GL_UNSIGNED_INT, stride, ATTRIBUTE_OFFSET(u));
    glVertexAttribIPointer(3, 1, GL_UNSIGNED_INT, stride, ATTRIBUTE_OFFSET(texpage));
    glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, ATTRIBUTE_OFFSET(uv_limits));

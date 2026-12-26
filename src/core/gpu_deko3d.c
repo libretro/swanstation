@@ -19,7 +19,7 @@
 #define DK3D_CMD_FULL_PER_LIST  24u
 
 /* Batch vertices. */
-#define DK3D_VERTEX_SEG_SIZE    0x80000u
+#define DK3D_VERTEX_SEG_SIZE    (16384u * DK3D_VERTEX_SIZE) /* whole vertices, as they are counted across all of them */
 #define DK3D_VERTEX_SEGS        8u
 
 /* VRAM transfers: a segment holds the largest one, the whole VRAM. */
@@ -322,7 +322,8 @@ static void dk3d_cmd_checkpoint(dk3d_context_t* ctx)
  * the ring's block. */
 static uint32_t dk3d_ring_reserve(dk3d_context_t* ctx, struct dk3d_ring* ring, uint32_t size, uint32_t align)
 {
-  uint32_t offset = DK3D_ALIGN_UP(ring->offset, align);
+  /* (a vertex is not a power of two) */
+  uint32_t offset = ((ring->offset + align - 1u) / align) * align;
   if (offset + size > ring->seg_size)
   {
     uint32_t next = (ring->seg + 1u) % ring->seg_count;
@@ -682,15 +683,15 @@ static void dk3d_init_state(dk3d_context_t* ctx)
   attribs[0].size = DkVtxAttribSize_4x32;
   attribs[0].type = DkVtxAttribType_Float;
   attribs[1].offset = 16;
-  attribs[1].size = DkVtxAttribSize_4x8;
-  attribs[1].type = DkVtxAttribType_Unorm;
-  attribs[2].offset = 24;
+  attribs[1].size = DkVtxAttribSize_3x32;
+  attribs[1].type = DkVtxAttribType_Float;
+  attribs[2].offset = 32;
   attribs[2].size = DkVtxAttribSize_1x32;
   attribs[2].type = DkVtxAttribType_Uint;
-  attribs[3].offset = 20;
+  attribs[3].offset = 28;
   attribs[3].size = DkVtxAttribSize_1x32;
   attribs[3].type = DkVtxAttribType_Uint;
-  attribs[4].offset = 28;
+  attribs[4].offset = 36;
   attribs[4].size = DkVtxAttribSize_4x8;
   attribs[4].type = DkVtxAttribType_Unorm;
   dkCmdBufBindVtxAttribState(ctx->cmdbuf, attribs, 5);

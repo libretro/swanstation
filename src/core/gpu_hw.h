@@ -43,7 +43,9 @@ typedef struct gpu_hw_vertex
    float    y;
    float    z;
    float    w;
-   uint32_t color;
+   float    r;         /* from 0 to 1, with half a step more: the shaders round down */
+   float    g;
+   float    b;
    uint32_t texpage;   /* the draw mode, and above it the palette */
    uint16_t u;         /* a rectangle's can be 256 */
    uint16_t v;

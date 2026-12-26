@@ -45,6 +45,7 @@ typedef unsigned long mtl_uint; /* NSUInteger */
 #define MTL_USAGE_SHADER_READ      1
 #define MTL_USAGE_RENDER_TARGET    4
 #define MTL_VERTEX_UCHAR4_NORM     9
+#define MTL_VERTEX_FLOAT3          30
 #define MTL_VERTEX_FLOAT4          31
 #define MTL_VERTEX_UINT            36
 #define MTL_BLEND_ZERO             0
@@ -89,7 +90,7 @@ typedef struct { double x, y, width, height, znear, zfar; } mtl_viewport_t;
 #define MTL_UPLOAD_SEG_SIZE   (MTL_VRAM_WIDTH * MTL_VRAM_HEIGHT * 2u)
 #define MTL_UPLOAD_SEGS       3u
 #define MTL_RING_MAX_SEGS     64u
-#define MTL_RING_ALIGN        32u /* a vertex */
+#define MTL_RING_ALIGN        32u
 
 #define MTL_BATCH_UBO_SIZE    64u
 
@@ -1032,12 +1033,12 @@ static id mtl_batch_layout(bool textured)
   id layout = mtl_send_uint(mtl_send(desc, "layouts"), "objectAtIndexedSubscript:", MTL_VB_VERTICES);
   mtl_set(layout, "setStride:", MTL_VERTEX_SIZE);
   mtl_attribute(desc, 0, MTL_VERTEX_FLOAT4, 0);
-  mtl_attribute(desc, 1, MTL_VERTEX_UCHAR4_NORM, 16);
+  mtl_attribute(desc, 1, MTL_VERTEX_FLOAT3, 16);
   if (textured)
   {
-    mtl_attribute(desc, 2, MTL_VERTEX_UINT, 24);
-    mtl_attribute(desc, 3, MTL_VERTEX_UINT, 20);
-    mtl_attribute(desc, 4, MTL_VERTEX_UCHAR4_NORM, 28);
+    mtl_attribute(desc, 2, MTL_VERTEX_UINT, 32);
+    mtl_attribute(desc, 3, MTL_VERTEX_UINT, 28);
+    mtl_attribute(desc, 4, MTL_VERTEX_UCHAR4_NORM, 36);
   }
   return desc;
 }
@@ -1674,8 +1675,10 @@ void* mtl_gpu_map_vertices(mtl_gpu_t* gpu, uint32_t required_vertices, uint32_t*
   mtl_context_t* ctx = gpu->ctx;
   mtl_ring_t* ring = &ctx->stream;
   const uint32_t size = required_vertices * MTL_VERTEX_SIZE;
-  if (mtl_ring_reserve(ctx, ring, size, &gpu->vertices))
+  /* Vertices are counted from the start of the buffer, so they are at a multiple of their size. */
+  if (mtl_ring_reserve(ctx, ring, size + MTL_VERTEX_SIZE, &gpu->vertices))
   {
+    gpu->vertices.offset = ((gpu->vertices.offset + MTL_VERTEX_SIZE - 1u) / MTL_VERTEX_SIZE) * MTL_VERTEX_SIZE;
     ctx->stream_lent = true;
     *space_vertices = (gpu->vertices.seg->size - gpu->vertices.offset) / MTL_VERTEX_SIZE;
     *base_vertex = gpu->vertices.offset / MTL_VERTEX_SIZE;
