@@ -618,7 +618,7 @@ static void read_vram(uint32_t position, uint32_t size)
    uniforms.width            = bounds.right - bounds.left;
    uniforms.height           = bounds.bottom - bounds.top;
    uniforms.resolution_scale = g_gpu_hw.resolution_scale;
-   uniforms.pad              = 0;
+   uniforms.average          = GPU_HW_AVERAGES_READS();
    d3d12_texture_transition(&s_d3d12.vram, STATE_SAMPLED);
    d3d12_texture_transition(&s_d3d12.readback, STATE_DRAWN);
    bind_target(&s_d3d12.readback, NULL);

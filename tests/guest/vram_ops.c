@@ -38,7 +38,10 @@
  * Mode 9 blends. Tiles of one colour get another averaged over them, and then
  * textured quads, some of whose texels are opaque, add, subtract or add a
  * quarter on top of each other. The corners of some are out of order, so that
- * their two triangles are on top of each other as well. */
+ * their two triangles are on top of each other as well.
+ *
+ * Mode 10 draws triangles with edges of 45 degrees. A pixel's first texel is
+ * within one at any resolution if the pixel is, but not all of its texels. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -263,6 +266,26 @@ static void blends(void)
   }
 }
 
+static void half_squares(void)
+{
+  u32 op, i, k;
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 size = 8u + (rng() & 127u);
+      const u32 x = rng() & 511u, y = rng() & 255u;
+      const u32 out = rng() & 3u; /* the corner of the square that is left out */
+      wait_status(0x04000000u);
+      GP0(0x20000000u | (rng() & 0xFFFFFFu));
+      for (k = 0; k < 4u; k++)
+        if (k != out)
+          GP0(XY(x + ((k & 1u) ? size : 0u), y + ((k & 2u) ? size : 0u)));
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 static void lines(void)
 {
   u32 op, i, k;
@@ -324,6 +347,8 @@ void test_main(void)
       lines();
     else if (param_mode == 9)
       blends();
+    else if (param_mode == 10)
+      half_squares();
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

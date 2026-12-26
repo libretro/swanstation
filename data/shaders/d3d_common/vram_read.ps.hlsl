@@ -48,12 +48,12 @@ cbuffer UBOBlock : register(b0)
   // 24-byte cbuffer. vram_read_ps has no formal UBOData struct
   // in gpu_hw.h - the call site at GPU_HW_D3D12::ReadVRAM
   // pushes 6 uint DWORDs (u_base_coords.xy, u_size.xy,
-  // u_resolution_scale, u_pad0) via SetGraphicsRoot32BitConstants.
+  // u_resolution_scale, u_average) via SetGraphicsRoot32BitConstants.
   // The field order here MUST match those push offsets.
   uint2 u_base_coords;
   uint2 u_size;
   uint u_resolution_scale;
-  uint u_pad0;
+  uint u_average;
 };
 
 // RESOLUTION_SCALE alias - mirrors the
@@ -111,27 +111,34 @@ float4 LoadVRAM(int2 coords)
 #endif
 }
 
-// Sample upscaled VRAM with downsampling. Fast path for 1x scale;
-// box filter for everything else.
-uint SampleVRAM(uint2 coords)
+float4 SampleTexels(uint2 coords)
 {
-  if (RESOLUTION_SCALE == 1u)
-    return RGBA8ToRGBA5551(LoadVRAM(int2(coords)));
-
-  // Box filter for downsampling. The double loop runs
-  // RESOLUTION_SCALE^2 times - 4 iterations at 2x, 16 at 4x,
-  // 64 at 8x. These are NOT [unroll]'d because RESOLUTION_SCALE
-  // is a cbuffer-routed runtime value post-2980961; HLSL emits
-  // a runtime loop. The texture-load cost dwarfs the loop
-  // overhead either way.
   float4 value = float4(0.0, 0.0, 0.0, 0.0);
   uint2 base_coords = coords * uint2(RESOLUTION_SCALE, RESOLUTION_SCALE);
-  for (uint offset_x = 0u; offset_x < RESOLUTION_SCALE; offset_x++)
+
+  // The double loop is not [unroll]'d because RESOLUTION_SCALE is a
+  // cbuffer-routed runtime value; HLSL emits a runtime loop.
+  if (u_average != 0u)
   {
-    for (uint offset_y = 0u; offset_y < RESOLUTION_SCALE; offset_y++)
-      value += LoadVRAM(int2(base_coords + uint2(offset_x, offset_y)));
+    for (uint offset_x = 0u; offset_x < RESOLUTION_SCALE; offset_x++)
+    {
+      for (uint offset_y = 0u; offset_y < RESOLUTION_SCALE; offset_y++)
+        value += LoadVRAM(int2(base_coords + uint2(offset_x, offset_y)));
+    }
+    value /= float(RESOLUTION_SCALE * RESOLUTION_SCALE);
   }
-  value /= float(RESOLUTION_SCALE * RESOLUTION_SCALE);
+  else
+    value = LoadVRAM(int2(base_coords));
+  return value;
+}
+
+// A pixel of the console's: its first texel, which is the nearest to where
+// the console samples, or with downsampling on the mean of all. The mask bit
+// is what most of them have.
+uint SampleVRAM(uint2 coords)
+{
+  float4 value = SampleTexels(coords);
+  value.a = (value.a >= 0.5) ? 1.0 : 0.0;
   return RGBA8ToRGBA5551(value);
 }
 

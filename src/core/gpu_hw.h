@@ -119,7 +119,7 @@ typedef struct gpu_hw_read_uniforms
    uint32_t width;
    uint32_t height;
    uint32_t resolution_scale;
-   uint32_t pad;
+   uint32_t average; /* see GPU_HW_AVERAGES_READS */
 } gpu_hw_read_uniforms_t;
 
 typedef struct gpu_hw_display_uniforms
@@ -232,6 +232,9 @@ extern gpu_hw_state_t g_gpu_hw;
  * batch shaders 0.22 from their half. Of any two colors 99.8% then have the console's average, where halves had 75%,
  * and of one more blended on top 98.9%. The rest are one step off, as the picture has fractions of a step. */
 #define GPU_HW_HALF_B() (g_gpu_hw.true_color ? 0.5f : 0.4975f)
+/* Whether the CPU gets the mean of a pixel's texels. It is as smooth as the picture is with downsampling, but what
+ * the console has is one color: text, palettes and masks that were drawn are to stay as they are. */
+#define GPU_HW_AVERAGES_READS() (g_gpu_hw.downsample_mode != GPU_DOWNSAMPLE_MODE_DISABLED)
 #define GPU_HW_IS_DISPLAY_24BIT() ((g_gpu.stat & GPUSTAT_DISPLAY_24BIT) != 0)
 #define GPU_HW_IS_CHECKING_MASK() ((g_gpu.stat & GPUSTAT_CHECK_MASK) != 0)
 #define GPU_HW_IS_DOWNSAMPLING() \

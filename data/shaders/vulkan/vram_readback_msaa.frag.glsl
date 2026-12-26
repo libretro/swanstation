@@ -26,6 +26,8 @@ layout(constant_id = 1) const uint MULTISAMPLES     = 1u;
 layout(push_constant) uniform PushConstants {
   uvec2 u_base_coords;
   uvec2 u_size;
+  uint  u_resolution_scale;
+  uint  u_average;
 };
 
 layout(set = 0, binding = 1) uniform sampler2DMS samp0;
@@ -54,17 +56,26 @@ vec4 LoadVRAM(ivec2 coords)
   return value / float(MULTISAMPLES);
 }
 
-uint SampleVRAM(uvec2 coords)
+vec4 SampleTexels(uvec2 coords)
 {
-  if (RESOLUTION_SCALE == 1u)
-    return RGBA8ToRGBA5551(LoadVRAM(ivec2(coords)));
-
   vec4  value       = vec4(0.0);
   uvec2 base_coords = coords * RESOLUTION_SCALE;
+  if (u_average == 0u)
+    return LoadVRAM(ivec2(base_coords));
+
   for (uint oy = 0u; oy < RESOLUTION_SCALE; oy++)
     for (uint ox = 0u; ox < RESOLUTION_SCALE; ox++)
       value += LoadVRAM(ivec2(base_coords + uvec2(ox, oy)));
-  value /= float(RESOLUTION_SCALE * RESOLUTION_SCALE);
+  return value / float(RESOLUTION_SCALE * RESOLUTION_SCALE);
+}
+
+// A pixel of the console's: its first texel, which is the nearest to where
+// the console samples, or with downsampling on the mean of all. The mask bit
+// is what most of them have.
+uint SampleVRAM(uvec2 coords)
+{
+  vec4 value = SampleTexels(coords);
+  value.a = (value.a >= 0.5) ? 1.0 : 0.0;
   return RGBA8ToRGBA5551(value);
 }
 

@@ -1948,7 +1948,8 @@ static const mtl_image_t* mtl_picture(const mtl_gpu_t* gpu)
   return (gpu->vram.samples > 1) ? &gpu->vram_read : &gpu->vram;
 }
 
-void mtl_gpu_read_vram(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride)
+void mtl_gpu_read_vram(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride,
+                       bool average)
 {
   mtl_context_t* ctx = gpu->ctx;
   const uint32_t width = MTL_PAIR_A(dims);
@@ -1968,7 +1969,7 @@ void mtl_gpu_read_vram(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* ds
   ubo[2] = width;
   ubo[3] = height;
   ubo[4] = gpu->config.resolution_scale;
-  ubo[5] = 0;
+  ubo[5] = average;
   mtl_bind_area(ctx, 0, packed);
   mtl_bind_texture(ctx, 0, mtl_picture(gpu)->tex, MTL_NOTHING);
   mtl_draw_op(ctx, MTL_PSO_READBACK, ubo, sizeof(ubo));

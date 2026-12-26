@@ -766,18 +766,25 @@ static const char s_read_functions[] =
    "  return LOAD_TEXTURE(samp0, coords, 0);\n"
    "#endif\n"
    "}\n"
-   "uint SampleVRAM(uint2 coords)\n"
+   /* A pixel of the console's: its first texel, which is the nearest to where the console samples (the rows are the
+    * other way around here), or with downsampling on the mean of all. The mask bit is what most of them have. */
+   "float4 SampleTexels(uint2 coords)\n"
    "{\n"
-   "  if (RESOLUTION_SCALE == 1u)\n"
-   "    return RGBA8ToRGBA5551(LoadVRAM(int2(coords)));\n"
    "  float4 value = float4(0.0, 0.0, 0.0, 0.0);\n"
    "  uint2 base_coords = coords * uint2(RESOLUTION_SCALE, RESOLUTION_SCALE);\n"
+   "  if (u_average == 0u)\n"
+   "    return LoadVRAM(int2(base_coords + uint2(0u, RESOLUTION_SCALE - 1u)));\n"
    "  for (uint offset_x = 0u; offset_x < RESOLUTION_SCALE; offset_x++)\n"
    "  {\n"
    "    for (uint offset_y = 0u; offset_y < RESOLUTION_SCALE; offset_y++)\n"
    "      value += LoadVRAM(int2(base_coords + uint2(offset_x, offset_y)));\n"
    "  }\n"
-   "  value /= float(RESOLUTION_SCALE * RESOLUTION_SCALE);\n"
+   "  return value / float(RESOLUTION_SCALE * RESOLUTION_SCALE);\n"
+   "}\n"
+   "uint SampleVRAM(uint2 coords)\n"
+   "{\n"
+   "  float4 value = SampleTexels(coords);\n"
+   "  value.a = (value.a >= 0.5) ? 1.0 : 0.0;\n"
    "  return RGBA8ToRGBA5551(value);\n"
    "}\n";
 
@@ -1271,7 +1278,7 @@ void gl_shader_vram_read_fragment(gl_shader_text_t *text)
          "uint2 u_base_coords;\n"
          "uint2 u_size;\n"
          "uint u_resolution_scale;\n"
-         "uint u_pad0;\n");
+         "uint u_average;\n");
    add_common(text, true);
    add_texture(text, VRAM_SAMPLER());
    ADD_LITERAL(text, s_read_functions);

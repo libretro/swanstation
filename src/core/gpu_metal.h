@@ -168,8 +168,10 @@ void mtl_gpu_update_depth_from_mask(mtl_gpu_t* gpu);
 /* With several samples a pixel these two read the copy the batches sample. */
 
 /* Reads a native-resolution area back into dst, rows dst_stride pixels
- * apart. Waits for the GPU. */
-void mtl_gpu_read_vram(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride);
+ * apart: the first texel of each pixel, or their average. Waits for the
+ * GPU. */
+void mtl_gpu_read_vram(mtl_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride,
+                       bool average);
 void mtl_gpu_update_display(mtl_gpu_t* gpu, const mtl_display_params_t* params);
 
 void mtl_gpu_clear_display(mtl_gpu_t* gpu);

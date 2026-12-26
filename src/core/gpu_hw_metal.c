@@ -358,7 +358,7 @@ static void read_vram(uint32_t position, uint32_t size)
    prepare_picture();
    gpu_hw_read_bounds(&bounds, position, size);
    mtl_gpu_read_vram(s_gpu, BOUNDS_START(bounds, 1u), BOUNDS_SIZE(bounds, 1u),
-         &g_vram[bounds.top * VRAM_WIDTH + bounds.left], VRAM_WIDTH);
+         &g_vram[bounds.top * VRAM_WIDTH + bounds.left], VRAM_WIDTH, GPU_HW_AVERAGES_READS());
 }
 
 static void fill_vram(uint32_t position, uint32_t size, uint32_t color)

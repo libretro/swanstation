@@ -1177,7 +1177,7 @@ static void read_vram(uint32_t position, uint32_t size)
    uniforms.width            = bounds.right - bounds.left;
    uniforms.height           = bounds.bottom - bounds.top;
    uniforms.resolution_scale = g_gpu_hw.resolution_scale;
-   uniforms.pad              = 0;
+   uniforms.average          = GPU_HW_AVERAGES_READS();
 
    end_pass();
    vulkan_texture_transition(&s_vk.vram, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

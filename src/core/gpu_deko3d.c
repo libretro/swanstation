@@ -1242,12 +1242,13 @@ void dk3d_gpu_update_depth_from_mask(dk3d_gpu_t* gpu)
   dk3d_gpu_restore_state(gpu);
 }
 
-void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride)
+void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride,
+                        bool average)
 {
   dk3d_context_t* ctx = gpu->ctx;
   uint32_t width = DK3D_PAIR_A(dims);
   uint32_t height = DK3D_PAIR_B(dims);
-  uint32_t ubo[5];
+  uint32_t ubo[6];
   uint32_t y;
 
   ubo[0] = DK3D_PAIR_A(pos);
@@ -1255,6 +1256,7 @@ void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* 
   ubo[2] = width;
   ubo[3] = height;
   ubo[4] = gpu->resolution_scale;
+  ubo[5] = average;
 
   dk3d_barrier(ctx);
   dk3d_bind_target(ctx, DK3D_TARGET_READBACK, &gpu->readback, NULL);

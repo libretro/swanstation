@@ -148,8 +148,10 @@ void dk3d_gpu_copy_vram(dk3d_gpu_t* gpu, uint32_t src_pos, uint32_t dst_pos, uin
 void dk3d_gpu_update_read_texture(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims);
 void dk3d_gpu_update_depth_from_mask(dk3d_gpu_t* gpu);
 /* Reads a native-resolution area back into dst, rows dst_stride pixels
- * apart. Waits for the GPU. */
-void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride);
+ * apart: the first texel of each pixel, or their average. Waits for the
+ * GPU. */
+void dk3d_gpu_read_vram(dk3d_gpu_t* gpu, uint32_t pos, uint32_t dims, uint16_t* dst, uint32_t dst_stride,
+                        bool average);
 
 void dk3d_gpu_update_display(dk3d_gpu_t* gpu, const struct dk3d_display_params* params);
 void dk3d_gpu_clear_display(dk3d_gpu_t* gpu);

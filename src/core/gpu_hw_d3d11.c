@@ -683,7 +683,7 @@ static void read_vram(uint32_t position, uint32_t size)
    uniforms.width            = bounds.right - bounds.left;
    uniforms.height           = bounds.bottom - bounds.top;
    uniforms.resolution_scale = g_gpu_hw.resolution_scale;
-   uniforms.pad              = 0;
+   uniforms.average          = GPU_HW_AVERAGES_READS();
    ID3D11DeviceContext_OMSetRenderTargets(context, 1, &s_d3d11.readback.rtv, NULL);
    ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &s_d3d11.vram.srv);
    d3d11_set_viewport_and_scissor(0, 0, uniforms.width / 2u, uniforms.height);

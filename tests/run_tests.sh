@@ -274,7 +274,7 @@ run_hardware() {
 
   # What is in VRAM after fills, copies and writes is what the software renderer has there.
   build_rom vram_ops
-  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1"; do
+  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4"; do
     set -- $case
     want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
     python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
@@ -1138,7 +1138,7 @@ EOF
     }
     bios()
     {
-      [ -f "$WORK/$1.rom" ] || build_rom "$1"
+      [ "$WORK/$1.rom" -nt "$TESTS/guest/$1.c" ] || build_rom "$1"
       mkdir -p "$WORK/bios-hw"
       python3 "$TESTS/guest/mkrom.py" "$WORK/$1.rom" "$WORK/bios-hw/bios.bin" 1 "$2"
     }
@@ -1198,9 +1198,9 @@ EOF
     [ $failed = 0 ] || exit 1
 
     # What is in VRAM after fills, copies and writes is what the software renderer has there.
-    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1"; do
+    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4"; do
       set -- $case
-      [ -f "$WORK/vram_ops.rom" ] || build_rom vram_ops
+      [ "$WORK/vram_ops.rom" -nt "$TESTS/guest/vram_ops.c" ] || build_rom vram_ops
       mkdir -p "$WORK/bios-hw"
       python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$WORK/bios-hw/bios.bin" "$1" "$2"
       want=

@@ -707,7 +707,7 @@ static void read_vram(uint32_t position, uint32_t size)
    uniforms.width            = bounds.right - bounds.left;
    uniforms.height           = bounds.bottom - bounds.top;
    uniforms.resolution_scale = g_gpu_hw.resolution_scale;
-   uniforms.pad              = 0;
+   uniforms.average          = GPU_HW_AVERAGES_READS();
    width                     = (GLsizei)(uniforms.width / 2u);
    height                    = (GLsizei)uniforms.height;
 
