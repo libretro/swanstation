@@ -146,8 +146,9 @@ int main(int argc, char **argv)
    for (i = 0; i < count; i++)
    {
       const char *shader   = shaders[i];
-      const int   is_batch = !strncmp(shader, "batch_fs_", 9);
-      const int   textured = strncmp(shader, "batch_fs_untextured", 19) != 0;
+      const int   one      = !strncmp(shader, "batch_one_colour_fs_", 20);
+      const int   is_batch = one || !strncmp(shader, "batch_fs_", 9);
+      const int   textured = !strstr(shader, "_fs_untextured");
       /* those that keep a depth too, as src/core/gpu_metal.c has them */
       const int   depth    = is_batch || !strcmp(shader, "vram_fill_fs") || !strcmp(shader, "vram_copy_fs")
          || !strcmp(shader, "vram_write_fs") || !strncmp(shader, "vram_update_depth", 17);
@@ -191,7 +192,7 @@ int main(int argc, char **argv)
             {
                ((void (*)(id, SEL, BOOL))ms_message)(at, MS_SEL("setBlendingEnabled:"), 1);
                MS_SET(at, "setSourceRGBBlendFactor:", 1);
-               MS_SET(at, "setDestinationRGBBlendFactor:", 17);   /* source1Alpha */
+               MS_SET(at, "setDestinationRGBBlendFactor:", one ? 11 : 17);   /* blendColor, source1Alpha */
             }
          }
          state = ((id (*)(id, SEL, id, id*))ms_message)(device, MS_SEL("newRenderPipelineStateWithDescriptor:error:"),

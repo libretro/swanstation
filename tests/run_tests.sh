@@ -1239,26 +1239,31 @@ EOF
     fi
     with HWR_GUN=1 hw metal busy 40 swanstation_GPU_Renderer=Metal
 
-    # Metal refuses to blend by a second colour: Metal draws all the same, in more passes, and at one sample a pixel
-    # what it draws is what it drew
-    for case in "gpu_scene 0" "gpu_scene 1" "gpu_scene 3"; do
+    # Metal refuses to blend by a second colour, or is one that has no AIR 2.0, which the shaders with two are: Metal
+    # draws all the same, in more passes, and at one sample a pixel what it draws is what it drew
+    for case in "ONE_COLOUR 0 Nearest" "OLD 0 Nearest" "OLD 1 Nearest" "OLD 3 Nearest" "OLD 0 BilinearBinAlpha" \
+      "OLD 0 JINC2BinAlpha" "OLD 0 xBRBinAlpha"; do
       set -- $case
-      bios "$1" "$2"
-      with HWR_HOLD=1 hw metal two 16 swanstation_GPU_Renderer=Metal
-      with "HWR_HOLD=1 HWR_ONE_COLOUR=1" hw metal one 16 swanstation_GPU_Renderer=Metal
+      bios gpu_scene "$2"
+      with HWR_HOLD=1 hw metal two 16 swanstation_GPU_Renderer=Metal swanstation_GPU_TextureFilter="$3"
+      with "HWR_HOLD=1 HWR_$1=1" hw metal one 16 swanstation_GPU_Renderer=Metal swanstation_GPU_TextureFilter="$3"
       grep -q "second colour, trying without" "$WORK/run.log" && ! grep -q "falling back" "$WORK/run.log" || {
         cat "$WORK/run.log"
         echo "metal: without a second colour it did not run on Metal"
         exit 1
       }
       if ! near=$(python3 "$TESTS/compare_pictures.py" "$WORK/two-metal-15.ppm" "$WORK/one-metal-15.ppm" 0.05 2>&1); then
-        echo "metal: $1 $2: without a second colour the picture is another: $near"
+        echo "metal: $case: without a second colour the picture is another: $near"
         exit 1
       fi
-      echo "metal: $1 $2 without a second colour: $near"
+      echo "metal: $case, without a second colour: $near"
     done
-    with "HWR_HOLD=1 HWR_ONE_COLOUR=1" hw metal one 12 swanstation_GPU_Renderer=Metal \
-      swanstation_GPU_TextureFilter=xBR swanstation_GPU_MSAA=4 swanstation_GPU_ResolutionScale=2
+    # (a filter that needs it, and the interpolations of several samples)
+    for samples in 4 4-ssaa; do
+      with "HWR_HOLD=1 HWR_OLD=1" hw metal one 12 swanstation_GPU_Renderer=Metal \
+        swanstation_GPU_TextureFilter=xBR swanstation_GPU_MSAA=$samples swanstation_GPU_ResolutionScale=2
+      ! grep -q "falling back" "$WORK/run.log" || { cat "$WORK/run.log"; exit 1; }
+    done
 
     # Metal refuses the n-th thing it is asked for: the software renderer goes on, or Metal when asked again.
     bios gpu_scene 0

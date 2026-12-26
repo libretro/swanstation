@@ -16,7 +16,7 @@ typedef unsigned long nsuint;
 typedef void (*imp_t)(void);
 
 unsigned mtlsim_errors, mtlsim_triangles, mtlsim_most_draws, mtlsim_most_passes, mtlsim_waits;
-unsigned mtlsim_refuse, mtlsim_one_colour, mtlsim_no_memory;
+unsigned mtlsim_refuse, mtlsim_one_colour, mtlsim_old, mtlsim_no_memory;
 
 void mtlsim_error(const char *fmt, ...)
 {
@@ -632,6 +632,16 @@ static id device_new_library(id dev, SEL s, id data, id *error)
          *error = string_make("refused, as it was told to");
       return NULL;
    }
+   /* (the tag: its name, its length, and the version of the AIR) */
+   for (n = 0; mtlsim_old && d && n + 8 < d->size; n++)
+      if (!memcmp(d->bytes + n, "VERS", 4))
+      {
+         if (d->bytes[n + 6] < 2)
+            break;
+         if (error)
+            *error = string_make("AIR of a later system");
+         return NULL;
+      }
    for (n = 0; d && n < d->size; n++)
       hash = (hash ^ d->bytes[n]) * 16777619u;
    for (i = 0; d && i < mtlsim_num_functions; i++)

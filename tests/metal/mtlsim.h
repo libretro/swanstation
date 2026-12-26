@@ -31,6 +31,8 @@ extern unsigned mtlsim_triangles, mtlsim_most_draws, mtlsim_most_passes;
 extern unsigned mtlsim_refuse;
 /* Not 0: a pipeline state that blends by a second colour is refused */
 extern unsigned mtlsim_one_colour;
+/* Not 0: a system before AIR 2.0, which refuses each library of it */
+extern unsigned mtlsim_old;
 /* n: there is no memory for the n-th buffer or texture from now; 0: none */
 extern unsigned mtlsim_no_memory;
 /* the GPU gets to all but the newest `lag` command buffers */
