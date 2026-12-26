@@ -806,13 +806,13 @@ static bool execute_command(void)
          }
 
          /* At least two vertices; the word that ends it is looked for after them. */
-         NEED_WORDS((word & GPU_RC_SHADED) ? 3u : 4u);
+         NEED_WORDS((word & GPU_RC_SHADED) ? 4u : 3u);
          SYNCHRONIZE_FIELD();
          ADD_COMMAND_TICKS(16);
          g_gpu.render_command = word;
          FIFO_REMOVE(g_gpu.fifo, 1);
          g_gpu.blit_size = 0;
-         blit_from_fifo((word & GPU_RC_SHADED) ? 2u : 3u);
+         blit_from_fifo((word & GPU_RC_SHADED) ? 3u : 2u);
          g_gpu.blitter_state       = BLITTER_DRAWING_POLYLINE;
          g_gpu.command_total_words = 0;
          return true;

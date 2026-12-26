@@ -83,7 +83,7 @@ static u32 checksum(void)
   wait_status(0x04000000u);
   GP0(0xC0000000u);
   GP0(XY(0, 0));
-  GP0(XY(0, 0));
+  GP0(XY(0, 512)); /* a console's answer to a read of 0 lines is not always the same */
   wait_status(0x08000000u);
   for (i = 0; i < 1024u * 512u / 2u; i++)
     sum = (sum << 5) + sum + *gpuread;
@@ -105,8 +105,9 @@ static void many_rectangles(u32 mask)
   for (i = 0; i < 70000u; i++)
   {
     const u32 r = rng();
-    if (!(i & 15u))
-      wait_status(0x10000000u);
+    /* two of them fill half of the 16 words that the console has room for */
+    if (!(i & 1u))
+      wait_status(0x04000000u);
     /* Once or twice and a sum is at its limit, so that its rounding does not show. */
     GP0(((r & 0x10000u) ? 0x68000000u : 0x6A000000u) | 0x808080u | ((r & 0x20000u) ? 0x780000u : 0u) |
         ((r & 0x40000u) ? 0x7800u : 0u) | ((r & 0x80000u) ? 0x78u : 0u));
@@ -257,8 +258,7 @@ static void blends(void)
           high = ((rng() & 255u) << 6) | (512u / 16u);
         else if (k == 1)
           high = ((rng() % 3u) << 7) | (mode << 5) | 8u;
-        /* a texel a pixel or so, for a GPU's precision not to count (with one more rng() here clang 18 has a branch
-         * load what its target uses at once, which on MIPS I is what was there before) */
+        /* a texel a pixel or so, for a GPU's precision not to count */
         GP0((high << 16) | (((corner & 1u) * 64u + ((corner & 2u) << 13)) + (rng() & 0x0F0Fu)));
       }
     }
@@ -306,6 +306,13 @@ static void lines(void)
       for (k = 0; k < points; k++)
       {
         const u32 x = 20u + (op & 3u) * 180u, y = (i & 3u) * 60u;
+        /* nothing says that there is room for the next point, so the one before gets the time to be drawn */
+        if (k > 1u)
+        {
+          u32 n;
+          for (n = 0; n < 200u; n++)
+            (void)IO32(0x1814);
+        }
         if (k && shaded)
           GP0(rng() & 0xFFFFFFu);
         GP0(XY(x + (rng() & mask), y + (rng() & mask)));
@@ -329,6 +336,8 @@ void test_main(void)
   GP0(0x02000000u);
   GP0(XY(0, 0));
   GP0(XY(1023, 511));
+  /* what does not fit in the 16 words the console has room for is lost */
+  wait_status(0x04000000u);
   if (param_mode == 1 || param_mode == 2)
   {
     many_rectangles((param_mode == 1) ? 0x80008000u : 0u);

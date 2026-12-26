@@ -4,7 +4,8 @@
 # usage: tests/run_tests.sh core.so suite [args]
 #   mdec                              MDEC decode, compared with tests/mdec_decode.expected
 #                                     and, with the newer routines, tests/mdec_decode_new.expected
-#   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected
+#   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected,
+#                                     and lines of every kind, with tests/vram_lines.expected
 #   polygon                           random triangles, quads and rectangles in every texture,
 #                                     shading, semi-transparency, dithering, mask and clipping
 #                                     combination, compared with tests/gpu_polygon.expected
@@ -168,6 +169,8 @@ build_rom()
 {
   name=$1
   flags="--target=mipsel-unknown-none -march=mips1 -mno-abicalls -fno-pic -G0 -O2 -ffreestanding -fno-builtin -nostdlib"
+  # clang puts loads in the delay slots of branches to what uses them at once, where a MIPS I still has the old value
+  flags="$flags -mllvm -disable-mips-delay-filler"
   for src in crt0.S "$name.c"; do
     if ! "$CLANG" $flags -c "$TESTS/guest/$src" -o "$WORK/${src%.*}.o" > "$WORK/cc.log" 2>&1; then
       cat "$WORK/cc.log"
@@ -423,6 +426,13 @@ case "$SUITE" in
 
   polyline)
     run_golden gpu_polyline 600 80 4
+    # Lines and poly-lines of every kind among other commands; Beetle PSX's software renderer comes to the same.
+    build_rom vram_ops
+    if ! RAMDUMP=0:25 run_rom vram_ops 1 6 260 || ! grep "^0000" "$WORK/run.log" | cmp - "$TESTS/vram_lines.expected"; then
+      cat "$WORK/run.log"
+      echo "polyline: VRAM is not what it was"
+      exit 1
+    fi
     ;;
 
   polygon)
