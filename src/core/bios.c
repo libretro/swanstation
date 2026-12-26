@@ -142,9 +142,14 @@ static const bios_info_t *info_for_hash(const uint8_t *image)
    return NULL;
 }
 
+static bool is_openbios(const uint8_t *image)
+{
+   return memcmp(image + OPENBIOS_MAGIC_OFFSET, s_openbios_magic, sizeof(s_openbios_magic)) == 0;
+}
+
 const bios_info_t *bios_info(const uint8_t *image)
 {
-   if (memcmp(image + OPENBIOS_MAGIC_OFFSET, s_openbios_magic, sizeof(s_openbios_magic)) == 0)
+   if (is_openbios(image))
       return &s_openbios_info;
    return info_for_hash(image);
 }
@@ -195,44 +200,92 @@ bool bios_find_image(ConsoleRegion region, const char *directory, uint8_t *image
    return true;
 }
 
+static uint32_t read_instruction(const uint8_t *image, uint32_t offset)
+{
+   uint32_t instruction;
+   memcpy(&instruction, image + offset, sizeof(instruction));
+   return instruction;
+}
+
 static void patch(uint8_t *image, uint32_t address, uint32_t instruction)
 {
    memcpy(image + (address & BIOS_MASK), &instruction, sizeof(instruction));
 }
 
+/* OpenBIOS starts its shell in a function that copies it to RAM and ends in a
+ * jump there. That is not at the same place in every version. 0: it is not
+ * there. */
+static uint32_t openbios_shell_function(const uint8_t *image)
+{
+   static const uint32_t jr_ra = 0x03E00008;
+   uint32_t offset, i;
+
+   if (!is_openbios(image))
+      return 0;
+
+   for (i = 0; i < BIOS_SIZE - 4; i += 4)
+   {
+      const uint32_t load = read_instruction(image, i);
+      const uint32_t rt   = (load >> 16) & 31;
+
+      /* lui rt, 8003h; jr rt */
+      if ((load & 0xFFE0FFFFu) != 0x3C008003u || read_instruction(image, i + 4) != ((rt << 21) | 8))
+         continue;
+
+      /* It starts after the return of the one before. */
+      for (offset = i; offset >= 8; offset -= 4)
+      {
+         if (read_instruction(image, offset - 8) == jr_ra)
+            return offset;
+      }
+   }
+   return 0;
+}
+
+/* Returns from what starts the shell. */
+static void patch_return(uint8_t *image, uint32_t address)
+{
+   patch(image, address, 0x3C011F80);      /* lui at, 1f80 */
+   patch(image, address + 4, 0x3C0A0300);  /* lui t2, 0300h */
+   patch(image, address + 8, 0xAC2A1814);  /* sw t2, 1814h(at) ; turn the display on */
+   patch(image, address + 12, 0x03E00008); /* jr ra */
+   patch(image, address + 16, 0x00000000); /* nop */
+}
+
 bool bios_patch_fast_boot(uint8_t *image)
 {
-   const bios_info_t *info = info_for_hash(image);
+   const bios_info_t *info     = bios_info(image);
+   const uint32_t     openbios = openbios_shell_function(image);
+
+   if (openbios)
+   {
+      patch_return(image, openbios);
+      return true;
+   }
    if (!info || !info->patch_compatible)
       return false;
 
    /* The shell goes straight back to the bootstrap. */
-   patch(image, 0x1FC18000, 0x3C011F80); /* lui at, 1f80 */
-   patch(image, 0x1FC18004, 0x3C0A0300); /* lui t2, 0300h */
-   patch(image, 0x1FC18008, 0xAC2A1814); /* sw zero, 1814h(at) ; turn the display on */
-   patch(image, 0x1FC1800C, 0x03E00008); /* jr ra */
-   patch(image, 0x1FC18010, 0x00000000); /* nop */
+   patch_return(image, 0x1FC18000);
    return true;
 }
 
-void bios_patch_for_exe(uint8_t *image, uint32_t pc, uint32_t gp, uint32_t sp, uint32_t fp)
+bool bios_patch_for_exe(uint8_t *image, uint32_t pc, uint32_t gp, uint32_t sp, uint32_t fp)
 {
+   uint32_t address = 0xBFC06FF0;
+
+   if (is_openbios(image) && !(address = openbios_shell_function(image)))
+      return false;
+
    /* pc comes first, it cannot be loaded in the delay slot. */
-   patch(image, 0xBFC06FF0, 0x3C080000 | (pc >> 16));      /* lui t0, pc >> 16 */
-   patch(image, 0xBFC06FF4, 0x35080000 | (pc & 0xFFFF));   /* ori t0, t0, pc & FFFFh */
-   patch(image, 0xBFC06FF8, 0x3C1C0000 | (gp >> 16));      /* lui gp, gp >> 16 */
-   patch(image, 0xBFC06FFC, 0x379C0000 | (gp & 0xFFFF));   /* ori gp, gp, gp & FFFFh */
-   if (sp != 0)
-   {
-      patch(image, 0xBFC07000, 0x3C1D0000 | (sp >> 16));    /* lui sp, sp >> 16 */
-      patch(image, 0xBFC07004, 0x37BD0000 | (sp & 0xFFFF)); /* ori sp, sp, sp & FFFFh */
-   }
-   else
-   {
-      patch(image, 0xBFC07000, 0);                          /* nop */
-      patch(image, 0xBFC07004, 0);
-   }
-   patch(image, 0xBFC07008, fp ? (0x3C1E0000 | (fp >> 16)) : 0);    /* lui fp, fp >> 16 */
-   patch(image, 0xBFC0700C, 0x01000008);                            /* jr t0 */
-   patch(image, 0xBFC07010, fp ? (0x37DE0000 | (fp & 0xFFFF)) : 0); /* ori fp, fp, fp & FFFFh */
+   patch(image, address, 0x3C080000 | (pc >> 16));                /* lui t0, pc >> 16 */
+   patch(image, address + 4, 0x35080000 | (pc & 0xFFFF));         /* ori t0, t0, pc & FFFFh */
+   patch(image, address + 8, 0x3C1C0000 | (gp >> 16));            /* lui gp, gp >> 16 */
+   patch(image, address + 12, 0x379C0000 | (gp & 0xFFFF));        /* ori gp, gp, gp & FFFFh */
+   patch(image, address + 16, sp ? (0x3C1D0000 | (sp >> 16)) : 0);    /* lui sp, sp >> 16 */
+   patch(image, address + 20, sp ? (0x37BD0000 | (sp & 0xFFFF)) : 0); /* ori sp, sp, sp & FFFFh */
+   patch(image, address + 24, fp ? (0x3C1E0000 | (fp >> 16)) : 0);    /* lui fp, fp >> 16 */
+   patch(image, address + 28, 0x01000008);                            /* jr t0 */
+   patch(image, address + 32, fp ? (0x37DE0000 | (fp & 0xFFFF)) : 0); /* ori fp, fp, fp & FFFFh */
+   return true;
 }

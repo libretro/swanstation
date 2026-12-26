@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """make_exe.py dir: writes programs for the exe suite. All of a program's words
-are made of its number and the word's place, see check_exe.py.
+are made of its number and the word's place, see check_exe.py; but for start.exe.
   one.exe      6 KB at 80010000h
   tail.exe     its header says 8 KB, the file has 6
+  start.exe    runs: it writes C0FFEEh to 80018000h, and counts up after it
   two.psf      the program of one.exe, compressed
   main.psf     8 KB at 80012000h, with libraries: base.psflib (16 KB at
                80010000h, some of which it overwrites) and extra.psflib (4 KB
@@ -37,6 +38,11 @@ def write(name, data):
         f.write(data)
 
 
+code = [0x3C088001, 0x35088000,             # lui t0, 8001h; ori t0, t0, 8000h
+        0x3C0900C0, 0x3529FFEE, 0xAD090000, # lui t1, C0h; ori t1, t1, FFEEh; sw t1, 0(t0)
+        0x254A0001, 0x1000FFFE, 0xAD0A0004] # addiu t2, t2, 1; b -8; sw t2, 4(t0)
+write('start.exe', exe(0, 0x80010000, 0)[:0x1C] + struct.pack('<I', 2048) + exe(0, 0x80010000, 0)[0x20:] +
+      b''.join(struct.pack('<I', i) for i in code).ljust(2048, b'\0'))
 write('one.exe', exe(1, 0x80010000, 0x1800))
 write('tail.exe', exe(1, 0x80010000, 0x1800, 0x2000))
 write('two.psf', psf(exe(1, 0x80010000, 0x1800)))

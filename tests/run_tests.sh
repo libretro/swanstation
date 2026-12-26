@@ -47,6 +47,8 @@
 #                                     tests/cheats.expected
 #   exe                               PS-EXE and PSF programs, with libraries, longer than their file
 #                                     and broken, against the words RAM must hold
+#   openbios                          with the OpenBIOS the core brings: a program is started, and a
+#                                     disc's is with and without its shell being skipped
 #   cdcommands                        the CD-ROM's commands, their answers and interrupts, seeks, data
 #                                     by register and by DMA, CD audio with reports and XA audio,
 #                                     compared with tests/cd_commands.expected, read ahead by a
@@ -703,6 +705,28 @@ case "$SUITE" in
       fi
     done
     echo "exe: passed"
+    ;;
+
+  openbios)
+    python3 "$TESTS/make_exe.py" "$WORK"
+    python3 "$TESTS/make_iso.py" "$WORK" boot E \
+      'BOOT=cdrom:\\PSX.EXE;1\r\nTCB=4\r\nEVENT=10\r\nSTACK=801FFF00\r\n' "$WORK/start.exe"
+    mkdir -p "$WORK/no-bios"
+    # content, whether the shell is skipped, frames, whether the program has started then
+    for c in start.exe:false:60:00c0ffee boot.cue:true:300:00c0ffee boot.cue:false:300:00000000 \
+      boot.cue:false:1000:00c0ffee; do
+      content=${c%%:*} want=${c##*:}
+      fast=${c#*:} fast=${fast%%:*}
+      frames=${c%:*} frames=${frames##*:}
+      if ! FE_DIR="$WORK/no-bios" FE_OPTIONS=BIOS_PatchFastBoot=$fast RAMDUMP=0x18000:1 timeout "$TIMEOUT" ${RUN:-} \
+        "$WORK/frontend" "$CORE" "$frames" "$WORK/$content" > "$WORK/run.log" 2>&1 ||
+        ! grep -q "^00018000 $want" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "openbios: $content, fast boot $fast, after $frames frames: expected $want"
+        exit 1
+      fi
+    done
+    echo "openbios: passed"
     ;;
 
   cdcommands)

@@ -98,7 +98,9 @@ static bool load_exe_image(const uint8_t *image, size_t size, bool patch_bios)
    if (patch_bios)
    {
       const uint32_t sp = read_le32(image + EXE_INITIAL_SP_BASE) + read_le32(image + EXE_INITIAL_SP_OFFSET);
-      bios_patch_for_exe(g_bios, read_le32(image + EXE_INITIAL_PC), read_le32(image + EXE_INITIAL_GP), sp, sp);
+      if (!bios_patch_for_exe(g_bios, read_le32(image + EXE_INITIAL_PC), read_le32(image + EXE_INITIAL_GP), sp, sp))
+         Log_Write(s_channel, "load_exe_image", LOGLEVEL_ERROR,
+               "The BIOS cannot be made to start the program: this version of OpenBIOS is not known");
    }
    return true;
 }

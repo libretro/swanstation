@@ -1,3 +1,4 @@
+#include "bios.h"
 #include "cpu_core.h"
 #include "cpu_core_private.h"
 #include "cpu_recompiler_code_generator.h"
@@ -32,6 +33,10 @@ CodeGenerator::FastmemUse CodeGenerator::GetFastmemUse(const Value& address, con
     return FastmemUse::RAM;
   if ((*address_spec & UINT32_C(0x7FFFFFFF) & DCACHE_LOCATION_MASK) == DCACHE_LOCATION)
     return FastmemUse::Scratchpad;
+  // What copies or reads something out of the BIOS once is there for RAM too.
+  if ((*address_spec & CPU_PHYSICAL_MEMORY_ADDRESS_MASK) - BIOS_BASE < BIOS_SIZE &&
+      g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT)
+    return FastmemUse::RAM;
   return FastmemUse::None;
 }
 

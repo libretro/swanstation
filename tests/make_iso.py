@@ -2,11 +2,11 @@
 """Writes a raw MODE2/2352 disc image and its cue sheet with an ISO 9660 file
 system that holds SYSTEM.CNF and PSX.EXE.
 
-usage: make_iso.py directory name license cnf
+usage: make_iso.py directory name license cnf [program]
 
 license is U, J, E or - for the system area of a disc for America, Japan or
 Europe, or without one. cnf is the text of SYSTEM.CNF, with \\n and the like,
-or - for no such file."""
+or - for no such file. PSX.EXE is the program, or no program at all."""
 import struct
 import sys
 
@@ -46,6 +46,9 @@ def main():
     if license_ != "-":
         put(4, LICENSE[license_])
     exe = bytes((i * 7 + 3) & 0xFF for i in range(5000))
+    if len(sys.argv) > 5:
+        with open(sys.argv[5], "rb") as f:
+            exe = f.read()
     root = record(b"\0", 20, SECTOR, True) + record(b"\1", 20, SECTOR, True)
     root += record(b"PSX.EXE;1", 30, len(exe))
     if cnf != "-":
@@ -57,6 +60,16 @@ def main():
     pvd = bytearray(SECTOR)
     pvd[0:7] = b"\x01CD001\x01"
     pvd[80:88] = both(len(sectors))
+    if len(sys.argv) > 5:
+        # What the BIOS goes by: the path table has the one directory there is.
+        table = struct.pack("<BBIH", 1, 0, 20, 1) + b"\0\0"
+        put(18, table)
+        pvd[8:40] = b"PLAYSTATION".ljust(32)
+        pvd[120:124] = struct.pack("<H", 1) + struct.pack(">H", 1)
+        pvd[124:128] = pvd[120:124]
+        pvd[128:132] = struct.pack("<H", SECTOR) + struct.pack(">H", SECTOR)
+        pvd[132:140] = both(len(table))
+        pvd[140:144] = struct.pack("<I", 18)
     pvd[156:156 + 34] = record(b"\0", 20, SECTOR, True)
     put(16, bytes(pvd))
 
