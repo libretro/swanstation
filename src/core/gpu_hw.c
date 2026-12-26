@@ -243,13 +243,17 @@ void gpu_hw_set_all_dirty(void)
    g_gpu.draw_mode.texture_page_changed = true;
 }
 
+static void add_rect(gpu_rect_t *to, const gpu_rect_t *rect)
+{
+   to->left   = MIN_OF(to->left, rect->left);
+   to->top    = MIN_OF(to->top, rect->top);
+   to->right  = MAX_OF(to->right, rect->right);
+   to->bottom = MAX_OF(to->bottom, rect->bottom);
+}
+
 static void add_dirty(const gpu_rect_t *rect)
 {
-   gpu_rect_t *dirty = &g_gpu_hw.dirty_rect;
-   dirty->left   = MIN_OF(dirty->left, rect->left);
-   dirty->top    = MIN_OF(dirty->top, rect->top);
-   dirty->right  = MAX_OF(dirty->right, rect->right);
-   dirty->bottom = MAX_OF(dirty->bottom, rect->bottom);
+   add_rect(&g_gpu_hw.dirty_rect, rect);
 }
 
 void gpu_hw_update_read_texture(void)
@@ -485,6 +489,10 @@ void gpu_hw_flush(void)
 
    if (!g_gpu_hw.next_vertex)
       return;
+   g_gpu_hw.two_pass_rect.left   = 0xFFFFFFFFu;
+   g_gpu_hw.two_pass_rect.top    = 0xFFFFFFFFu;
+   g_gpu_hw.two_pass_rect.right  = 0;
+   g_gpu_hw.two_pass_rect.bottom = 0;
    count = (uint32_t)(g_gpu_hw.next_vertex - g_gpu_hw.vertices);
    driver->unmap_vertices(count);
    g_gpu_hw.vertices     = NULL;
@@ -551,6 +559,20 @@ static void break_batch(void)
       return;
    gpu_hw_flush();
    reserve_vertices();
+}
+
+/* Before the vertices of a primitive that is in rect. In two passes all that is opaque comes before all that is not,
+ * so primitives on top of each other cannot go together. The last column and row of a rect have nothing in them (see
+ * gpu_clip_to_drawing_area), and what only touches is not on top. */
+static void separate_passes(const gpu_rect_t *rect)
+{
+   const gpu_rect_t *waiting = &g_gpu_hw.two_pass_rect;
+   if (!GPU_HW_NEEDS_TWO_PASSES())
+      return;
+   if (rect->left + 1u < waiting->right && waiting->left < rect->right - 1u && rect->top + 1u < waiting->bottom &&
+         waiting->top < rect->bottom - 1u)
+      break_batch();
+   add_rect(&g_gpu_hw.two_pass_rect, rect);
 }
 
 static void set_batch_depth_buffer(bool enabled)
@@ -737,6 +759,7 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    const bool      pgxp         = g_settings.gpu_pgxp_enable;
    const bool      console_steps = (shaded || textured) && g_gpu_hw.resolution_scale == 1;
    const uint32_t  num_vertices = (rc & GPU_RC_QUAD) ? 4u : 3u;
+   bool            folded       = false;
    bool            valid_w      = g_settings.gpu_pgxp_texture_correction;
    gpu_hw_vertex_t vertices[4];
    int32_t         x[4], y[4];
@@ -788,6 +811,29 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    if (!GPU_IS_DRAWING_AREA_VALID())
       return;
 
+   if (GPU_HW_NEEDS_TWO_PASSES())
+   {
+      gpu_rect_t all;
+      int32_t    left = x[0], right = x[0], top = y[0], bottom = y[0];
+      for (i = 1; i < num_vertices; i++)
+      {
+         left   = MIN_OF(left, x[i]);
+         right  = MAX_OF(right, x[i]);
+         top    = MIN_OF(top, y[i]);
+         bottom = MAX_OF(bottom, y[i]);
+      }
+      gpu_clip_to_drawing_area(&all, left, top, right, bottom);
+      separate_passes(&all);
+      /* The second triangle is on top of the first with both on the same side of the edge they share. */
+      if (num_vertices == 4)
+      {
+         const int32_t edge_x = x[2] - x[1], edge_y = y[2] - y[1];
+         const int32_t side_0 = edge_x * (y[0] - y[1]) - edge_y * (x[0] - x[1]);
+         const int32_t side_3 = edge_x * (y[3] - y[1]) - edge_y * (x[3] - x[1]);
+         folded = (side_0 > 0 && side_3 > 0) || (side_0 < 0 && side_3 < 0);
+      }
+   }
+
    /* A quad is two triangles, each of which is left out if it is too large. */
    for (first = 0; first + 3u <= num_vertices; first++)
    {
@@ -806,6 +852,11 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
       add_dirty(&clip);
       gpu_add_triangle_ticks(GPU_XY(x[a], y[a]), GPU_XY(x[b], y[b]), GPU_XY(x[c], y[c]), rc);
+      if (first && folded)
+      {
+         break_batch();
+         add_rect(&g_gpu_hw.two_pass_rect, &clip);
+      }
       g_gpu_hw.next_vertex[0] = vertices[a];
       g_gpu_hw.next_vertex[1] = vertices[b];
       g_gpu_hw.next_vertex[2] = vertices[c];
@@ -901,6 +952,9 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
       return;
    set_batch_depth_buffer(false);
 
+   gpu_clip_to_drawing_area(&clip, pos_x, pos_y, pos_x + width, pos_y + height);
+   separate_passes(&clip);
+
    /* The texture page repeats, so it is drawn in pieces that end where the page does. */
    for (y = 0; y < height;)
    {
@@ -930,7 +984,6 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
       y += v.count;
    }
 
-   gpu_clip_to_drawing_area(&clip, pos_x, pos_y, pos_x + width, pos_y + height);
    add_dirty(&clip);
    gpu_add_rectangle_ticks(clip.right - clip.left, clip.bottom - clip.top, rc);
 
@@ -1223,9 +1276,9 @@ static void draw_line(uint32_t rc, float depth)
 
 void gpu_hw_draw(void)
 {
-   static const float  alpha_factors[4][2] =
+   const float         alpha_factors[4][2] =
    {
-      { 0.5f, 0.5f }, { 1.0f, 1.0f }, { 1.0f, 1.0f }, { 0.25f, 1.0f }
+      { 0.5f, GPU_HW_HALF_B() }, { 1.0f, 1.0f }, { 1.0f, 1.0f }, { 0.25f, 1.0f }
    };
    const uint32_t      rc           = g_gpu.render_command;
    const bool          dithering    = !g_gpu_hw.true_color && GPU_RC_CAN_DITHER(rc) &&
@@ -1253,9 +1306,8 @@ void gpu_hw_draw(void)
    if (rc & GPU_RC_TRANSPARENT)
       transparency = (GPUTransparencyMode)GPU_DRAW_MODE_TRANSPARENCY(g_gpu.draw_mode.mode);
 
-   /* What is subtracted is drawn in two passes, so primitives on top of each other cannot go together. */
    if (texture_mode != g_gpu_hw.batch.texture_mode || transparency != g_gpu_hw.batch.transparency_mode ||
-         transparency == GPU_TRANSPARENCY_MODE_B_MINUS_F || dithering != g_gpu_hw.batch.dithering)
+         dithering != g_gpu_hw.batch.dithering)
       gpu_hw_flush();
    reserve_vertices();
 

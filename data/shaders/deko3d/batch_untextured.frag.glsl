@@ -100,9 +100,14 @@ void main()
 
   float premultiply_alpha = (u_render_mode != 0u) ? (ialpha * u_src_alpha_factor) : ialpha;
 
+  // Half of a color goes without its floor: the blend adds half of what is
+  // there, and only the sum is to be rounded down. Neither the blend nor an
+  // 8-bit target can do that, but with this much off (and GPU_HW_HALF_B)
+  // the sum comes to the nearest 5 bits of what it should be.
   vec3 color = TRUE_COLOR
                ? ((vec3(icolor) * premultiply_alpha) / vec3(255.0, 255.0, 255.0))
-               : (floor(vec3(icolor) * premultiply_alpha) /  vec3(31.0,  31.0,  31.0));
+               : (((premultiply_alpha == 0.5) ? (vec3(icolor) * 0.5 - vec3(0.22, 0.22, 0.22))
+                                              : floor(vec3(icolor) * premultiply_alpha)) / vec3(31.0, 31.0, 31.0));
 
   o_col0 = vec4(color, oalpha);
 #if defined(DUAL_SOURCE)

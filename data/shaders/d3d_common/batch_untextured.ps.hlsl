@@ -218,7 +218,12 @@ void main(
     // PSX-native 5-bit-per-channel framebuffer. Premultiply BEFORE
     // truncating to /31 so the blend unit doesn't carry 32-bit
     // precision through a 16-bit blend operation.
-    color = floor(float3(icolor) * premultiply_alpha) / float3(31.0, 31.0, 31.0);
+    // Half of a color goes without its floor: the blend adds half of what is
+    // there, and only the sum is to be rounded down. Neither the blend nor an
+    // 8-bit target can do that, but with this much off (and GPU_HW_HALF_B)
+    // the sum comes to the nearest 5 bits of what it should be.
+    color = ((premultiply_alpha == 0.5) ? (float3(icolor) * 0.5 - float3(0.22, 0.22, 0.22))
+                                        : floor(float3(icolor) * premultiply_alpha)) / float3(31.0, 31.0, 31.0);
   }
 
   // Untextured output. The TRANSPARENCY && TEXTURED arm of the

@@ -95,6 +95,7 @@ typedef struct { double x, y, width, height, znear, zfar; } mtl_viewport_t;
 #define MTL_RING_ALIGN        32u
 
 #define MTL_BATCH_UBO_SIZE    64u
+#define MTL_BATCH_UBO_HALF    20u /* where it has the factor of what is there, dst_alpha_factor */
 
 #define MTL_MAX_FRAMES        8u
 #define MTL_MAX_LEVELS        5u
@@ -250,7 +251,7 @@ struct mtl_context
   id cur_vertices;
   id cur_uniforms;
   uint32_t cur_uniforms_offset;
-  bool cur_half; /* the colour that is blended by is a half */
+  float cur_half; /* what is blended by, 0 for not set yet */
 };
 
 struct mtl_gpu
@@ -521,7 +522,7 @@ static bool mtl_pass_begin(mtl_context_t* ctx, uint32_t pass, id color, mtl_uint
   memset(ctx->cur_samplers, 0xFF, sizeof(ctx->cur_samplers));
   ctx->cur_vertices = NULL;
   ctx->cur_uniforms = NULL;
-  ctx->cur_half = false;
+  ctx->cur_half = 0.0f;
   return true;
 }
 
@@ -1796,11 +1797,16 @@ void mtl_gpu_draw_batch(mtl_gpu_t* gpu, uint32_t batch_key, uint32_t base_vertex
     gpu->uniforms_serial = ctx->serial;
   }
 
-  if (mix == MTL_MIX_ADD_HALF && !ctx->cur_half)
+  if (mix == MTL_MIX_ADD_HALF)
   {
-    ((void (*)(id, SEL, float, float, float, float))mtl_message)(
-      ctx->render, MTL_SEL("setBlendColorRed:green:blue:alpha:"), 0.5f, 0.5f, 0.5f, 0.5f);
-    ctx->cur_half = true;
+    float half;
+    memcpy(&half, (const uint8_t*)gpu->batch_ubo + MTL_BATCH_UBO_HALF, sizeof(half));
+    if (half != ctx->cur_half)
+    {
+      ((void (*)(id, SEL, float, float, float, float))mtl_message)(
+        ctx->render, MTL_SEL("setBlendColorRed:green:blue:alpha:"), half, half, half, half);
+      ctx->cur_half = half;
+    }
   }
   mtl_bind_pipeline(ctx, gpu->batch_pso[mode][mix]);
   mtl_bind_depth(ctx, (batch_key >> 9) & 3u);

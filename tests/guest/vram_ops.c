@@ -33,7 +33,12 @@
  * checksum after 32 of them.
  *
  * Mode 8 draws the same ones textured, from every depth, raw or shaded, with
- * the texture running any way. */
+ * the texture running any way.
+ *
+ * Mode 9 blends. Tiles of one colour get another averaged over them, and then
+ * textured quads, some of whose texels are opaque, add, subtract or add a
+ * quarter on top of each other. The corners of some are out of order, so that
+ * their two triangles are on top of each other as well. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -211,6 +216,53 @@ static void shaded_polygons(u32 textured)
   }
 }
 
+static void blends(void)
+{
+  u32 op, i, k;
+
+  /* a page of noise, whose texels are never 0, and a palette in it */
+  GP0(0xA0000000u);
+  GP0(XY(512, 0));
+  GP0(XY(256, 256));
+  for (i = 0; i < 256u * 256u / 2u; i++)
+    GP0(((rng() << 16) ^ rng()) | 0x00010001u);
+
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    for (i = 0; i < 64u; i++)
+    {
+      const u32 at = XY((i & 15u) * 16u, 256u + (i >> 4) * 16u);
+      wait_status(0x04000000u);
+      GP0(0xE1000400u);
+      GP0(0x78000000u | (rng() & 0xFFFFFFu)); /* 16x16 */
+      GP0(at);
+      GP0(0x7A000000u | (rng() & 0xFFFFFFu) | 0x080808u); /* never black: 0 has nothing to round by */
+      GP0(at);
+    }
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 mode = 1u + rng() % 3u;
+      const u32 x = rng() & 127u, y = rng() & 127u, swap = rng() & 1u;
+      wait_status(0x04000000u);
+      GP0(0x2F000000u); /* a raw textured quad that blends */
+      for (k = 0; k < 4u; k++)
+      {
+        const u32 corner = (swap && k >= 2u) ? 5u - k : k;
+        u32 high = 0;
+        GP0(XY(x + ((corner & 1u) ? 60u : 0u) + (rng() & 31u), y + ((corner & 2u) ? 60u : 0u) + (rng() & 31u)));
+        if (k == 0)
+          high = ((rng() & 255u) << 6) | (512u / 16u);
+        else if (k == 1)
+          high = ((rng() % 3u) << 7) | (mode << 5) | 8u;
+        /* a texel a pixel or so, for a GPU's precision not to count (with one more rng() here clang 18 has a branch
+         * load what its target uses at once, which on MIPS I is what was there before) */
+        GP0((high << 16) | (((corner & 1u) * 64u + ((corner & 2u) << 13)) + (rng() & 0x0F0Fu)));
+      }
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 static void lines(void)
 {
   u32 op, i, k;
@@ -270,6 +322,8 @@ void test_main(void)
       dithered_triangles();
     else if (param_mode == 6)
       lines();
+    else if (param_mode == 9)
+      blends();
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

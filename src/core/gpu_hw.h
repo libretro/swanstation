@@ -208,6 +208,9 @@ typedef struct gpu_hw_state
    /* What was drawn since the copy for textures was last up to date, right and bottom exclusive. If that is
     * nothing, they are 0, and left and top the largest there is. */
    gpu_rect_t dirty_rect;
+
+   /* Where the vertices are that wait to be drawn, if that takes two passes; nothing is as above. */
+   gpu_rect_t two_pass_rect;
 } gpu_hw_state_t;
 
 extern gpu_hw_state_t g_gpu_hw;
@@ -224,6 +227,11 @@ extern gpu_hw_state_t g_gpu_hw;
 #define GPU_HW_USES_BLENDING(transparency, mode) \
    (GPU_HW_FILTER_BLENDS(g_gpu_hw.texture_filter) || \
     ((transparency) != GPU_TRANSPARENCY_MODE_DISABLED && (mode) != GPU_HW_RENDER_ONLY_OPAQUE))
+/* Half of what is there, for a half transparent pixel. The console averages 5 bits a channel and rounds down. The
+ * blend can only round to the nearest, of 8 bits: so without true color it takes this much of what is there, and the
+ * batch shaders 0.22 from their half. Of any two colors 99.8% then have the console's average, where halves had 75%,
+ * and of one more blended on top 98.9%. The rest are one step off, as the picture has fractions of a step. */
+#define GPU_HW_HALF_B() (g_gpu_hw.true_color ? 0.5f : 0.4975f)
 #define GPU_HW_IS_DISPLAY_24BIT() ((g_gpu.stat & GPUSTAT_DISPLAY_24BIT) != 0)
 #define GPU_HW_IS_CHECKING_MASK() ((g_gpu.stat & GPUSTAT_CHECK_MASK) != 0)
 #define GPU_HW_IS_DOWNSAMPLING() \

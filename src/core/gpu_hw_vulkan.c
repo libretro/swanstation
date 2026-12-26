@@ -537,7 +537,7 @@ static VkPipeline make_batch_pipeline(const batch_key_t *key, VkPipelineCache ca
    {
       vulkan_pipeline_state_blend(&state, VK_BLEND_FACTOR_ONE,
             dual ? VK_BLEND_FACTOR_SRC1_ALPHA : VK_BLEND_FACTOR_CONSTANT_ALPHA, key->blend == BLEND_SUBTRACT);
-      state.blend_alpha = (key->blend == BLEND_ADD_HALF) ? 0.5f : 1.0f;
+      state.blend_alpha = (key->blend == BLEND_ADD_HALF) ? GPU_HW_HALF_B() : 1.0f;
    }
    return vulkan_pipeline_create(&state, cache);
 }

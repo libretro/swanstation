@@ -112,7 +112,7 @@ static void set_blending(void)
    }
    glBlendFuncSeparate(GL_ONE, GL_CONSTANT_ALPHA, GL_ONE, GL_ZERO);
    glBlendColor(0.0f, 0.0f, 0.0f,
-         (s_gl.transparency_mode == GPU_TRANSPARENCY_MODE_HALF_B_PLUS_HALF_F) ? 0.5f : 1.0f);
+         (s_gl.transparency_mode == GPU_TRANSPARENCY_MODE_HALF_B_PLUS_HALF_F) ? GPU_HW_HALF_B() : 1.0f);
 }
 
 static void set_scissor(void)

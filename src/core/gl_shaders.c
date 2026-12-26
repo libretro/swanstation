@@ -608,7 +608,11 @@ static const char s_batch_main[] =
    "  }\n"
    "  else\n"
    "  {\n"
-   "    color = floor(float3(icolor) * premultiply_alpha) / float3(31.0, 31.0, 31.0);\n"
+   /* Half of a color goes without its floor, see GPU_HW_HALF_B. */
+   "    if (premultiply_alpha == 0.5)\n"
+   "      color = (float3(icolor) * 0.5 - float3(0.22, 0.22, 0.22)) / float3(31.0, 31.0, 31.0);\n"
+   "    else\n"
+   "      color = floor(float3(icolor) * premultiply_alpha) / float3(31.0, 31.0, 31.0);\n"
    "  }\n"
    "#if TEXTURED\n"
    "  if (u_render_mode != 0u)\n"
