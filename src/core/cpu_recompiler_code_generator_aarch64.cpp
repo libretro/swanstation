@@ -1250,8 +1250,34 @@ void CodeGenerator::EmitFastmemLUTLookup(HostReg address_reg, bool store)
   m_emit->Bind(&is_ram);
 }
 
+// Leaves the scratchpad's address on the host in RARG1 and the offset of an address in it in RARG2, and goes on in far
+// code if it is not in there, or for a store, if the cache is isolated.
+void CodeGenerator::EmitScratchpadLookup(HostReg address_reg, bool store)
+{
+  static_assert(DCACHE_LOCATION_MASK == 0xFFFFFC00u, "1 KB, which is the 10 bits below");
+
+  a64::Label is_scratchpad, is_other;
+  m_emit->Ubfx(GetHostReg32(RARG1), GetHostReg32(address_reg), 10, 21);
+  m_emit->Cmp(GetHostReg32(RARG1), DCACHE_LOCATION >> 10);
+  if (store)
+  {
+    m_emit->B(&is_other, a64::ne);
+    m_emit->Ldr(GetHostReg32(RARG1), a64::MemOperand(GetCPUPtrReg(), offsetof(State, cop0_regs.sr.bits)));
+    m_emit->Tbz(GetHostReg32(RARG1), 16, &is_scratchpad);
+  }
+  else
+  {
+    m_emit->B(&is_scratchpad, a64::eq);
+  }
+  m_emit->Bind(&is_other);
+  EmitBranch(GetCurrentFarCodePointer());
+  m_emit->Bind(&is_scratchpad);
+  m_emit->Add(GetHostReg64(RARG1), GetCPUPtrReg(), offsetof(State, dcache));
+  m_emit->And(GetHostReg32(RARG2), GetHostReg32(address_reg), DCACHE_OFFSET_MASK);
+}
+
 void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
-                                               Value& result)
+                                               Value& result, bool scratchpad)
 {
   // fastmem
   LoadStoreBackpatchInfo bpi;
@@ -1263,14 +1289,16 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   m_register_cache.InhibitAllocation();
 
   // The table has how far RAM is from the address.
-  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT && !scratchpad);
   if (use_lut)
     EmitFastmemLUTLookup(address.host_reg, false);
+  else if (scratchpad)
+    EmitScratchpadLookup(address.host_reg, false);
 
   bpi.host_pc = GetCurrentNearCodePointer();
 
-  const a64::MemOperand from(use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(), GetHostReg32(address.host_reg),
-                            a64::UXTW);
+  const a64::MemOperand from((use_lut || scratchpad) ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(),
+                            scratchpad ? GetHostReg32(RARG2) : GetHostReg32(address.host_reg), a64::UXTW);
   switch (size)
   {
     case RegSize_8:
@@ -1298,7 +1326,8 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
 
   // we add the ticks *after* the add here, since we counted incorrectly, then correct for it below
   EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
-  m_delayed_cycles_add += RAM_READ_TICKS;
+  if (!scratchpad)
+    m_delayed_cycles_add += RAM_READ_TICKS;
 
   EmitLoadGuestMemorySlowmem(cbi, address, size, result, true);
 
@@ -1311,7 +1340,7 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  if (!use_lut)
+  if (!use_lut && !scratchpad)
     m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
@@ -1388,7 +1417,7 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
 }
 
 void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
-                                                const Value& value)
+                                                const Value& value, bool scratchpad)
 {
   Value value_in_hr = GetValueInHostRegister(value);
 
@@ -1401,14 +1430,16 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
 
   m_register_cache.InhibitAllocation();
   // The table has how far RAM is from the address.
-  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT);
+  const bool use_lut = (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_LUT && !scratchpad);
   if (use_lut)
     EmitFastmemLUTLookup(address.host_reg, true);
+  else if (scratchpad)
+    EmitScratchpadLookup(address.host_reg, true);
 
   bpi.host_pc = GetCurrentNearCodePointer();
 
-  const a64::MemOperand to(use_lut ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(), GetHostReg32(address.host_reg),
-                            a64::UXTW);
+  const a64::MemOperand to((use_lut || scratchpad) ? GetHostReg64(RARG1) : GetFastmemBasePtrReg(),
+                            scratchpad ? GetHostReg32(RARG2) : GetHostReg32(address.host_reg), a64::UXTW);
   switch (size)
   {
     case RegSize_8:
@@ -1447,7 +1478,7 @@ void CodeGenerator::EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi,
   SwitchToNearCode();
   m_register_cache.UninhibitAllocation();
 
-  if (!use_lut)
+  if (!use_lut && !scratchpad)
     m_block->loadstore_backpatch_info.push_back(bpi);
 }
 

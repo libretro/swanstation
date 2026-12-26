@@ -10,8 +10,8 @@
  *         what is around it
  *   3     stores with the cache isolated, which RAM must see nothing of
  *
- * With any other param_mode it copies memory for as long as it is run, and
- * counts how often in RAM[0x300]. */
+ * With param_mode 1 it copies RAM for as long as it is run, with 2 a part of
+ * the scratchpad, and counts how often in RAM[0x300]. */
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
@@ -142,17 +142,10 @@ static NOINLINE u32 case_accesses(access_t run, u32 seed)
   return sum;
 }
 
-static NOINLINE void store_words(u32 address, u32 count, u32 value)
-{
-  while (count--)
-  {
-    MEM32(address) = value;
-    address += 16u;
-  }
-}
-
-/* The same with the cache isolated. There is no stack then. */
-static NOINLINE void store_words_isolated(u32 address, u32 count, u32 value)
+/* Stores a word every 16 bytes with SR given, which isolates the cache with ISOLATED. There is no
+ * stack then. */
+#define ISOLATED 0x00010000u
+static NOINLINE void store_words_with(u32 sr, u32 address, u32 count, u32 value)
 {
   __asm__ volatile(".set push\n .set noreorder\n"
                    "  mtc0 %3, $12\n"
@@ -167,13 +160,13 @@ static NOINLINE void store_words_isolated(u32 address, u32 count, u32 value)
                    "  nop\n"
                    ".set pop\n"
                    : "+r"(address), "+r"(count)
-                   : "r"(value), "r"(0x00010000u)
+                   : "r"(value), "r"(sr)
                    : "memory");
 }
 
 static void flush_icache(void)
 {
-  store_words_isolated(0, 256, 0);
+  store_words_with(ISOLATED, 0, 256, 0);
 }
 
 static NOINLINE u32 copy_code(u32 to)
@@ -208,16 +201,47 @@ static NOINLINE u32 case_written_code(void)
   return sum;
 }
 
+/* Stores whose code was compiled while the cache was not isolated: the first
+ * bytes of RAM's and of the scratchpad's copy of it are at another address, so
+ * that each is recompiled for what it stores to first. */
+extern u32 store_loop[], store_loop_end[];
+__asm__(".set push\n .set noreorder\n .globl store_loop\n .globl store_loop_end\n"
+        "store_loop:\n"
+        "  mtc0 $a0, $12\n"
+        "  nop\n"
+        "  nop\n"
+        "1: sw $a3, 0($a1)\n"
+        "  addiu $a2, $a2, -1\n"
+        "  bnez $a2, 1b\n"
+        "  addiu $a1, $a1, 4\n"
+        "  mtc0 $zero, $12\n"
+        "  nop\n"
+        "  jr $ra\n"
+        "  nop\n"
+        "store_loop_end:\n"
+        ".set pop\n");
+
 static NOINLINE u32 case_isolated(void)
 {
-  u32 i, wrong = 0;
-  for (i = 0; i < 64u; i++)
+  static const u32 places[2] = {0x80000000u + DATA, 0x1F800100u};
+  u32 i, k, n, wrong = 0;
+  for (k = 0; k < 2u; k++)
   {
-    const u32 at = 0x80000000u + DATA + i * 4u;
-    store_words(at, 200, i + 1u);
-    store_words_isolated(at, 200, 0xBAD);
-    if (MEM32(at) != i + 1u || RAM32(DATA + i * 4u + 199u * 16u) != i + 1u)
-      wrong++;
+    const u32 code = 0x80000000u + CODE + 0x2000u + k * 0x100u;
+    void (*const store)(u32, u32, u32, u32) = (void (*)(u32, u32, u32, u32))code;
+    for (n = 0; n < (u32)(store_loop_end - store_loop); n++)
+      MEM32(code + n * 4u) = store_loop[n];
+    flush_icache();
+    for (i = 0; i < 64u; i++)
+    {
+      store(0, places[k], 40, i + 1u);
+      store(ISOLATED, places[k], 40, 0xBAD);
+      for (n = 0; n < 40u; n++)
+      {
+        if (MEM32(places[k] + n * 4u) != i + 1u)
+          wrong++;
+      }
+    }
   }
   return wrong;
 }
@@ -249,7 +273,14 @@ void test_main(void)
   {
     for (c = 0;; c++)
     {
-      copy_memory((u32*)(0x80000000u + DATA), (const u32*)(0x80000000u + DATA + 0x8000u), 1024u);
+      if (param_mode == 1)
+        copy_memory((u32*)(0x80000000u + DATA), (const u32*)(0x80000000u + DATA + 0x8000u), 1024u);
+      else
+      {
+        u32 k;
+        for (k = 0; k < 64u; k++)
+          copy_memory((u32*)0x1F800100u, (const u32*)0x9F800200u, 16u);
+      }
       RAM32(0x300) = c;
     }
   }

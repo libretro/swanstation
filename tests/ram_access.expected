@@ -1,5 +1,5 @@
 # case, checksum, flags (see tests/guest/ram_access.c)
-0 2fd34a22 dc79
-1 e955a2b1 dd83
-2 49de54b6 450d
-3 00000000 33e3
+0 79f1bb46 dc79
+1 c3141172 dd83
+2 49de54b6 4490
+3 00000000 3045

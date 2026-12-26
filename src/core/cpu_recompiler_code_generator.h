@@ -82,7 +82,13 @@ public:
   // Automatically generates an exception handler.
   Value GetFastmemLoadBase();
   Value GetFastmemStoreBase();
-  bool CanUseFastmem(const Value& address, const SpeculativeValue& address_spec);
+  enum class FastmemUse : uint8_t
+  {
+    None,
+    RAM,
+    Scratchpad
+  };
+  FastmemUse GetFastmemUse(const Value& address, const SpeculativeValue& address_spec);
   Value EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size);
 #ifdef WITH_MMAP_FASTMEM
@@ -93,13 +99,15 @@ public:
 #else
   void EmitFastmemLUTLookup(HostReg address_reg, bool store);
 #endif
-  void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result);
+  void EmitScratchpadLookup(HostReg address_reg, bool store);
+  void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
+                                  bool scratchpad);
   void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
                                   bool in_far_code);
   void EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
                             RegSize size, const Value& value);
   void EmitStoreGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
-                                   const Value& value);
+                                   const Value& value, bool scratchpad);
   void EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                    const Value& value, bool in_far_code);
   void EmitUpdateFastmemBase();

@@ -22,11 +22,17 @@ void CodeGenerator::EmitStoreInterpreterLoadDelay(Reg reg, const Value& value)
   m_load_delay_dirty = true;
 }
 
-// A constant address that gets here is not RAM's.
-bool CodeGenerator::CanUseFastmem(const Value& address, const SpeculativeValue& address_spec)
+// What an access is most likely to be to. The code for that calls the core where it is not.
+CodeGenerator::FastmemUse CodeGenerator::GetFastmemUse(const Value& address, const SpeculativeValue& address_spec)
 {
-  return SETTINGS_USING_FASTMEM() && !address.IsConstant() && !SpeculativeIsCacheIsolated() &&
-         (!address_spec || bus_can_use_fastmem_for_address(*address_spec));
+  // A constant address that gets here is neither.
+  if (!SETTINGS_USING_FASTMEM() || address.IsConstant() || SpeculativeIsCacheIsolated())
+    return FastmemUse::None;
+  if (!address_spec || bus_can_use_fastmem_for_address(*address_spec))
+    return FastmemUse::RAM;
+  if ((*address_spec & UINT32_C(0x7FFFFFFF) & DCACHE_LOCATION_MASK) == DCACHE_LOCATION)
+    return FastmemUse::Scratchpad;
+  return FastmemUse::None;
 }
 
 Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const Value& address,
@@ -64,9 +70,10 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
 
   Value result = m_register_cache.AllocateScratch(HostPointerSize);
 
-  if (CanUseFastmem(address, address_spec))
+  const FastmemUse use = GetFastmemUse(address, address_spec);
+  if (use != FastmemUse::None)
   {
-    EmitLoadGuestMemoryFastmem(cbi, address, size, result);
+    EmitLoadGuestMemoryFastmem(cbi, address, size, result, use == FastmemUse::Scratchpad);
   }
   else
   {
@@ -117,9 +124,10 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
     }
   }
 
-  if (CanUseFastmem(address, address_spec))
+  const FastmemUse use = GetFastmemUse(address, address_spec);
+  if (use != FastmemUse::None)
   {
-    EmitStoreGuestMemoryFastmem(cbi, address, size, value);
+    EmitStoreGuestMemoryFastmem(cbi, address, size, value, use == FastmemUse::Scratchpad);
   }
   else
   {
