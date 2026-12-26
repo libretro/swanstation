@@ -69,6 +69,11 @@ jobs:
   mac:
     name: On a Mac's GPU
     needs: standin
+    # Mac runners are few, and a run can wait hours for one. The one that is
+    # under way or waiting is left alone; of those behind it only the newest runs.
+    concurrency:
+      group: ${{ github.workflow }}-mac-${{ github.head_ref || github.ref }}
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
