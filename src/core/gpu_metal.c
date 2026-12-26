@@ -1069,14 +1069,31 @@ static bool mtl_batch_pipelines(mtl_gpu_t* gpu, const mtl_air_t* common, const m
                           config->sample_shading ? MTL_INTERP_SAMPLE : MTL_INTERP_CENTROID;
   const uint32_t no_persp = config->no_perspective ? 1u : 0u;
   mtl_pipeline_desc_t desc;
-  mtl_air_t air;
+  mtl_air_t air, one;
+  const mtl_air_t* untextured = common;
+  uint32_t untextured_fs = MTL_SH_BATCH_UNTEXTURED_FS, textured_fs = MTL_SH_BATCH_TEXTURED_FS +
+                                                                    config->filter * MTL_SH_PER_FILTER;
   id vs[2], layouts[2];
   uint32_t mode, mix;
   bool ok = true;
 
   mtl_batch_release(gpu);
-  if (!mtl_air_unpack(&air, MTL_AIR_FILTER(config->filter)))
+  memset(&one, 0, sizeof(one));
+  if (config->one_colour)
+  {
+    /* (a filter that blends its edges is not asked for: gpu_hw.c) */
+    if (!mtl_air_unpack(&one, MTL_AIR_ONE_COLOUR))
+      return false;
+    untextured = &one;
+    untextured_fs = MTL_SH_ONE_COLOUR_UNTEXTURED_FS;
+    textured_fs = MTL_SH_ONE_COLOUR_TEXTURED_FS + MTL_ONE_COLOUR_FILTER(config->filter) * MTL_SH_PER_FILTER;
+  }
+  if (!mtl_air_unpack(&air, config->one_colour ? MTL_AIR_ONE_COLOUR_FILTER(config->filter) :
+                                                 MTL_AIR_FILTER(config->filter)))
+  {
+    mtl_air_free(&one);
     return false;
+  }
   for (mode = 0; mode < 2; mode++)
   {
     vs[mode] = mtl_function(ctx, common, MTL_SH_BATCH_VS + mode);
@@ -1093,9 +1110,8 @@ static bool mtl_batch_pipelines(mtl_gpu_t* gpu, const mtl_air_t* common, const m
     const bool textured = (mode != MTL_TEXMODE_NONE);
     desc.vs = vs[textured];
     desc.layout = layouts[textured];
-    desc.fs = textured ? mtl_function(ctx, &air, MTL_SH_BATCH_TEXTURED_FS + config->filter * MTL_SH_PER_FILTER +
-                                                   interp * 12u + no_persp * 6u + mode) :
-                         mtl_function(ctx, common, MTL_SH_BATCH_UNTEXTURED_FS + interp * 2u + no_persp);
+    desc.fs = textured ? mtl_function(ctx, &air, textured_fs + interp * 12u + no_persp * 6u + mode) :
+                         mtl_function(ctx, untextured, untextured_fs + interp * 2u + no_persp);
     /* (the last is for one colour alone) */
     for (mix = 0; ok && mix < MTL_BATCH_MIXES - !config->one_colour; mix++)
     {
@@ -1108,6 +1124,7 @@ static bool mtl_batch_pipelines(mtl_gpu_t* gpu, const mtl_air_t* common, const m
   mtl_release(&vs[0]);
   mtl_release(&vs[1]);
   mtl_air_free(&air);
+  mtl_air_free(&one);
   return ok;
 }
 

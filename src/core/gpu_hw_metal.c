@@ -546,8 +546,9 @@ static bool initialize(void)
    configured = s_gpu && configure(&new_framebuffer);
    if (s_gpu && !configured)
    {
-      /* What a driver is likeliest to refuse is the second colour. Without it what is transparent takes two passes,
-       * and the filters that blend their edges are not to be had. */
+      /* The shaders with a second colour to blend by are AIR 2.0, which macOS before 10.13 and iOS and tvOS before
+       * 11 do not take; and it is what a driver is likeliest to refuse. The others are AIR 1.8. Without it what is
+       * transparent takes two passes, and the filters that blend their edges are not to be had. */
       Log_Write(s_channel, s_channel, LOGLEVEL_ERROR, "Metal refused to blend by a second colour, trying without");
       g_gpu_hw.supports_dual_source_blend = false;
       gpu_hw_update_settings();

@@ -13,7 +13,7 @@ extern "C" {
  * each a library of its own in Metal's container, made by
  * tools/regen_metal_air.py from data/shaders/deko3d/ and data/shaders/metal/.
  * They are kept compressed, in one group with what every session uses and
- * one for each texture filter.
+ * one for each texture filter, and again so for one colour.
  *
  * The ids follow the order the script emits them in; change both together. */
 
@@ -43,7 +43,14 @@ extern "C" {
  * with filter a GPUTextureFilter value */
 #define MTL_SH_BATCH_TEXTURED_FS      25
 #define MTL_SH_PER_FILTER             36
-#define MTL_SH_COUNT                  277
+/* The batch fragment functions with the first colour alone, in AIR 1.8 where
+ * those with two are AIR 2.0: the untextured ones, and the textured ones of
+ * the filters that have no edges to blend. MTL_ONE_COLOUR_FILTER(filter)
+ * takes the place of filter there. */
+#define MTL_SH_ONE_COLOUR_UNTEXTURED_FS 277
+#define MTL_SH_ONE_COLOUR_TEXTURED_FS 283
+#define MTL_ONE_COLOUR_FILTER(f)      ((f) / 2)
+#define MTL_SH_COUNT                  427
 
 /* Where in a pixel a varying is taken */
 #define MTL_INTERP_CENTER   0 /* one sample a pixel */
@@ -57,7 +64,9 @@ extern "C" {
 /* The groups */
 #define MTL_AIR_COMMON      0
 #define MTL_AIR_FILTER(f)   (1 + (f))
-#define MTL_AIR_GROUP_COUNT 8
+#define MTL_AIR_ONE_COLOUR  8
+#define MTL_AIR_ONE_COLOUR_FILTER(f) (9 + MTL_ONE_COLOUR_FILTER(f))
+#define MTL_AIR_GROUP_COUNT 13
 
 /* An unpacked group's libraries */
 typedef struct mtl_air

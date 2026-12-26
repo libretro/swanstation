@@ -99,17 +99,30 @@ def groups():
     common.append(("adaptive_composite_fs", "frag", metal + "adaptive_composite.frag.glsl", [], []))
     out = [("common", common)]
 
-    for filter_name, source, filter_defs in FILTERS:
+    def textured(prefix, dual, filter_name, source, filter_defs):
         group = []
         for interp_name, interp in INTERP:
             for persp_name, persp in PERSP:
                 for pal_name, pal in PALETTES:
                     for raw_name, raw in RAW:
                         group.append((
-                            "batch_fs_%s_%s_%s_%s_%s" % (filter_name, interp_name, persp_name, pal_name, raw_name),
+                            "%s_%s_%s_%s_%s_%s" % (prefix, filter_name, interp_name, persp_name, pal_name, raw_name),
                             "frag", deko + source,
-                            ["DUAL_SOURCE"] + interp + filter_defs + persp + pal + raw, TEXEL_CENTRE))
-        out.append(("batch_" + filter_name, group))
+                            dual + interp + filter_defs + persp + pal + raw, TEXEL_CENTRE))
+        return group
+
+    for of in FILTERS:
+        out.append(("batch_" + of[0], textured("batch_fs", ["DUAL_SOURCE"], *of)))
+
+    # The same with the first colour alone, for a system that has no AIR 2.0
+    # or a GPU that does not blend by a second colour: but for the filters
+    # with edges to blend, which need that one.
+    out.append(("one_colour", [
+        ("batch_one_colour_fs_untextured_%s_%s" % (interp_name, persp_name), "frag",
+         deko + "batch_untextured.frag.glsl", interp + persp, [])
+        for interp_name, interp in INTERP for persp_name, persp in PERSP]))
+    for of in FILTERS[::2]:
+        out.append(("one_colour_" + of[0], textured("batch_one_colour_fs", [], *of)))
     return out
 
 
