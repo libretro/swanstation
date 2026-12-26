@@ -42,11 +42,14 @@ import sys
 # Name, triples by Metal version, SDK version and the container's platform.
 # Apple's compiler makes tvOS the same as iOS.
 TARGETS = (
-    ("ios",   {(1, 1): "air64-apple-ios9.0.0", (1, 2): "air64-apple-ios10.0.0"},
+    ("ios",   {(1, 1): "air64-apple-ios9.0.0", (2, 0): "air64-apple-ios11.0.0"},
      (14, 2), 0x0001),
     ("macos", {(1, 1): "air64-apple-macosx10.11.0",
-               (1, 2): "air64-apple-macosx10.12.0"}, (11, 1), 0x8001),
+               (2, 0): "air64-apple-macosx10.13.0"}, (11, 1), 0x8001),
 )
+
+# The version of the AIR of each
+AIR_VERSION = {(1, 1): (1, 8), (2, 0): (2, 0)}
 
 BUFFER_INDEX = {"vertex": 1, "fragment": 0}
 STORAGE_INDEX = 1
@@ -67,10 +70,11 @@ FUNCTION_ATTRS = (
 TEXTURE = "%struct._texture_2d_t addrspace(1)*"
 SAMPLER = "%struct._sampler_t addrspace(2)*"
 # texture, sampler, where, whether an offset follows, the offset, whether
-# the last is a level and not a bias, the level or the bias
+# the last is a level and not a bias, the level or the bias, and what AIR 2.0
+# has behind it
 SAMPLE  = ("<4 x float> @air.sample_texture_2d.v4f32(%s nocapture readonly%s, "
            "%s nocapture readonly%s, <2 x float>%s, i1%s, <2 x i32>%s, i1%s, "
-           "float%s)")
+           "float%s%s)")
 TEXTURE_MS = "%struct._texture_2d_ms_t addrspace(1)*"
 # texture, where, which sample
 READ_MS = ("<4 x float> @air.read_texture_2d_ms.v4f32(%s nocapture readonly%s, "
@@ -170,9 +174,12 @@ class Shader:
         self.variables = [v for v in self.variables if v[0] in self.used]
 
     def language(self):
-        """The oldest Metal that has what the shader uses"""
+        """The Metal a shader is for: 1.1, and 2.0 with two colours to blend by.
+        Metal 1.2 has those, but its AIR says it is 1.8, as 1.1's does, and in
+        that Metal does not see which of the two a colour is: it refused each
+        pipeline state that blends by the second. AIR 2.0 has always had it."""
         dual = any(self.decorate.get((v[0], self.INDEX)) for v in self.variables)
-        return (1, 2) if dual else (1, 1)
+        return (2, 0) if dual else (1, 1)
 
     # -- emitting --
 
@@ -587,13 +594,16 @@ class Shader:
     def sample(self, w, level):
         ident = self.pointers[w[2]][2]
         self.decorate[ident, "sampler"] = True
+        # (what is done with the texture, 0 for sampled: in AIR 2.0 alone)
+        old  = self.language() < (2, 0)
         self.declares["air.sample_texture_2d.v4f32"] = "declare " \
-            + SAMPLE % (TEXTURE, "", SAMPLER, "", "", "", "", "", "") \
-            + " #2"
+            + SAMPLE % (TEXTURE, "", SAMPLER, "", "", "", "", "", "",
+                        "" if old else ", i32") + " #2"
         self.result(w, self.value("call " + SAMPLE % (
             TEXTURE, " %%arg%d" % ident, SAMPLER, " %%samp%d" % ident,
             " " + self.text(w[3]), " false", " zeroinitializer",
-            " true" if level else " false", " " + (level or floatstr(0.0)))
+            " true" if level else " false", " " + (level or floatstr(0.0)),
+            "" if old else ", i32 0")
             + " #2"))
 
     def op_87(self, w):          # ImageSampleImplicitLod
@@ -613,6 +623,8 @@ class Shader:
         _, kind, ident = self.pointers[w[2]]
         if len(w) != 6 or w[4] != (64 if kind.samples else 2):
             fail("a fetch with other than a level or a sample")
+        if self.language() >= (2, 0):
+            fail("a fetch in AIR 2.0, where it has an argument more")
         name, form, which = ("air.read_texture_2d_ms.v4f32", READ_MS,
                              TEXTURE_MS) if kind.samples else \
             ("air.read_texture_2d.v4f32", READ, TEXTURE)
@@ -851,7 +863,7 @@ class Shader:
     def outputs(self):
         """(type, id, metadata): the position first, or the colours and then
         the depth"""
-        dual = self.language() >= (1, 2)
+        dual = self.language() >= (2, 0)
         out  = []
         for ident, storage, kind, name in self.variables:
             if storage != self.OUTPUT:
@@ -950,7 +962,7 @@ class Shader:
             '!0 = !{i32 2, !"SDK Version", [2 x i32] [i32 %d, i32 %d]}' % sdk,
             '!1 = !{i32 1, !"wchar_size", i32 4}',
             '!2 = !{!"libretro metal_air.py"}',
-            "!3 = !{i32 1, i32 8, i32 0}",
+            "!3 = !{i32 %d, i32 %d, i32 0}" % AIR_VERSION[self.language()],
             '!4 = !{!"Metal", i32 %d, i32 %d, i32 0}' % self.language(),
             '!5 = !{!"air.compile.denorms_disable"}',
             '!6 = !{!"air.compile.fast_math_enable"}',
@@ -1077,7 +1089,7 @@ def metallib(functions, platform, language):
             + tag(b"MDSZ", struct.pack("<Q", len(blob)))
             + tag(b"OFFT", struct.pack("<3Q", len(public), len(private),
                                        len(code)))
-            + tag(b"VERS", struct.pack("<4H", 1, 8, *language)) + b"ENDT", 4)
+            + tag(b"VERS", struct.pack("<4H", *AIR_VERSION[language], *language)) + b"ENDT", 4)
         public  += sized(infos + b"ENDT")
         private += sized(b"ENDT")
         code    += blob
