@@ -503,12 +503,7 @@ Value RegisterCache::WriteGuestRegister(Reg guest_reg, Value&& value)
   if (guest_reg == CPU_REG_ZERO)
     return std::move(value);
 
-  // cancel any load delay delay
-  if (m_state.load_delay_register == guest_reg)
-  {
-    m_state.load_delay_register = CPU_REG_COUNT;
-    m_state.load_delay_value.ReleaseAndClear();
-  }
+  CancelLoadDelay(guest_reg);
 
   Value& cache_value = m_state.guest_reg_state[static_cast<uint8_t>(guest_reg)];
   if (cache_value.IsInHostRegister() && value.IsInHostRegister() && cache_value.host_reg == value.host_reg)
@@ -579,6 +574,15 @@ void RegisterCache::WriteGuestRegisterDelayed(Reg guest_reg, Value&& value)
   // Allocate host register, and copy value to it.
   cache_value = AllocateScratch(RegSize_32);
   m_code_generator.EmitCopyValue(cache_value.host_reg, value);
+}
+
+void RegisterCache::CancelLoadDelay(Reg guest_reg)
+{
+  if (m_state.load_delay_register == guest_reg)
+  {
+    m_state.load_delay_register = CPU_REG_COUNT;
+    m_state.load_delay_value.ReleaseAndClear();
+  }
 }
 
 void RegisterCache::UpdateLoadDelay()

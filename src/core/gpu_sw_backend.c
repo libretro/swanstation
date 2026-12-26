@@ -2,19 +2,11 @@
 
 #include <string.h>
 
-#include <retro_inline.h>
-
+#include "common/force_inline.h"
 #include "gpu.h"
 
 /* The loops over pixels exist once for every kind of primitive. They are
  * written once, as functions that take what kind it is as constants. */
-#if defined(_MSC_VER)
-#define FORCE_INLINE static __forceinline
-#elif defined(__GNUC__)
-#define FORCE_INLINE static __inline__ __attribute__((always_inline))
-#else
-#define FORCE_INLINE static INLINE
-#endif
 
 #define MIN_OF(a, b) (((a) < (b)) ? (a) : (b))
 #define MAX_OF(a, b) (((a) > (b)) ? (a) : (b))

@@ -2,7 +2,6 @@
 #include "bus.h"
 #include "common/log.h"
 #include "cpu_core.h"
-#include "cpu_core_private.h"
 #include "settings.h"
 #include "system.h"
 #include "timing_event.h"
@@ -259,7 +258,7 @@ static void InitializeRecompiler()
 }
 #endif
 
-void Initialize()
+extern "C" void cpu_code_cache_initialize()
 {
 #ifdef WITH_RECOMPILER
   InitializeRecompiler();
@@ -283,7 +282,7 @@ void ClearState()
 #endif
 }
 
-void Shutdown()
+extern "C" void cpu_code_cache_shutdown()
 {
   ClearState();
 #ifdef WITH_RECOMPILER
@@ -293,9 +292,10 @@ void Shutdown()
 #endif
 }
 
-template<PGXPMode pgxp_mode>
-static void ExecuteImpl()
+extern "C" void cpu_code_cache_execute()
 {
+  const cpu_interpret_cached_block_t interpret_cached_block = g_cpu_interpret_cached_block[SETTINGS_PGXP_MODE()];
+  const cpu_interpret_uncached_block_t interpret_uncached_block = g_cpu_interpret_uncached_block[SETTINGS_PGXP_MODE()];
   CodeBlockKey next_block_key;
 
   g_using_interpreter = false;
@@ -303,10 +303,10 @@ static void ExecuteImpl()
 
   while (!g_state.frame_done)
   {
-    if (HasPendingInterrupt())
+    if (CPU_HAS_PENDING_INTERRUPT())
     {
       cpu_safe_read_instruction(g_state.regs.pc, &g_state.next_instruction.bits);
-      DispatchInterrupt();
+      cpu_dispatch_interrupt();
     }
 
     timing_events_update_cpu_downcount();
@@ -317,7 +317,7 @@ static void ExecuteImpl()
       CodeBlock* block = LookupBlock(next_block_key, true);
       if (!block)
       {
-        InterpretUncachedBlock<pgxp_mode>();
+        interpret_uncached_block();
         next_block_key = GetNextBlockKey();
         continue;
       }
@@ -326,7 +326,7 @@ static void ExecuteImpl()
       if (g_settings.cpu_recompiler_icache)
         cpu_check_icache_tags(block->icache_line_count, block->uncached_fetch_ticks);
 
-      InterpretCachedBlock<pgxp_mode>(*block);
+      interpret_cached_block(block->instructions.data(), block->instructions.data() + block->instructions.size());
 
       if (g_state.pending_ticks >= g_state.downcount)
         break;
@@ -376,24 +376,6 @@ static void ExecuteImpl()
 
     timing_events_run();
   }
-
-  // in case we switch to interpreter...
-  g_state.regs.npc = g_state.regs.pc;
-}
-
-void Execute()
-{
-  if (g_settings.gpu_pgxp_enable)
-  {
-    if (g_settings.gpu_pgxp_cpu)
-      ExecuteImpl<PGXP_MODE_CPU>();
-    else
-      ExecuteImpl<PGXP_MODE_MEMORY>();
-  }
-  else
-  {
-    ExecuteImpl<PGXP_MODE_DISABLED>();
-  }
 }
 
 #ifdef WITH_RECOMPILER
@@ -419,20 +401,17 @@ FastMapTable* GetFastMapPointer()
   return s_fast_map;
 }
 
-void ExecuteRecompiler()
+extern "C" void cpu_code_cache_execute_recompiler()
 {
   g_using_interpreter = false;
   g_state.frame_done = false;
 
   s_asm_dispatcher();
-
-  // in case we switch to interpreter...
-  g_state.regs.npc = g_state.regs.pc;
 }
 
 #endif
 
-void Reinitialize()
+extern "C" void cpu_code_cache_reinitialize()
 {
   ClearState();
 
@@ -445,7 +424,7 @@ void Reinitialize()
 #endif
 }
 
-void Flush()
+extern "C" void cpu_code_cache_flush()
 {
   ClearState();
 #ifdef WITH_RECOMPILER
@@ -458,7 +437,7 @@ CodeBlockKey GetNextBlockKey()
 {
   CodeBlockKey key = {};
   key.SetPC(g_state.regs.pc);
-  key.user_mode = InUserMode();
+  key.user_mode = g_state.cop0_regs.sr.KUc;
   return key;
 }
 
@@ -593,26 +572,24 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
   block->icache_line_count = 0;
   block->uncached_fetch_ticks = 0;
-  block->contains_double_branches = false;
   block->contains_loadstore_instructions = false;
 
-  uint32_t last_cache_line = ICACHE_LINES;
+  uint32_t last_cache_line = CPU_ICACHE_LINES;
 
   for (;;)
   {
     CodeBlockInstruction cbi = {};
-    if (!cpu_safe_read_instruction(pc, &cbi.instruction.bits) || !IsInvalidInstruction(cbi.instruction))
+    if (!cpu_safe_read_instruction(pc, &cbi.instruction.bits))
       break;
 
     cbi.pc = pc;
     cbi.is_branch_delay_slot = is_branch_delay_slot;
-    cbi.is_branch_instruction = IsBranchInstruction(cbi.instruction);
-    cbi.is_direct_branch_instruction = IsDirectBranchInstruction(cbi.instruction);
-    cbi.is_unconditional_branch_instruction = IsUnconditionalBranchInstruction(cbi.instruction);
-    cbi.is_load_instruction = IsMemoryLoadInstruction(cbi.instruction);
-    cbi.is_store_instruction = IsMemoryStoreInstruction(cbi.instruction);
-    cbi.has_load_delay = InstructionHasLoadDelay(cbi.instruction);
-    cbi.is_direct_branch_instruction = IsDirectBranchInstruction(cbi.instruction);
+    const uint32_t flags = cpu_instruction_flags(cbi.instruction);
+    cbi.is_branch_instruction = (flags & CPU_INSTRUCTION_BRANCH) != 0;
+    cbi.is_direct_branch_instruction = (flags & CPU_INSTRUCTION_DIRECT_BRANCH) != 0;
+    cbi.is_load_instruction = (flags & CPU_INSTRUCTION_LOAD) != 0;
+    cbi.is_store_instruction = (flags & CPU_INSTRUCTION_STORE) != 0;
+    cbi.has_load_delay = (flags & CPU_INSTRUCTION_LOAD_DELAY) != 0;
 
     if (g_settings.cpu_recompiler_icache)
     {
@@ -630,37 +607,26 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     pc += sizeof(cbi.instruction.bits);
 
+    /* What the second branch is relative to is where the first one goes, and only then does it go anywhere itself.
+     * The interpreter knows how. */
     if (is_branch_delay_slot && cbi.is_branch_instruction)
     {
-      const CodeBlockInstruction& prev_cbi = block->instructions.back();
-      if (!prev_cbi.is_unconditional_branch_instruction || !prev_cbi.is_direct_branch_instruction)
-      {
-        Log_WarningPrintf("Conditional or indirect branch delay slot at %08X, skipping block", cbi.pc);
-        return false;
-      }
-      if (!IsDirectBranchInstruction(cbi.instruction))
-      {
-        Log_WarningPrintf("Indirect branch in delay slot at %08X, skipping block", cbi.pc);
-        return false;
-      }
-
-      // change the pc for the second branch's delay slot, it comes from the first branch
-      pc = GetDirectBranchTarget(prev_cbi.instruction, prev_cbi.pc);
+      Log_WarningPrintf("Branch in a delay slot at %08X, skipping block", cbi.pc);
+      return false;
     }
 
     // instruction is decoded now
     block->instructions.push_back(cbi);
 
     // if we're in a branch delay slot, the block is now done
-    // except if this is a branch in a branch delay slot, then we grab the one after that, and so on...
-    if (is_branch_delay_slot && !cbi.is_branch_instruction)
+    if (is_branch_delay_slot)
       break;
 
     // if this is a branch, we grab the next instruction (delay slot), and then exit
     is_branch_delay_slot = cbi.is_branch_instruction;
 
     // is this a non-branchy exit? (e.g. syscall)
-    if (IsExitBlockInstruction(cbi.instruction))
+    if (flags & CPU_INSTRUCTION_EXIT_BLOCK)
       break;
 
     /* Code without branches has to end somewhere: a jump into zero-filled RAM runs megabytes of NOPs,
@@ -684,7 +650,7 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
       if (allow_flush)
       {
         Log_WarningPrintf("Out of code space, flushing all blocks.");
-        Flush();
+        cpu_code_cache_flush();
       }
       else
       {
@@ -720,33 +686,13 @@ void FastCompileBlockFunction()
     return;
   }
 
-  if (g_settings.gpu_pgxp_enable)
-  {
-    if (g_settings.gpu_pgxp_cpu)
-      InterpretUncachedBlock<PGXP_MODE_CPU>();
-    else
-      InterpretUncachedBlock<PGXP_MODE_MEMORY>();
-  }
-  else
-  {
-    InterpretUncachedBlock<PGXP_MODE_DISABLED>();
-  }
+  g_cpu_interpret_uncached_block[SETTINGS_PGXP_MODE()]();
 }
 
 void InvalidCodeFunction()
 {
   Log_ErrorPrintf("Trying to execute invalid code at 0x%08X", g_state.regs.pc);
-  if (g_settings.gpu_pgxp_enable)
-  {
-    if (g_settings.gpu_pgxp_cpu)
-      InterpretUncachedBlock<PGXP_MODE_CPU>();
-    else
-      InterpretUncachedBlock<PGXP_MODE_MEMORY>();
-  }
-  else
-  {
-    InterpretUncachedBlock<PGXP_MODE_DISABLED>();
-  }
+  g_cpu_interpret_uncached_block[SETTINGS_PGXP_MODE()]();
 }
 
 #endif
@@ -784,7 +730,7 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 #endif
 }
 
-void InvalidateBlocksWithPageIndex(uint32_t page_index)
+extern "C" void cpu_code_cache_invalidate_page(uint32_t page_index)
 {
   auto& blocks = m_ram_block_map[page_index];
   for (CodeBlock* block : blocks)
@@ -795,7 +741,7 @@ void InvalidateBlocksWithPageIndex(uint32_t page_index)
   bus_clear_ram_code_page(page_index);
 }
 
-void InvalidateAll()
+extern "C" void cpu_code_cache_invalidate_all()
 {
   for (auto& it : s_blocks)
   {
@@ -962,7 +908,7 @@ bool InitializeFastmem()
 #endif
 
   bus_update_fastmem_views(mode);
-  CPU::UpdateFastmemBase();
+  cpu_update_fastmem_base();
   if (bus_fastmem_base(false))
     return true;
 
@@ -976,7 +922,7 @@ void ShutdownFastmem()
   page_fault_handler_remove();
 #endif
   bus_update_fastmem_views(CPU_FASTMEM_MODE_DISABLED);
-  CPU::UpdateFastmemBase();
+  cpu_update_fastmem_base();
 }
 
 #ifdef WITH_MMAP_FASTMEM
@@ -1017,7 +963,7 @@ bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write
         {
           if (++lbi.fault_count < CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM)
           {
-            InvalidateBlocksWithPageIndex(code_page_index);
+            cpu_code_cache_invalidate_page(code_page_index);
             return true;
           }
         }
@@ -1051,6 +997,22 @@ bool MMapPageFaultHandler(void* exception_pc, void* fault_address, bool is_write
 #endif // WITH_RECOMPILER
 
 } // namespace CPU::CodeCache
+
+void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count)
+{
+  /* address is the lowest word written; the range may wrap at the end of RAM. */
+  const uint32_t page_mask = g_ram_mask / HOST_PAGE_SIZE;
+  const uint32_t start_page = BUS_RAM_PAGE_INDEX(address);
+  uint32_t num_pages = ((address & HOST_PAGE_OFFSET_MASK) + word_count * 4u + HOST_PAGE_OFFSET_MASK) / HOST_PAGE_SIZE;
+  if (num_pages > page_mask + 1)
+    num_pages = page_mask + 1;
+  for (uint32_t i = 0; i < num_pages; i++)
+  {
+    const uint32_t page = (start_page + i) & page_mask;
+    if (g_ram_code_pages[page])
+      cpu_code_cache_invalidate_page(page);
+  }
+}
 
 #ifdef WITH_RECOMPILER
 

@@ -3,9 +3,9 @@
 #include <math.h>
 #include <string.h>
 
-#include "c_bridge.h"
 #include "gpu_backend.h"
 #include "host_interface.h"
+#include "pgxp.h"
 
 gpu_hw_state_t g_gpu_hw;
 

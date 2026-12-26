@@ -129,6 +129,8 @@ extern Settings g_settings;
     !g_settings.cpu_recompiler_memory_exceptions)
 #define SETTINGS_USING_PGXP_DEPTH_BUFFER() (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_depth_buffer)
 #define SETTINGS_USING_PGXP_CPU_MODE()     (g_settings.gpu_pgxp_enable && g_settings.gpu_pgxp_cpu)
+#define SETTINGS_PGXP_MODE() \
+   (!g_settings.gpu_pgxp_enable ? PGXP_MODE_DISABLED : g_settings.gpu_pgxp_cpu ? PGXP_MODE_CPU : PGXP_MODE_MEMORY)
 #define SETTINGS_SET_PGXP_DEPTH_CLEAR_THRESHOLD(value) \
    (g_settings.gpu_pgxp_depth_clear_threshold = (value) / 4096.0f)
 

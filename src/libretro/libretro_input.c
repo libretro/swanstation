@@ -2,7 +2,6 @@
 
 #include <boolean.h>
 
-#include "core/c_bridge.h"
 #include "core/controller.h"
 #include "core/host_display.h"
 #include "core/pad.h"

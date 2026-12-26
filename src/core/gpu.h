@@ -4,7 +4,6 @@
 #include <boolean.h>
 #include <retro_common_api.h>
 
-#include "c_bridge.h"
 #include "c_types.h"
 #include "common/fifo.h"
 #include "common/state_wrapper.h"

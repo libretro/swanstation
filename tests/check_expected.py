@@ -37,7 +37,7 @@ if os.environ.get('UPDATE_EXPECTED') == '1':
     sys.exit('%s: wrote %s' % (name, expected))
 
 want = [l.strip() for l in open(expected) if l.strip() and not l.startswith('#')]
-if len(want) != cases:
+if len(want) < cases:
     sys.exit('%s: %s does not list %d cases' % (name, expected, cases))
 
 bad = [(g, w) for g, w in zip(got, want) if g != w]

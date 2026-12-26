@@ -49,6 +49,7 @@
  * FE_BOX=1 prints where in the picture the part that is not black is, each time it is somewhere else.
  * FE_GAME=1 prints the title and code of the game and the console's region.
  * FE_RESET=n resets the console n frames before the end.
+ * FE_CPU_SWITCH=n changes to another of the CPU's execution modes every n frames.
  * FE_OPTIONS=key=value;...  sets core options, named without the core's prefix.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
@@ -1114,6 +1115,12 @@ int main(int argc, char** argv)
     {
       opt_gpu_thread = getenv("FE_GPUTHREAD") ? getenv("FE_GPUTHREAD") : "true";
       opt_readahead = "3";
+      options_dirty = 1;
+    }
+    if (getenv("FE_CPU_SWITCH") && i % (unsigned)atoi(getenv("FE_CPU_SWITCH")) == 0)
+    {
+      static const char* const modes[3] = {"Recompiler", "Interpreter", "CachedInterpreter"};
+      opt_cpu = modes[i / (unsigned)atoi(getenv("FE_CPU_SWITCH")) % 3];
       options_dirty = 1;
     }
     if (i == 5 && getenv("FE_CHEATS"))

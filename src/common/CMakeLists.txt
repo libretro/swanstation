@@ -1,7 +1,6 @@
 add_library(common
   align.h
   bitfield.h
-  bitutils.h
   cd_image.c
   cd_image.h
   cd_image_chd.c
@@ -13,6 +12,7 @@ add_library(common
   fifo.h
   file_view.c
   file_view.h
+  force_inline.h
   gl/loader.c
   gl/loader.h
   gl/program.c
@@ -23,7 +23,6 @@ add_library(common
   gl/stream_buffer.h
   gl/texture.c
   gl/texture.h
-  hash_combine.h
   iso_reader.c
   iso_reader.h
   jit_code_buffer.c

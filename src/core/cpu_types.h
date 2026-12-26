@@ -3,11 +3,15 @@
 
 #include <stdint.h>
 
+#include <boolean.h>
+#include <retro_common_api.h>
+
 #include "c_types.h"
 
 /* Takes the cached/uncached and user/kernel bits off an address. */
 #define CPU_PHYSICAL_MEMORY_ADDRESS_MASK 0x1FFFFFFFu
 #define CPU_INSTRUCTION_SIZE             4u
+#define CPU_VIRTUAL_TO_PHYSICAL(address) ((address) & CPU_PHYSICAL_MEMORY_ADDRESS_MASK)
 
 enum cpu_segment
 {
@@ -16,6 +20,9 @@ enum cpu_segment
    CPU_SEGMENT_KSEG1,     /* physical memory uncached */
    CPU_SEGMENT_KSEG2
 };
+#define CPU_SEGMENT_FOR_ADDRESS(address) \
+   (((address) < 0x80000000u) ? CPU_SEGMENT_KUSEG : ((address) < 0xA0000000u) ? CPU_SEGMENT_KSEG0 \
+    : ((address) < 0xC0000000u) ? CPU_SEGMENT_KSEG1 : CPU_SEGMENT_KSEG2)
 
 /* The enumerations below are stored in fields narrower than an int: each
  * has an integer type of the width it is stored in. */
@@ -517,38 +524,46 @@ typedef struct cpu_cop0_registers
    cpu_cop0_dcic_t  dcic;
 } cpu_cop0_registers_t;
 
-#ifdef __cplusplus
-#include <optional>
+/* What kind of instruction it is, for the code that makes blocks of them. */
+#define CPU_INSTRUCTION_BRANCH        0x01u
+#define CPU_INSTRUCTION_DIRECT_BRANCH 0x02u /* to an address in the instruction */
+#define CPU_INSTRUCTION_LOAD          0x04u
+#define CPU_INSTRUCTION_STORE         0x08u
+#define CPU_INSTRUCTION_LOAD_DELAY    0x10u /* writes its register an instruction late */
+#define CPU_INSTRUCTION_EXIT_BLOCK    0x20u /* always raises an exception */
 
+/* An instruction of a block of code, decoded as far as every use of it needs. */
+typedef struct cpu_block_instruction
+{
+   cpu_instruction_t instruction;
+   uint32_t          pc;
+   uint32_t          is_branch_instruction : 1;
+   uint32_t          is_direct_branch_instruction : 1;
+   uint32_t          is_branch_delay_slot : 1;
+   uint32_t          is_load_instruction : 1;
+   uint32_t          is_store_instruction : 1;
+   uint32_t          has_load_delay : 1;
+} cpu_block_instruction_t;
+
+RETRO_BEGIN_DECLS
+
+/* Of CPU_INSTRUCTION_BRANCH and the others. */
+uint32_t cpu_instruction_flags(cpu_instruction_t inst);
+/* Whether interpreting it can raise an exception. */
+bool cpu_instruction_can_trap(cpu_instruction_t inst, bool in_user_mode);
+
+RETRO_END_DECLS
+
+#ifdef __cplusplus
 /* The names the C++ that is left knows these by. */
 namespace CPU {
-typedef ::cpu_segment Segment;
 typedef ::cpu_reg_t Reg;
 typedef ::cpu_instruction_op_t InstructionOp;
 typedef ::cpu_instruction_funct_t InstructionFunct;
-typedef ::cpu_cop_common_instruction_t CopCommonInstruction;
-typedef ::cpu_cop0_instruction_t Cop0Instruction;
 typedef ::cpu_cop0_reg_t Cop0Reg;
 typedef ::cpu_exception_t Exception;
 typedef ::cpu_instruction_t Instruction;
-typedef ::cpu_registers_t Registers;
-typedef ::cpu_cop0_registers_t Cop0Registers;
-
-// Instruction helpers.
-bool IsNopInstruction(const Instruction& instruction);
-bool IsBranchInstruction(const Instruction& instruction);
-bool IsUnconditionalBranchInstruction(const Instruction& instruction);
-bool IsDirectBranchInstruction(const Instruction& instruction);
-VirtualMemoryAddress GetDirectBranchTarget(const Instruction& instruction, VirtualMemoryAddress instruction_pc);
-bool IsCallInstruction(const Instruction& instruction);
-bool IsReturnInstruction(const Instruction& instruction);
-bool IsMemoryLoadInstruction(const Instruction& instruction);
-bool IsMemoryStoreInstruction(const Instruction& instruction);
-bool InstructionHasLoadDelay(const Instruction& instruction);
-bool IsExitBlockInstruction(const Instruction& instruction);
-bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode);
-bool IsInvalidInstruction(const Instruction& instruction);
-std::optional<VirtualMemoryAddress> GetLoadStoreEffectiveAddress(const Instruction& instruction, const Registers* regs);
+typedef ::cpu_block_instruction_t CodeBlockInstruction;
 } // namespace CPU
 #endif
 

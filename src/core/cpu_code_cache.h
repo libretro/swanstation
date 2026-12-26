@@ -1,4 +1,34 @@
-#pragma once
+#ifndef SWANSTATION_CORE_CPU_CODE_CACHE_H
+#define SWANSTATION_CORE_CPU_CODE_CACHE_H
+
+#include <retro_common_api.h>
+
+#include "c_types.h"
+
+RETRO_BEGIN_DECLS
+
+void cpu_code_cache_initialize(void);
+void cpu_code_cache_shutdown(void);
+/* After the execution mode or the settings for memory accesses were changed. */
+void cpu_code_cache_reinitialize(void);
+void cpu_code_cache_flush(void);
+/* Blocks are checked against RAM before they run again. */
+void cpu_code_cache_invalidate_all(void);
+/* Marks the code compiled from a page of RAM as stale. */
+void cpu_code_cache_invalidate_page(uint32_t page_index);
+/* Marks the code compiled from word_count words at address as stale. */
+void cpu_code_cache_invalidate_code_pages(PhysicalMemoryAddress address, uint32_t word_count);
+
+/* Until the frame is done, by interpreting blocks. */
+void cpu_code_cache_execute(void);
+#ifdef WITH_RECOMPILER
+/* The same with blocks that were compiled. */
+void cpu_code_cache_execute_recompiler(void);
+#endif
+
+RETRO_END_DECLS
+
+#ifdef __cplusplus
 #include "bus.h"
 #include "common/bitfield.h"
 #include "common/jit_code_buffer.h"
@@ -38,20 +68,6 @@ union CodeBlockKey
   }
 };
 
-struct CodeBlockInstruction
-{
-  Instruction instruction;
-  uint32_t pc;
-
-  bool is_branch_instruction : 1;
-  bool is_direct_branch_instruction : 1;
-  bool is_unconditional_branch_instruction : 1;
-  bool is_branch_delay_slot : 1;
-  bool is_load_instruction : 1;
-  bool is_store_instruction : 1;
-  bool has_load_delay : 1;
-};
-
 struct CodeBlock
 {
   using HostCodePointer = void (*)();
@@ -82,7 +98,6 @@ struct CodeBlock
 #endif
 
   bool contains_loadstore_instructions = false;
-  bool contains_double_branches = false;
   bool invalidated = false;
   bool can_link = true;
 
@@ -110,53 +125,16 @@ inline constexpr uint32_t FAST_MAP_TABLE_COUNT = 0x10000,
 
 using FastMapTable = CodeBlock::HostCodePointer*;
 
-void Initialize();
-void Shutdown();
-void Execute();
-
 #ifdef WITH_RECOMPILER
 using DispatcherFunction = void (*)();
 using SingleBlockDispatcherFunction = void(*)(const CodeBlock::HostCodePointer);
 
 FastMapTable* GetFastMapPointer();
-void ExecuteRecompiler();
 #endif
 
-/// Flushes the code cache, forcing all blocks to be recompiled.
-void Flush();
-
-/// Changes whether the recompiler is enabled.
-void Reinitialize();
-
-/// Invalidates all blocks which are in the range of the specified code page.
-void InvalidateBlocksWithPageIndex(uint32_t page_index);
-
-/// Invalidates all blocks in the cache.
-void InvalidateAll();
-
-template<PGXPMode pgxp_mode>
-void InterpretCachedBlock(const CodeBlock& block);
-
-template<PGXPMode pgxp_mode>
-void InterpretUncachedBlock();
-
-/// Invalidates any code pages which overlap the specified range.
-ALWAYS_INLINE void InvalidateCodePages(PhysicalMemoryAddress address, uint32_t word_count)
-{
-  /* address is the lowest word written; the range may wrap at the end of RAM. */
-  const uint32_t page_mask = g_ram_mask / HOST_PAGE_SIZE;
-  const uint32_t start_page = (address & g_ram_mask) / HOST_PAGE_SIZE;
-  uint32_t num_pages = ((address & HOST_PAGE_OFFSET_MASK) + word_count * sizeof(uint32_t) + HOST_PAGE_OFFSET_MASK) / HOST_PAGE_SIZE;
-  if (num_pages > page_mask + 1)
-    num_pages = page_mask + 1;
-  for (uint32_t i = 0; i < num_pages; i++)
-  {
-    const uint32_t page = (start_page + i) & page_mask;
-    if (g_ram_code_pages[page])
-      CPU::CodeCache::InvalidateBlocksWithPageIndex(page);
-  }
-}
-
-}; // namespace CodeCache
+} // namespace CodeCache
 
 } // namespace CPU
+#endif
+
+#endif

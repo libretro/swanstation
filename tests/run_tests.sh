@@ -39,6 +39,10 @@
 #   bus                               the memory control registers and what is next to them, a bus
 #                                     error on an instruction, endless debug output, and RAM and its
 #                                     mirrors in every width before and after a save state
+#   cpu                               pseudo-random programs with every instruction, delay slot and
+#                                     exception, and the GTE's commands: they come to the same in all
+#                                     three execution modes, and while changing between them
+#                                     (tests/cpu_ops.expected)
 #   ram                               loads and stores from recompiled code to addresses that are
 #                                     somewhere else each time, over code and with the cache
 #                                     isolated: what they come to and how many cycles they take is
@@ -678,6 +682,16 @@ case "$SUITE" in
       echo "ram: ${m%%:*}, rewriting ${m#*:}"
       FE_FASTMEM=${m%%:*} FE_OPTIONS=CPU_FastmemRewrite=${m#*:} run_golden ram_access 300 200 4
     done
+    ;;
+
+  cpu)
+    # The recompiler leaves out the breakpoints of the last case.
+    for m in Interpreter:9 CachedInterpreter:9 Recompiler:8; do
+      echo "cpu: ${m%%:*}"
+      FE_CPU=${m%%:*} run_golden cpu_ops 1200 200 "${m#*:}"
+    done
+    echo "cpu: changing modes"
+    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 8
     ;;
 
   cheats)

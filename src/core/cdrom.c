@@ -3,7 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "c_bridge.h"
 #include "system.h"
 #include "cdrom_async_reader.h"
 #include "common/cd_xa.h"

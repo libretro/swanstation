@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/c_bridge.h"
 #include "core/settings.h"
 #include "libretro/libretro_game_settings.h"
 #include "libretro/libretro_options.h"

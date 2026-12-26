@@ -1,6 +1,5 @@
 #include "libretro_audio_stream.h"
 
-#include "core/c_bridge.h"
 #include "core/settings.h"
 
 /* Far more than a frame's worth, for when the CPU is overclocked or a frame

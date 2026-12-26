@@ -4,7 +4,6 @@
 
 #include <compat/posix_string.h>
 
-#include "c_bridge.h"
 #include "host_display.h"
 #include "libretro/libretro_options.h"
 

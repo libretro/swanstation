@@ -3,8 +3,6 @@ add_library(core
     bios.h
     bus.c
     bus.h
-    c_bridge.cpp
-    c_bridge.h
     c_types.h
     cdrom.c
     cdrom.h
@@ -16,10 +14,9 @@ add_library(core
     controller.h
     cpu_code_cache.cpp
     cpu_code_cache.h
-    cpu_core.cpp
+    cpu_core.c
     cpu_core.h
-    cpu_core_private.h
-    cpu_types.cpp
+    cpu_types.c
     cpu_types.h
     dma.c
     dma.h
@@ -40,7 +37,7 @@ add_library(core
     gpu_sw_backend.c
     gpu_sw_backend.h
     gpu_types.h
-    gte.cpp
+    gte.c
     gte.h
     gte_types.h
     host_display.c
@@ -58,7 +55,7 @@ add_library(core
     memory_card.h
     pad.c
     pad.h
-    pgxp.cpp
+    pgxp.c
     pgxp.h
     resources.c
     resources.h

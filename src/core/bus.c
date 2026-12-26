@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "c_bridge.h"
+#include "cpu_code_cache.h"
 #include "host_interface.h"
 #include "cdrom.h"
 #include "common/memory_arena.h"

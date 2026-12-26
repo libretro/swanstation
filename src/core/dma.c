@@ -4,8 +4,8 @@
 #include <string.h>
 
 #include "bus.h"
-#include "c_bridge.h"
 #include "cdrom.h"
+#include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "gpu.h"
 #include "interrupt_controller.h"

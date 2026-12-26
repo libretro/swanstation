@@ -18,84 +18,93 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#pragma once
-#include "types.h"
+#ifndef SWANSTATION_CORE_PGXP_H
+#define SWANSTATION_CORE_PGXP_H
 
-namespace PGXP {
+#include <stdint.h>
 
-void Initialize();
-void Reset();
-void Shutdown();
+#include <boolean.h>
+#include <retro_common_api.h>
 
-// -- GTE functions
-// Transforms
-void GTE_PushSXYZ2f(float x, float y, float z, uint32_t v);
-int GTE_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2);
-float GTE_NCLIP();
+/* Follows the coordinates the GTE projects through registers and memory to
+ * the GPU, with the fractions the console drops. What is known of a register
+ * or a word of memory only counts while it still has the value it was known
+ * for, which is why every function here is given that value. */
 
-// Data transfer tracking
-void CPU_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal); // copy GTE data reg to GPR reg (MFC2)
-void CPU_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal); // copy GPR reg to GTE data reg (MTC2)
-void CPU_CFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal); // copy GTE ctrl reg to GPR reg (CFC2)
-void CPU_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal); // copy GPR reg to GTE ctrl reg (CTC2)
-// Memory Access
-void CPU_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr); // copy memory to GTE reg
-void CPU_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr); // copy GTE reg to memory
+RETRO_BEGIN_DECLS
 
-// -- CPU functions
-void CPU_LW(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void CPU_LHx(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void CPU_LBx(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr);
-void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr);
-void CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void CPU_MOVE(uint32_t rd_and_rs, uint32_t rsVal);
+void pgxp_initialize(void);
+void pgxp_reset(void);
+void pgxp_shutdown(void);
 
-// Arithmetic with immediate value
-void CPU_ADDI(uint32_t instr, uint32_t rsVal);
-void CPU_ANDI(uint32_t instr, uint32_t rsVal);
-void CPU_ORI(uint32_t instr, uint32_t rsVal);
-void CPU_XORI(uint32_t instr, uint32_t rsVal);
-void CPU_SLTI(uint32_t instr, uint32_t rsVal);
-void CPU_SLTIU(uint32_t instr, uint32_t rsVal);
+/* The vertex value came from address and is at x, y with the drawing offset. Gives where it was before it was
+ * rounded, or just that. True if it has a W as well; w is 1 without. */
+bool pgxp_get_precise_vertex(uint32_t address, uint32_t value, int32_t x, int32_t y, float *precise_x,
+      float *precise_y, float *w);
 
-// Load Upper
-void CPU_LUI(uint32_t instr);
+/* GTE commands. The vertex is the one that has just been pushed to the FIFO, as sxy2. */
+void pgxp_gte_push_vertex(float x, float y, float z, uint32_t sxy2);
+/* False if one of the FIFO's coordinates is not known. */
+bool pgxp_gte_nclip(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2, float *nclip);
 
-// Register Arithmetic
-void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_SUB(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_AND_(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_OR_(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_XOR_(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_NOR(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_SLT(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_SLTU(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
+/* Moves between the GTE and the CPU or memory */
+void pgxp_cpu_mfc2(uint32_t inst, uint32_t value);
+void pgxp_cpu_mtc2(uint32_t inst, uint32_t value);
+void pgxp_cpu_cfc2(uint32_t inst, uint32_t value);
+void pgxp_cpu_ctc2(uint32_t inst, uint32_t value);
+void pgxp_cpu_lwc2(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_swc2(uint32_t inst, uint32_t value, uint32_t address);
 
-// Register mult/div
-void CPU_MULT(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_MULTU(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_DIV(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
-void CPU_DIVU(uint32_t instr, uint32_t rsVal, uint32_t rtVal);
+/* Loads and stores. The value is the whole register, extended if it was loaded. */
+void pgxp_cpu_lw(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_lh(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_lb(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_sb(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_sh(uint32_t inst, uint32_t value, uint32_t address);
+void pgxp_cpu_sw(uint32_t inst, uint32_t value, uint32_t address);
 
-// Shift operations (sa)
-void CPU_SLL(uint32_t instr, uint32_t rtVal);
-void CPU_SRL(uint32_t instr, uint32_t rtVal);
-void CPU_SRA(uint32_t instr, uint32_t rtVal);
+/* From register rd_and_rs & 0xFF to rd_and_rs >> 8 */
+void pgxp_cpu_move(uint32_t rd_and_rs, uint32_t rs);
 
-// Shift operations variable
-void CPU_SLLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal);
-void CPU_SRLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal);
-void CPU_SRAV(uint32_t instr, uint32_t rtVal, uint32_t rsVal);
+/* The rest is only followed in the CPU mode. rs and rt are what the registers held. */
+void pgxp_cpu_addi(uint32_t inst, uint32_t rs);
+void pgxp_cpu_andi(uint32_t inst, uint32_t rs);
+void pgxp_cpu_ori(uint32_t inst, uint32_t rs);
+void pgxp_cpu_xori(uint32_t inst, uint32_t rs);
+void pgxp_cpu_slti(uint32_t inst, uint32_t rs);
+void pgxp_cpu_sltiu(uint32_t inst, uint32_t rs);
+void pgxp_cpu_lui(uint32_t inst);
 
-// Move registers
-void CPU_MFHI(uint32_t instr, uint32_t hiVal);
-void CPU_MTHI(uint32_t instr, uint32_t rdVal);
-void CPU_MFLO(uint32_t instr, uint32_t loVal);
-void CPU_MTLO(uint32_t instr, uint32_t rdVal);
+void pgxp_cpu_add(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_sub(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_and(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_or(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_xor(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_nor(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_slt(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_sltu(uint32_t inst, uint32_t rs, uint32_t rt);
 
-// CP0 Data transfer tracking
-void CPU_MFC0(uint32_t instr, uint32_t rdVal);
-void CPU_MTC0(uint32_t instr, uint32_t rdVal, uint32_t rtVal);
+void pgxp_cpu_mult(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_multu(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_div(uint32_t inst, uint32_t rs, uint32_t rt);
+void pgxp_cpu_divu(uint32_t inst, uint32_t rs, uint32_t rt);
 
-} // namespace PGXP
+/* The variable shifts take the five bits of rs that count from it. */
+void pgxp_cpu_sll(uint32_t inst, uint32_t rt);
+void pgxp_cpu_srl(uint32_t inst, uint32_t rt);
+void pgxp_cpu_sra(uint32_t inst, uint32_t rt);
+void pgxp_cpu_sllv(uint32_t inst, uint32_t rt, uint32_t rs);
+void pgxp_cpu_srlv(uint32_t inst, uint32_t rt, uint32_t rs);
+void pgxp_cpu_srav(uint32_t inst, uint32_t rt, uint32_t rs);
+
+void pgxp_cpu_mfhi(uint32_t inst, uint32_t hi);
+void pgxp_cpu_mthi(uint32_t inst, uint32_t rs);
+void pgxp_cpu_mflo(uint32_t inst, uint32_t lo);
+void pgxp_cpu_mtlo(uint32_t inst, uint32_t rs);
+void pgxp_cpu_mfc0(uint32_t inst, uint32_t value);
+/* Not every bit of rt has to reach the register, which then holds value. */
+void pgxp_cpu_mtc0(uint32_t inst, uint32_t value, uint32_t rt);
+
+RETRO_END_DECLS
+
+#endif

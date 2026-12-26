@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "bus.h"
-#include "c_bridge.h"
 #include "system.h"
 #include "common/log.h"
 #include "controller.h"

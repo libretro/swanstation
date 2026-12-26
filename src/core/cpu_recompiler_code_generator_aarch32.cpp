@@ -1,5 +1,5 @@
 #include "cpu_core.h"
-#include "cpu_core_private.h"
+#include "bus.h"
 #include "cpu_recompiler_code_generator.h"
 #include "cpu_recompiler_thunks.h"
 #include "settings.h"
@@ -1093,12 +1093,12 @@ void CodeGenerator::EmitFastmemLUTLookup(HostReg address_reg, const Value& fastm
 // code if it is not in there, or for a store, if the cache is isolated.
 void CodeGenerator::EmitScratchpadLookup(HostReg address_reg, bool store)
 {
-  static_assert(DCACHE_LOCATION_MASK == 0xFFFFFC00u, "1 KB, which is the 10 bits below");
+  static_assert(CPU_DCACHE_LOCATION_MASK == 0xFFFFFC00u, "1 KB, which is the 10 bits below");
 
   a32::Label is_scratchpad, is_other;
   m_emit->lsl(GetHostReg32(RARG1), GetHostReg32(address_reg), 1);
   m_emit->lsr(GetHostReg32(RARG1), GetHostReg32(RARG1), 11);
-  m_emit->cmp(GetHostReg32(RARG1), DCACHE_LOCATION >> 10);
+  m_emit->cmp(GetHostReg32(RARG1), CPU_DCACHE_LOCATION >> 10);
   if (store)
   {
     m_emit->b(a32::ne, &is_other);
@@ -1214,7 +1214,7 @@ void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, 
     EmitOr(result.host_reg, result.host_reg,
            Value::FromConstantU32(CPU_COP0_CAUSE_FOR_EXCEPTION(
              static_cast<Exception>(0), cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n)));
-    EmitFunctionCall(nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException), result, GetCurrentInstructionPC());
+    EmitFunctionCall(nullptr, &cpu_raise_exception_at, result, GetCurrentInstructionPC());
 
     EmitExceptionExit();
 
@@ -1345,7 +1345,7 @@ void CodeGenerator::EmitStoreGuestMemorySlowmem(const CodeBlockInstruction& cbi,
     EmitOr(result.host_reg, result.host_reg,
            Value::FromConstantU32(CPU_COP0_CAUSE_FOR_EXCEPTION(
              static_cast<Exception>(0), cbi.is_branch_delay_slot, false, cbi.instruction.cop.cop_n)));
-    EmitFunctionCall(nullptr, static_cast<void (*)(uint32_t, uint32_t)>(&CPU::RaiseException), result, GetCurrentInstructionPC());
+    EmitFunctionCall(nullptr, &cpu_raise_exception_at, result, GetCurrentInstructionPC());
 
     if (!in_far_code)
       EmitExceptionExit();
@@ -1535,7 +1535,7 @@ void CodeGenerator::EmitCancelInterpreterLoadDelayForReg(Reg reg)
 
 void CodeGenerator::EmitICacheCheckAndUpdate()
 {
-  if (GetSegmentForAddress(m_pc) >= CPU_SEGMENT_KSEG1)
+  if (CPU_SEGMENT_FOR_ADDRESS(m_pc) >= CPU_SEGMENT_KSEG1)
   {
     EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_block->uncached_fetch_ticks)));
   }
@@ -1545,11 +1545,11 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
     const auto& current_tag_reg = a32::r1;
     const auto& existing_tag_reg = a32::r2;
 
-    VirtualMemoryAddress current_pc = m_pc & ICACHE_TAG_ADDRESS_MASK;
+    VirtualMemoryAddress current_pc = m_pc & CPU_ICACHE_TAG_ADDRESS_MASK;
     m_emit->ldr(ticks_reg, a32::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
     m_emit->Mov(current_tag_reg, current_pc);
 
-    for (uint32_t i = 0; i < m_block->icache_line_count; i++, current_pc += ICACHE_LINE_SIZE)
+    for (uint32_t i = 0; i < m_block->icache_line_count; i++, current_pc += CPU_ICACHE_LINE_SIZE)
     {
       const TickCount fill_ticks = cpu_icache_fill_ticks(current_pc);
       if (fill_ticks <= 0)
@@ -1568,7 +1568,7 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
       m_emit->Bind(&cache_hit);
 
       if (i != (m_block->icache_line_count - 1))
-        m_emit->add(current_tag_reg, current_tag_reg, ICACHE_LINE_SIZE);
+        m_emit->add(current_tag_reg, current_tag_reg, CPU_ICACHE_LINE_SIZE);
     }
 
     m_emit->str(ticks_reg, a32::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
@@ -1864,7 +1864,7 @@ CodeCache::DispatcherFunction CodeGenerator::CompileDispatcher()
   m_emit->b(a32::eq, &no_interrupt);
 
   // we have an interrupt
-  EmitCall(reinterpret_cast<const void*>(&DispatchInterrupt));
+  EmitCall(reinterpret_cast<const void*>(&cpu_dispatch_interrupt));
 
   // no interrupt or we just serviced it
   m_emit->Bind(&no_interrupt);

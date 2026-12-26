@@ -6,6 +6,7 @@
 #include <boolean.h>
 #include <retro_common_api.h>
 
+#include "common/state_wrapper.h"
 #include "cpu_types.h"
 #include "gte_types.h"
 
@@ -113,6 +114,38 @@ RETRO_BEGIN_DECLS
 extern cpu_state_t g_state;
 extern bool g_using_interpreter;
 
+/* A block of code, up to end, without the cost of fetching it. There has to be at least one instruction. */
+typedef void (*cpu_interpret_cached_block_t)(const cpu_block_instruction_t *instructions,
+      const cpu_block_instruction_t *end);
+/* From pc on to the end of the block, without anything having been fetched before. */
+typedef void (*cpu_interpret_uncached_block_t)(void);
+
+/* For each PGXPMode */
+extern const cpu_interpret_cached_block_t g_cpu_interpret_cached_block[3];
+extern const cpu_interpret_uncached_block_t g_cpu_interpret_uncached_block[3];
+
+void cpu_initialize(void);
+void cpu_reset(void);
+bool cpu_do_state(state_wrapper_t *sw);
+/* Until the frame is done, in the mode the settings say. */
+void cpu_execute(void);
+
+/* The current instruction, for generated code. True if it raised an exception. */
+bool cpu_interpret_instruction(void);
+bool cpu_interpret_instruction_pgxp(void);
+
+/* Exceptions flush the pipeline. */
+void cpu_raise_exception(uint32_t excode);
+/* With the bits of cause that say which exception it is, at epc. */
+void cpu_raise_exception_at(uint32_t cause, uint32_t epc);
+/* Raises the exception of the interrupt that is pending. */
+void cpu_dispatch_interrupt(void);
+
+/* After RAM was moved, or the cache isolated. */
+void cpu_update_fastmem_base(void);
+/* After DCIC was changed, which can end the frame early. */
+void cpu_update_debug_dispatcher(void);
+
 /* Raises one of the CPU's interrupt lines. */
 void cpu_set_external_interrupt(uint8_t bit);
 #define CPU_CLEAR_EXTERNAL_INTERRUPT(bit) (g_state.cop0_regs.cause.Ip &= (uint8_t)~(1u << (bit)))
@@ -120,6 +153,22 @@ void cpu_set_external_interrupt(uint8_t bit);
 /* An interrupt is requested, unmasked and enabled. */
 #define CPU_HAS_PENDING_INTERRUPT() \
    (g_state.cop0_regs.sr.IEc && ((g_state.cop0_regs.cause.bits & g_state.cop0_regs.sr.bits) & 0xFF00u) != 0)
+
+/* An interrupt that may be pending now is taken as soon as the events run. */
+#define CPU_CHECK_FOR_PENDING_INTERRUPT() \
+   do \
+   { \
+      if (CPU_HAS_PENDING_INTERRUPT()) \
+         g_state.downcount = 0; \
+   } while (0)
+
+/* The CPU waits for the GTE before it uses it again. */
+#define CPU_STALL_UNTIL_GTE_COMPLETE() \
+   do \
+   { \
+      if (g_state.gte_completion_tick > g_state.pending_ticks) \
+         g_state.pending_ticks = g_state.gte_completion_tick; \
+   } while (0)
 
 /* The events have accounted for the time the CPU ran. */
 #define CPU_RESET_PENDING_TICKS() \
@@ -133,64 +182,9 @@ void cpu_set_external_interrupt(uint8_t bit);
 RETRO_END_DECLS
 
 #ifdef __cplusplus
-#include "common/bitfield.h"
-#include "types.h"
-#include <array>
-#include <optional>
-#include <vector>
-
-#include "common/state_wrapper.h"
-
+/* The names the C++ that is left knows these by. */
 namespace CPU {
-
-inline constexpr VirtualMemoryAddress RESET_VECTOR = UINT32_C(0xBFC00000);
-
-inline constexpr PhysicalMemoryAddress DCACHE_LOCATION = CPU_DCACHE_LOCATION,
-                                       DCACHE_LOCATION_MASK = CPU_DCACHE_LOCATION_MASK,
-                                       DCACHE_OFFSET_MASK = CPU_DCACHE_OFFSET_MASK, DCACHE_SIZE = CPU_DCACHE_SIZE,
-                                       ICACHE_LINE_SIZE = CPU_ICACHE_LINE_SIZE, ICACHE_LINES = CPU_ICACHE_LINES,
-                                       ICACHE_TAG_ADDRESS_MASK = CPU_ICACHE_TAG_ADDRESS_MASK;
-
-typedef ::cpu_cache_control_t CacheControl;
 typedef ::cpu_state_t State;
-using ::g_state;
-using ::g_using_interpreter;
-
-void Initialize();
-void Shutdown();
-void Reset();
-bool DoState(state_wrapper_t* sw);
-void UpdateFastmemBase();
-
-/// Executes interpreter loop.
-void Execute();
-void ExecuteDebug();
-
-// Forces an early exit from the CPU dispatcher.
-void ForceDispatcherExit();
-
-ALWAYS_INLINE TickCount GetPendingTicks()
-{
-  return g_state.pending_ticks;
-}
-ALWAYS_INLINE void ResetPendingTicks()
-{
-  CPU_RESET_PENDING_TICKS();
-}
-ALWAYS_INLINE void AddPendingTicks(TickCount ticks)
-{
-  g_state.pending_ticks += ticks;
-}
-
-// state helpers
-ALWAYS_INLINE bool InUserMode()
-{
-  return g_state.cop0_regs.sr.KUc;
-}
-
-// Breakpoints
-void ClearBreakpoints();
-
 } // namespace CPU
 #endif
 

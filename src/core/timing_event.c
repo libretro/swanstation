@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-#include "c_bridge.h"
 #include "system.h"
 #include "cpu_core.h"
 

@@ -6,7 +6,6 @@
 #include <file/file_path.h>
 #include <streams/file_stream.h>
 
-#include "c_bridge.h"
 #include "system.h"
 #include "common/log.h"
 

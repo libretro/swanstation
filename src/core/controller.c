@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "c_bridge.h"
 #include "gpu.h"
 #include "host_display.h"
 #include "host_interface.h"

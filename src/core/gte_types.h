@@ -180,13 +180,4 @@ typedef union gte_instruction
    };
 } gte_instruction_t;
 
-#ifdef __cplusplus
-/* The names the C++ that is left knows these by. */
-namespace GTE {
-typedef ::gte_flags_t FLAGS;
-typedef ::gte_regs_t Regs;
-typedef ::gte_instruction_t Instruction;
-} // namespace GTE
-#endif
-
 #endif

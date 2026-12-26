@@ -12,12 +12,12 @@
 
 #include "bios.h"
 #include "bus.h"
-#include "c_bridge.h"
 #include "cdrom.h"
 #include "cheats.h"
 #include "common/iso_reader.h"
 #include "common/log.h"
 #include "controller.h"
+#include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "dma.h"
 #include "exe_loader.h"
@@ -32,6 +32,7 @@
 #include "memory_card.h"
 #include "openbios.bin.h"
 #include "pad.h"
+#include "pgxp.h"
 #include "save_state_version.h"
 #include "settings.h"
 #include "sio.h"
@@ -749,7 +750,6 @@ void system_shutdown(void)
    pgxp_shutdown();
    cpu_code_cache_shutdown();
    bus_shutdown();
-   cpu_shutdown();
    cheats_clear();
 
    g_system.status = SYSTEM_STATUS_SHUTDOWN;
