@@ -47,8 +47,8 @@ typedef struct gpu_hw_vertex
    float    g;
    float    b;
    uint32_t texpage;   /* the draw mode, and above it the palette */
-   uint16_t u;         /* a rectangle's can be 256 */
-   uint16_t v;
+   float    u;
+   float    v;
    uint32_t uv_limits; /* smallest U and V, largest U and V */
 } gpu_hw_vertex_t;
 

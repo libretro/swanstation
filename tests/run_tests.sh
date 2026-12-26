@@ -274,18 +274,21 @@ run_hardware() {
 
   # What is in VRAM after fills, copies and writes is what the software renderer has there.
   build_rom vram_ops
-  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1"; do
+  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1"; do
     set -- $case
     want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
     python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
     # There is no mask bit to check in PGXP's depth mode, so it runs what has none.
-    pgxp=false
-    [ "$2" = 2 ] && pgxp=true
+    pgxp_depth=false
+    [ "$2" = 2 ] && pgxp_depth=true
+    # What PGXP leaves where it is has the console's texels too.
+    pgxp=$pgxp_depth
+    [ "$1 $2" = "2 8" ] && pgxp=true
     GLR_RAMDUMP=26 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 260 \
       swanstation_GPU_Renderer=$renderer swanstation_CPU_ExecutionMode="$FE_CPU" \
       swanstation_CPU_FastmemMode="$FE_FASTMEM" swanstation_GPU_TrueColor=false \
       swanstation_GPU_ResolutionScale="$3" swanstation_GPU_PGXPEnable=$pgxp \
-      swanstation_GPU_PGXPDepthBuffer=$pgxp > "$WORK/run.log" 2>&1 || true
+      swanstation_GPU_PGXPDepthBuffer=$pgxp_depth > "$WORK/run.log" 2>&1 || true
     have=$(grep "^0000" "$WORK/run.log") || true
     if ! echo "$want" | grep -q "^00000000 00c0ffee" || [ "$have" != "$want" ]; then
       cat "$WORK/run.log"
@@ -1195,7 +1198,7 @@ EOF
     [ $failed = 0 ] || exit 1
 
     # What is in VRAM after fills, copies and writes is what the software renderer has there.
-    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1"; do
+    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1"; do
       set -- $case
       [ -f "$WORK/vram_ops.rom" ] || build_rom vram_ops
       mkdir -p "$WORK/bios-hw"

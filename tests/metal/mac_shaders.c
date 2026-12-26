@@ -486,14 +486,14 @@ int main(int argc, char **argv)
          if (is_batch)
          {
             id layout = MS_SEND((id)objc_getClass("MTLVertexDescriptor"), "vertexDescriptor");
-            MS_SET(MS_SEND_UINT(MS_SEND(layout, "layouts"), "objectAtIndexedSubscript:", 0), "setStride:", 32);
+            MS_SET(MS_SEND_UINT(MS_SEND(layout, "layouts"), "objectAtIndexedSubscript:", 0), "setStride:", 44);
             ms_attribute(layout, 0, 31, 0);       /* float4 */
-            ms_attribute(layout, 1, 9, 16);       /* uchar4Normalized */
+            ms_attribute(layout, 1, 30, 16);      /* float3 */
             if (textured)
             {
-               ms_attribute(layout, 2, 36, 24);   /* uint */
-               ms_attribute(layout, 3, 36, 20);
-               ms_attribute(layout, 4, 9, 28);
+               ms_attribute(layout, 2, 29, 32);   /* float2 */
+               ms_attribute(layout, 3, 36, 28);   /* uint */
+               ms_attribute(layout, 4, 9, 40);    /* uchar4Normalized */
             }
             MS_SET_ID(desc, "setVertexDescriptor:", layout);
          }

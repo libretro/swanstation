@@ -73,7 +73,7 @@ void main(
   in float4 a_pos : ATTR0,
   in float4 a_col0 : ATTR1,
 #if TEXTURED
-  in uint a_texcoord : ATTR2,
+  in float2 a_texcoord : ATTR2,
   in uint a_texpage : ATTR3,
   in float4 a_uv_limits : ATTR4,
 #endif
@@ -106,8 +106,7 @@ void main(
 
   v_col0 = a_col0;
 #if TEXTURED
-  v_tex0 = float2(float((a_texcoord & 0xFFFFu) * RESOLUTION_SCALE),
-                  float((a_texcoord >> 16) * RESOLUTION_SCALE));
+  v_tex0 = a_texcoord * float(RESOLUTION_SCALE);
 
   // base_x,base_y,palette_x,palette_y
   v_texpage.x = (a_texpage & 15u) * 64u * RESOLUTION_SCALE;

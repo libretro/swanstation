@@ -17,7 +17,7 @@
 layout(location = 0) in vec4 a_pos;
 layout(location = 1) in vec4 a_col0;
 #if defined(TEXTURED)
-layout(location = 2) in uint a_texcoord;
+layout(location = 2) in vec2 a_texcoord;
 layout(location = 3) in uint a_texpage;
 layout(location = 4) in vec4 a_uv_limits;
 #endif
@@ -64,8 +64,7 @@ void main()
   v_col0 = a_col0;
 
 #if defined(TEXTURED)
-  v_tex0 = vec2(float((a_texcoord & 0xFFFFu) * u_resolution_scale),
-                float((a_texcoord >> 16)     * u_resolution_scale));
+  v_tex0 = a_texcoord * float(u_resolution_scale);
 
   v_texpage.x = ( a_texpage        & 15u ) * 64u  * u_resolution_scale;
   v_texpage.y = ((a_texpage >>  4) &  1u ) * 256u * u_resolution_scale;

@@ -82,7 +82,7 @@ layout(constant_id = 0) const uint RESOLUTION_SCALE = 1u;
 layout(location = 0) in vec4 a_pos;
 layout(location = 1) in vec4 a_col0;
 #if defined(TEXTURED)
-layout(location = 2) in uint a_texcoord;
+layout(location = 2) in vec2 a_texcoord;
 layout(location = 3) in uint a_texpage;
 // a_uv_limits emitted unconditionally when TEXTURED. UV_LIMITS used
 // to gate this declaration, matching a separate attribute layout
@@ -152,13 +152,11 @@ void main()
   v_col0 = a_col0;
 
 #if defined(TEXTURED)
-  // Texture coordinates are packed into a single uint per vertex
-  // (lower 16 bits = U, upper 16 bits = V) and scaled by the upscale
-  // factor to address into the upscaled VRAM atlas.
-  v_tex0 = vec2(float((a_texcoord & 0xFFFFu) * RESOLUTION_SCALE),
-                float((a_texcoord >> 16)     * RESOLUTION_SCALE));
+  // Texture coordinates are scaled by the upscale factor to address into
+  // the upscaled VRAM atlas.
+  v_tex0 = a_texcoord * float(RESOLUTION_SCALE);
 
-  // a_texpage is similarly packed:
+  // a_texpage is packed:
   //   bits  0..3   page base X  (in 64-texel native units)
   //   bit   4      page base Y  (256-texel native unit, 0 or 1)
   //   bits 16..21  CLUT X       (in 16-texel native units)

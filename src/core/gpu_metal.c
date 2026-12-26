@@ -45,6 +45,7 @@ typedef unsigned long mtl_uint; /* NSUInteger */
 #define MTL_USAGE_SHADER_READ      1
 #define MTL_USAGE_RENDER_TARGET    4
 #define MTL_VERTEX_UCHAR4_NORM     9
+#define MTL_VERTEX_FLOAT2          29
 #define MTL_VERTEX_FLOAT3          30
 #define MTL_VERTEX_FLOAT4          31
 #define MTL_VERTEX_UINT            36
@@ -1044,9 +1045,9 @@ static id mtl_batch_layout(bool textured)
   mtl_attribute(desc, 1, MTL_VERTEX_FLOAT3, 16);
   if (textured)
   {
-    mtl_attribute(desc, 2, MTL_VERTEX_UINT, 32);
+    mtl_attribute(desc, 2, MTL_VERTEX_FLOAT2, 32);
     mtl_attribute(desc, 3, MTL_VERTEX_UINT, 28);
-    mtl_attribute(desc, 4, MTL_VERTEX_UCHAR4_NORM, 36);
+    mtl_attribute(desc, 4, MTL_VERTEX_UCHAR4_NORM, 40);
   }
   return desc;
 }

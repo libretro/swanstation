@@ -590,26 +590,26 @@ static void fix_flipped_quad(gpu_hw_vertex_t *v)
    const float   bcy      = v[2].y - v[1].y;
    const float   cax      = v[0].x - v[2].x;
    const float   cay      = v[0].y - v[2].y;
-   const float   dudx     = -aby * (float)v[2].u - bcy * (float)v[0].u - cay * (float)v[1].u;
-   const float   dvdx     = -aby * (float)v[2].v - bcy * (float)v[0].v - cay * (float)v[1].v;
-   const float   dudy     = abx * (float)v[2].u + bcx * (float)v[0].u + cax * (float)v[1].u;
-   const float   dvdy     = abx * (float)v[2].v + bcx * (float)v[0].v + cax * (float)v[1].v;
+   const float   dudx     = -aby * v[2].u - bcy * v[0].u - cay * v[1].u;
+   const float   dvdx     = -aby * v[2].v - bcy * v[0].v - cay * v[1].v;
+   const float   dudy     = abx * v[2].u + bcx * v[0].u + cax * v[1].u;
+   const float   dvdy     = abx * v[2].v + bcx * v[0].v + cax * v[1].v;
    const float   area     = bcx * cay - bcy * cax;
-   const int32_t uv_area  = (v[1].u - v[0].u) * (v[2].v - v[0].v) - (v[2].u - v[0].u) * (v[1].v - v[0].v);
+   const float   uv_area  = (v[1].u - v[0].u) * (v[2].v - v[0].v) - (v[2].u - v[0].u) * (v[1].v - v[0].v);
    float         scale;
    unsigned      i;
 
-   if (area == 0.0f || uv_area == 0 || v[0].w != v[1].w || v[0].w != v[2].w)
+   if (area == 0.0f || uv_area == 0.0f || v[0].w != v[1].w || v[0].w != v[2].w)
       return;
 
    scale = 1.0f / area;
 #define GOES_DOWN(along, across) ((along) * scale < 0.0f && (across) * scale == 0.0f)
    if (GOES_DOWN(dudx, dudy) || GOES_DOWN(dudy, dudx))
       for (i = 0; i < 4; i++)
-         v[i].u++;
+         v[i].u += 1.0f;
    if (GOES_DOWN(dvdx, dvdy) || GOES_DOWN(dvdy, dvdx))
       for (i = 0; i < 4; i++)
-         v[i].v++;
+         v[i].v += 1.0f;
 #undef GOES_DOWN
 }
 
@@ -618,16 +618,16 @@ static void fix_flipped_quad(gpu_hw_vertex_t *v)
 
 static void set_uv_limits(gpu_hw_vertex_t *vertices, uint32_t num_vertices)
 {
-   uint32_t min_u = vertices[0].u;
-   uint32_t min_v = vertices[0].v;
+   uint32_t min_u = (uint32_t)vertices[0].u;
+   uint32_t min_v = (uint32_t)vertices[0].v;
    uint32_t max_u = min_u;
    uint32_t max_v = min_v;
    uint32_t i;
 
    for (i = 1; i < num_vertices; i++)
    {
-      const uint32_t u = vertices[i].u;
-      const uint32_t v = vertices[i].v;
+      const uint32_t u = (uint32_t)vertices[i].u;
+      const uint32_t v = (uint32_t)vertices[i].v;
       min_u = MIN_OF(min_u, u);
       min_v = MIN_OF(min_v, v);
       max_u = MAX_OF(max_u, u);
@@ -655,18 +655,19 @@ static void set_uv_limits(gpu_hw_vertex_t *vertices, uint32_t num_vertices)
       (vertex)->g         = VERTEX_CHANNEL(vcolor, 8); \
       (vertex)->b         = VERTEX_CHANNEL(vcolor, 16); \
       (vertex)->texpage   = (vtexpage); \
-      (vertex)->u         = (uint16_t)(vu); \
-      (vertex)->v         = (uint16_t)(vv); \
+      (vertex)->u         = (float)(vu); \
+      (vertex)->v         = (float)(vv); \
       (vertex)->uv_limits = (vlimits); \
    } while (0)
 
-/* The console steps a color through a triangle in 1/4096ths, from its leftmost vertex and rounded towards 0 (see
- * calculate_deltas and draw_triangle in gpu_sw_backend.c), so elsewhere it is not quite what the vertices have. The
- * steps are a plane still: with what that is at each vertex the GPU comes to the same. Half of the smallest step on
- * top keeps its own rounding from mattering. Only for vertices on the console's pixels, which PGXP may move. */
-static void set_console_shading(gpu_hw_vertex_t *v, const uint32_t *colors)
+/* The console steps the color and the texel through a triangle in 1/4096ths, from its leftmost vertex and rounded
+ * towards 0 (see calculate_deltas and draw_triangle in gpu_sw_backend.c), so elsewhere they are not quite what the
+ * vertices have. The steps are a plane still: with what that is at each vertex the GPU comes to the same. Half of the
+ * smallest step on top keeps its own rounding from mattering. Only for vertices on the console's pixels, which PGXP
+ * may move. A quad's triangles each have their own. colors and texcoords are NULL to leave them alone. */
+static void set_console_steps(gpu_hw_vertex_t *v, const uint32_t *colors, const uint32_t *texcoords)
 {
-   int32_t  x[3], y[3], r[3], g[3], b[3];
+   int32_t  x[3], y[3], c0[3], c1[3], c2[3];
    int32_t  area;
    unsigned core, i;
 
@@ -676,9 +677,6 @@ static void set_console_shading(gpu_hw_vertex_t *v, const uint32_t *colors)
       y[i] = (int32_t)v[i].y;
       if (v[i].w != 1.0f || (float)x[i] != v[i].x || (float)y[i] != v[i].y)
          return;
-      r[i] = (int32_t)(colors[i] & 0xFFu);
-      g[i] = (int32_t)((colors[i] >> 8) & 0xFFu);
-      b[i] = (int32_t)((colors[i] >> 16) & 0xFFu);
    }
 #define CROSS(p, q) (((p[1] - p[0]) * (q[2] - q[1])) - ((p[2] - p[1]) * (q[1] - q[0])))
    area = CROSS(x, y);
@@ -688,21 +686,46 @@ static void set_console_shading(gpu_hw_vertex_t *v, const uint32_t *colors)
       core = (x[2] <= x[1]) ? 2u : 1u;
    else
       core = (x[2] < x[0]) ? 2u : 0u;
-#define SET_CHANNEL(channel) \
+/* The shaders round a color down, and a texel to the nearest, so for that the half the console starts with is there. */
+#define SET_MEMBER(member, from, start, scale) \
    do \
    { \
-      const int32_t along = (CROSS(channel, y) * 4096) / area; \
-      const int32_t down  = (CROSS(x, channel) * 4096) / area; \
+      const int32_t along = (CROSS(from, y) * 4096) / area; \
+      const int32_t down  = (CROSS(x, from) * 4096) / area; \
       for (i = 0; i < 3; i++) \
       { \
-         const int32_t value = channel[core] * 4096 + 2048 + along * (x[i] - x[core]) + down * (y[i] - y[core]); \
-         v[i].channel = ((float)value + 0.5f) * (1.0f / (4096.0f * 255.0f)); \
+         const int32_t value = from[core] * 4096 + (start) + along * (x[i] - x[core]) + down * (y[i] - y[core]); \
+         v[i].member = ((float)value + 0.5f) * (scale); \
       } \
    } while (0)
-   SET_CHANNEL(r);
-   SET_CHANNEL(g);
-   SET_CHANNEL(b);
-#undef SET_CHANNEL
+   if (colors)
+   {
+      for (i = 0; i < 3; i++)
+      {
+         c0[i] = (int32_t)(colors[i] & 0xFFu);
+         c1[i] = (int32_t)((colors[i] >> 8) & 0xFFu);
+         c2[i] = (int32_t)((colors[i] >> 16) & 0xFFu);
+      }
+      SET_MEMBER(r, c0, 2048, 1.0f / (4096.0f * 255.0f));
+      SET_MEMBER(g, c1, 2048, 1.0f / (4096.0f * 255.0f));
+      SET_MEMBER(b, c2, 2048, 1.0f / (4096.0f * 255.0f));
+   }
+   if (texcoords)
+   {
+      for (i = 0; i < 3; i++)
+      {
+         c0[i] = (int32_t)(texcoords[i] & 0xFFu);
+         c1[i] = (int32_t)(texcoords[i] >> 8);
+      }
+      SET_MEMBER(u, c0, 0, 1.0f / 4096.0f);
+      SET_MEMBER(v, c1, 0, 1.0f / 4096.0f);
+      /* No texel is off, so none has to be kept from being drawn (what the console's steps lose over the largest
+       * polygon is less than half a texel). */
+      if (g_settings.gpu_texture_filter == GPU_TEXTURE_FILTER_NEAREST)
+         for (i = 0; i < 3; i++)
+            v[i].uv_limits = 0xFFFF0000u;
+   }
+#undef SET_MEMBER
 #undef CROSS
 }
 
@@ -712,6 +735,7 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    const bool      shaded       = (rc & GPU_RC_SHADED) != 0;
    const bool      textured     = (rc & GPU_RC_TEXTURED) != 0;
    const bool      pgxp         = g_settings.gpu_pgxp_enable;
+   const bool      console_steps = (shaded || textured) && g_gpu_hw.resolution_scale == 1;
    const uint32_t  num_vertices = (rc & GPU_RC_QUAD) ? 4u : 3u;
    bool            valid_w      = g_settings.gpu_pgxp_texture_correction;
    gpu_hw_vertex_t vertices[4];
@@ -785,13 +809,16 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       g_gpu_hw.next_vertex[0] = vertices[a];
       g_gpu_hw.next_vertex[1] = vertices[b];
       g_gpu_hw.next_vertex[2] = vertices[c];
-      if (shaded && g_gpu_hw.resolution_scale == 1)
+      if (console_steps)
       {
-         uint32_t corners[3];
-         corners[0] = colors[a];
-         corners[1] = colors[b];
-         corners[2] = colors[c];
-         set_console_shading(g_gpu_hw.next_vertex, corners);
+         uint32_t corner_colors[3], corner_texcoords[3];
+         corner_colors[0]    = colors[a];
+         corner_colors[1]    = colors[b];
+         corner_colors[2]    = colors[c];
+         corner_texcoords[0] = texcoords[a];
+         corner_texcoords[1] = texcoords[b];
+         corner_texcoords[2] = texcoords[c];
+         set_console_steps(g_gpu_hw.next_vertex, shaded ? corner_colors : NULL, textured ? corner_texcoords : NULL);
       }
       g_gpu_hw.next_vertex   += 3;
    }

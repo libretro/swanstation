@@ -29,7 +29,11 @@
  *
  * Mode 7 draws shaded triangles and quads, dithered or not, whose colours the
  * console steps through in 1/4096ths. None is so thin, or so far from the
- * corner of VRAM, that a GPU's own precision counts. RAM[4 + 4 * n] is the checksum after 32 of them. */
+ * corner of VRAM, that a GPU's own precision counts. RAM[4 + 4 * n] is the
+ * checksum after 32 of them.
+ *
+ * Mode 8 draws the same ones textured, from every depth, raw or shaded, with
+ * the texture running any way. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -161,9 +165,19 @@ static void dithered_triangles(void)
   }
 }
 
-static void shaded_polygons(void)
+static void shaded_polygons(u32 textured)
 {
   u32 op, i, k;
+
+  if (textured)
+  {
+    /* a page of noise, whose texels are never 0, and a palette in it */
+    GP0(0xA0000000u);
+    GP0(XY(512, 0));
+    GP0(XY(256, 256));
+    for (i = 0; i < 256u * 256u / 2u; i++)
+      GP0((((rng() << 16) ^ rng()) & 0x7FFF7FFFu) | 0x00010001u);
+  }
 
   for (op = 0; op < NUM_OPS; op++)
   {
@@ -174,13 +188,23 @@ static void shaded_polygons(void)
       const u32 x = rng() & 127u, y = rng() & 127u;
       wait_status(0x04000000u);
       GP0(0xE1000400u | ((rng() & 1u) << 9));
-      GP0(0x30000000u | (quad << 27) | (rng() & 0xFFFFFFu));
+      GP0(0x30000000u | (quad << 27) | (textured ? 0x04000000u | ((rng() & 1u) << 24) : 0u) | (rng() & 0xFFFFFFu));
       for (k = 0; k < 3u + quad; k++)
       {
         const u32 corner = (k == 3u) ? 3u : (start ? 2u - k : k);
         if (k)
           GP0(rng() & 0xFFFFFFu);
         GP0(XY(x + ((corner & 1u) ? 120u : 0u) + (rng() & 63u), y + ((corner & 2u) ? 120u : 0u) + (rng() & 63u)));
+        if (textured)
+        {
+          /* the first has the palette, a row of the page, and the second the page and its depth */
+          u32 high = 0;
+          if (k == 0)
+            high = ((rng() & 255u) << 6) | (512u / 16u);
+          else if (k == 1)
+            high = ((rng() % 3u) << 7) | 8u;
+          GP0((high << 16) | (rng() & 0xFFFFu));
+        }
       }
     }
     RAM32(4u + op * 4u) = checksum();
@@ -247,7 +271,7 @@ void test_main(void)
     else if (param_mode == 6)
       lines();
     else
-      shaded_polygons();
+      shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;
     for (;;)
     {

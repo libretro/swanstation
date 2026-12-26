@@ -295,7 +295,7 @@ static bool create_vertex_shaders(void)
          "ATTR", 1, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(gpu_hw_vertex_t, r), D3D11_INPUT_PER_VERTEX_DATA, 0
       },
       {
-         "ATTR", 2, DXGI_FORMAT_R32_UINT, 0, offsetof(gpu_hw_vertex_t, u), D3D11_INPUT_PER_VERTEX_DATA, 0
+         "ATTR", 2, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(gpu_hw_vertex_t, u), D3D11_INPUT_PER_VERTEX_DATA, 0
       },
       {
          "ATTR", 3, DXGI_FORMAT_R32_UINT, 0, offsetof(gpu_hw_vertex_t, texpage), D3D11_INPUT_PER_VERTEX_DATA, 0

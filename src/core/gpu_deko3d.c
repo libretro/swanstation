@@ -686,12 +686,12 @@ static void dk3d_init_state(dk3d_context_t* ctx)
   attribs[1].size = DkVtxAttribSize_3x32;
   attribs[1].type = DkVtxAttribType_Float;
   attribs[2].offset = 32;
-  attribs[2].size = DkVtxAttribSize_1x32;
-  attribs[2].type = DkVtxAttribType_Uint;
+  attribs[2].size = DkVtxAttribSize_2x32;
+  attribs[2].type = DkVtxAttribType_Float;
   attribs[3].offset = 28;
   attribs[3].size = DkVtxAttribSize_1x32;
   attribs[3].type = DkVtxAttribType_Uint;
-  attribs[4].offset = 36;
+  attribs[4].offset = 40;
   attribs[4].size = DkVtxAttribSize_4x8;
   attribs[4].type = DkVtxAttribType_Unorm;
   dkCmdBufBindVtxAttribState(ctx->cmdbuf, attribs, 5);

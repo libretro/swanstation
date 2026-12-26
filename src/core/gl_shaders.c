@@ -106,8 +106,7 @@ static const char s_batch_vertex_main[] =
    "  v_pos = float4(pos_x * pos_w, pos_y * pos_w, pos_z * pos_w, pos_w);\n"
    "  v_col0 = a_col0;\n"
    "  #if TEXTURED\n"
-   "    v_tex0 = float2(float((a_texcoord & 0xFFFFu) * RESOLUTION_SCALE),\n"
-   "                    float((a_texcoord >> 16) * RESOLUTION_SCALE));\n"
+   "    v_tex0 = a_texcoord * float(RESOLUTION_SCALE);\n"
    "    v_texpage.x = (a_texpage & 15u) * 64u * RESOLUTION_SCALE;\n"
    "    v_texpage.y = ((a_texpage >> 4) & 1u) * 256u * RESOLUTION_SCALE;\n"
    "    v_texpage.z = ((a_texpage >> 16) & 63u) * 16u * RESOLUTION_SCALE;\n"
@@ -1157,7 +1156,7 @@ void gl_shader_batch_vertex(gl_shader_text_t *text, bool textured)
 {
    static const char *const attributes[5] =
    {
-      "in float4 a_pos;\n", "in float4 a_col0;\n", "in uint a_texcoord;\n", "in uint a_texpage;\n",
+      "in float4 a_pos;\n", "in float4 a_col0;\n", "in float2 a_texcoord;\n", "in uint a_texpage;\n",
       "in float4 a_uv_limits;\n"
    };
    const unsigned count = textured ? 5 : 2;
