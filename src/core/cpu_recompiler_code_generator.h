@@ -173,9 +173,11 @@ void cg_load_field(code_generator_t *cg, uint32_t to_reg, reg_size_t size, uint3
 void cg_store_field(code_generator_t *cg, uint32_t offset, jit_value_t value);
 /* 32 bits */
 void cg_add_to_field(code_generator_t *cg, uint32_t offset, uint32_t value);
-void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, const void *ptr);
+/* What is loaded from memory is extended to 32 bits. */
+void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, const void *ptr);
 void cg_store_global(code_generator_t *cg, void *ptr, jit_value_t value);
 
+/* What the cache has is right after that. */
 void cg_flush_interpreter_load_delay(code_generator_t *cg);
 void cg_move_next_interpreter_load_delay(code_generator_t *cg);
 void cg_cancel_interpreter_load_delay(code_generator_t *cg, cpu_reg_t reg);
@@ -185,15 +187,15 @@ void cg_stall_until_gte_complete(code_generator_t *cg);
 
 #ifdef WITH_MMAP_FASTMEM
 /* address is one in RAM. */
-void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, uint32_t address);
+void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, uint32_t address);
 #endif
 /* Expect the access to be to RAM, or to the scratchpad, and call the core if not. The address and the result are in
  * registers. */
 void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address, reg_size_t size,
-      jit_value_t *result, bool scratchpad);
+      bool sign_extend, jit_value_t *result, bool scratchpad);
 void cg_store_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address,
       reg_size_t size, jit_value_t value, bool scratchpad);
-/* Call it. in_far_code if that is what is being written. */
+/* Call it. What was loaded is not extended. in_far_code if that is what is being written. */
 void cg_load_memory_slow(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address, reg_size_t size,
       jit_value_t *result, bool in_far_code);
 void cg_store_memory_slow(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address,

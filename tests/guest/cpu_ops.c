@@ -17,7 +17,9 @@
  *   7  all of it
  *   8  isolating the cache in code that does not use memory, and code that
  *      writes over itself, in delay slots as well
- *   9  coprocessor 0's breakpoint on an instruction: it is raised before the
+ *   9  branches on registers that a load just before them or their delay slot
+ *      changes, which they do not see
+ *  10  coprocessor 0's breakpoint on an instruction: it is raised before the
  *      instruction, which then runs once */
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -28,7 +30,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define MEM32(a) (*(volatile u32*)(a))
 #define RAM32(a) MEM32(0xA0000000u + (a))
 
-#define NUM_CASES 10
+#define NUM_CASES 11
 #define PROGRAMS 220
 #define LENGTH 48
 #define NOINLINE __attribute__((noinline))
@@ -396,6 +398,37 @@ static NOINLINE u32 case_changes(u32 address)
   return sum;
 }
 
+static NOINLINE u32 case_compared(u32 address)
+{
+  static const u32 branches[6] = {I_TYPE(4, 4, 5, 2), I_TYPE(5, 4, 5, 2), I_TYPE(6, 4, 0, 2),
+                                  I_TYPE(7, 4, 0, 2), I_TYPE(1, 4, 0, 2), I_TYPE(1, 4, 1, 2)};
+  static const int values[5][3] = {{5, 5, 6}, {5, 6, 5}, {6, 5, 5}, {-3, 0, 4}, {1, 1, -1}};
+  u32 i, j, sum = 0;
+  for (i = 0; i < 6u * 7u; i++, address += 0x40u)
+  {
+    /* 1 and 2 change one of them in the delay slot, 3 and 4 load it before, 5 and 6 in the delay slot
+     * of a jump to the branch */
+    const u32 how = i / 6u;
+    const u32 reg = (how & 1u) ? 4u : 5u;
+    u32 (*const run)(u32, u32, u32) = (u32(*)(u32, u32, u32))(0x80000000u | address);
+    RAM32(address)       = I_TYPE(15, 0, 8, 0xA000);
+    RAM32(address + 4u)  = I_TYPE(9, 0, 2, 1);
+    RAM32(address + 8u)  = (how >= 5u) ? I_TYPE(4, 0, 0, 1) : 0;
+    RAM32(address + 12u) = (how >= 3u) ? I_TYPE(35, 8, reg, DATA) : 0;
+    RAM32(address + 16u) = branches[i % 6u];
+    RAM32(address + 20u) = (how == 1u || how == 2u) ? I_TYPE(9, 6, reg, 0) : 0;
+    RAM32(address + 24u) = I_TYPE(9, 2, 2, 0x10);
+    RAM32(address + 28u) = R_TYPE(8, 31, 0, 0, 0);
+    RAM32(address + 32u) = R_TYPE(33, 2, 4, 2, 0);
+    for (j = 0; j < 5u; j++)
+    {
+      RAM32(DATA) = (u32)values[j][2];
+      sum         = sum * 0x1000193u + run((u32)values[j][0], (u32)values[j][1], (u32)values[j][2]);
+    }
+  }
+  return sum;
+}
+
 /* A loop whose instructions each add something else to v0, with the breakpoint on one of them. */
 static NOINLINE u32 case_breakpoint(u32 address)
 {
@@ -443,7 +476,8 @@ void test_main(void)
   for (i = 0; i < 8u; i++)
     RAM32(0x100u + i * 4u) = case_programs(i, seed + i * 0x01000193u, &code);
   RAM32(0x100u + 8u * 4u) = case_changes(code);
-  RAM32(0x100u + 9u * 4u) = case_breakpoint(code + 0x400u);
+  RAM32(0x100u + 9u * 4u) = case_compared(code + 0x800u);
+  RAM32(0x100u + 10u * 4u) = case_breakpoint(code + 0x400u);
   RAM32(0) = 0xC0FFEE;
   for (;;)
     ;

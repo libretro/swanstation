@@ -1266,12 +1266,14 @@ void cpu_execute(void)
 
 bool cpu_interpret_instruction(void)
 {
+   g_state.exception_raised = false;
    execute_instruction(PGXP_MODE_DISABLED, false);
    return g_state.exception_raised;
 }
 
 bool cpu_interpret_instruction_pgxp(void)
 {
+   g_state.exception_raised = false;
    execute_instruction(PGXP_MODE_MEMORY, false);
    return g_state.exception_raised;
 }

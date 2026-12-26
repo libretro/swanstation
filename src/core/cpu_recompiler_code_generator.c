@@ -146,51 +146,76 @@ static void call_pgxp2(code_generator_t *cg, uintptr_t function, const cpu_block
 
 /* --- operations on values, which give a scratch value or a constant --- */
 
-static jit_value_t copy_value(code_generator_t *cg, jit_value_t value)
+/* dest is the guest's register that the result is for, or CPU_REG_COUNT. If the value that the operation is done to is
+ * what the cache has for it, nothing needs that afterwards, and the result is given in its place. regcache_write() is
+ * to be next then. */
+static bool is_in_register_of(const code_generator_t *cg, jit_value_t value, cpu_reg_t dest)
 {
-   const jit_value_t res = regcache_allocate_scratch(cg, REG_SIZE_32);
+   const jit_value_t *cache = &cg->regcache.state.guest_reg_state[dest];
+   return dest != CPU_REG_COUNT && VALUE_IS_IN_HOST_REG(value) && VALUE_IS_IN_HOST_REG(*cache)
+      && cache->host_reg == value.host_reg;
+}
+
+static jit_value_t copy_value(code_generator_t *cg, jit_value_t value, cpu_reg_t dest)
+{
+   jit_value_t res;
+   if (is_in_register_of(cg, value, dest))
+      return value_view(value, REG_SIZE_32);
+   res = regcache_allocate_scratch(cg, REG_SIZE_32);
    cg_copy(cg, res.host_reg, value);
    return res;
 }
 
 /* Allocates the result, and says where the left side is for an instruction that needs it in a register. */
-static jit_value_t begin_operation(code_generator_t *cg, jit_value_t lhs, uint32_t *lhs_reg)
+static jit_value_t begin_operation(code_generator_t *cg, jit_value_t lhs, cpu_reg_t dest, uint32_t *lhs_reg)
 {
    jit_value_t res;
    if (VALUE_IS_IN_HOST_REG(lhs))
    {
-      res      = regcache_allocate_scratch(cg, REG_SIZE_32);
+      res      = is_in_register_of(cg, lhs, dest) ? value_view(lhs, REG_SIZE_32)
+         : regcache_allocate_scratch(cg, REG_SIZE_32);
       *lhs_reg = lhs.host_reg;
    }
    else
    {
-      res      = copy_value(cg, lhs);
+      res      = copy_value(cg, lhs, CPU_REG_COUNT);
       *lhs_reg = res.host_reg;
    }
    return res;
 }
 
-static jit_value_t add_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, bool set_flags)
+/* For operations that do not care which side is which: a constant goes to the right, what can be replaced to the left. */
+static void order_values(const code_generator_t *cg, jit_value_t *lhs, jit_value_t *rhs, cpu_reg_t dest)
+{
+   if (VALUE_IS_CONSTANT(*lhs) || (!VALUE_IS_CONSTANT(*rhs) && is_in_register_of(cg, *rhs, dest)))
+   {
+      const jit_value_t temp = *lhs;
+      *lhs = *rhs;
+      *rhs = temp;
+   }
+}
+
+/* dest has to be CPU_REG_COUNT for one that may raise an exception. */
+static jit_value_t add_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, cpu_reg_t dest, bool set_flags)
 {
    uint32_t lhs_reg;
    jit_value_t res;
 
+   order_values(cg, &lhs, &rhs, dest);
    if (!set_flags)
    {
       if (VALUE_IS_CONSTANT(lhs) && VALUE_IS_CONSTANT(rhs))
          return value_constant32(lhs.constant_value + rhs.constant_value);
-      if (VALUE_IS(lhs, 0))
-         return copy_value(cg, rhs);
       if (VALUE_IS(rhs, 0))
-         return copy_value(cg, lhs);
+         return copy_value(cg, lhs, dest);
    }
 
-   res = begin_operation(cg, lhs, &lhs_reg);
+   res = begin_operation(cg, lhs, dest, &lhs_reg);
    cg_add(cg, res.host_reg, lhs_reg, rhs, set_flags);
    return res;
 }
 
-static jit_value_t sub_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, bool set_flags)
+static jit_value_t sub_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, cpu_reg_t dest, bool set_flags)
 {
    uint32_t lhs_reg;
    jit_value_t res;
@@ -200,16 +225,16 @@ static jit_value_t sub_values(code_generator_t *cg, jit_value_t lhs, jit_value_t
       if (VALUE_IS_CONSTANT(lhs) && VALUE_IS_CONSTANT(rhs))
          return value_constant32(lhs.constant_value - rhs.constant_value);
       if (VALUE_IS(rhs, 0))
-         return copy_value(cg, lhs);
+         return copy_value(cg, lhs, dest);
    }
 
-   res = begin_operation(cg, lhs, &lhs_reg);
+   res = begin_operation(cg, lhs, dest, &lhs_reg);
    cg_sub(cg, res.host_reg, lhs_reg, rhs, set_flags);
    return res;
 }
 
 static jit_value_t shift_value(code_generator_t *cg, jit_shift_t op, jit_value_t value, jit_value_t amount,
-      bool assume_amount_masked)
+      cpu_reg_t dest, bool assume_amount_masked)
 {
    uint32_t value_reg;
    jit_value_t res;
@@ -229,58 +254,57 @@ static jit_value_t shift_value(code_generator_t *cg, jit_shift_t op, jit_value_t
       }
    }
    if (VALUE_IS(amount, 0))
-      return copy_value(cg, value);
+      return copy_value(cg, value, dest);
 
-   res = begin_operation(cg, value, &value_reg);
+   res = begin_operation(cg, value, dest, &value_reg);
    cg_shift(cg, op, res.host_reg, value_reg, amount, assume_amount_masked);
    return res;
 }
 
-static jit_value_t and_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs)
+static jit_value_t and_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, cpu_reg_t dest)
 {
    uint32_t lhs_reg;
    jit_value_t res;
 
+   order_values(cg, &lhs, &rhs, dest);
    if (VALUE_IS_CONSTANT(lhs) && VALUE_IS_CONSTANT(rhs))
       return value_constant32(lhs.constant_value & rhs.constant_value);
-   if (VALUE_IS(lhs, 0) || VALUE_IS(rhs, 0))
+   if (VALUE_IS(rhs, 0))
       return value_constant32(0);
 
-   res = begin_operation(cg, lhs, &lhs_reg);
+   res = begin_operation(cg, lhs, dest, &lhs_reg);
    cg_and(cg, res.host_reg, lhs_reg, rhs);
    return res;
 }
 
-static jit_value_t or_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs)
+static jit_value_t or_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, cpu_reg_t dest)
 {
    uint32_t lhs_reg;
    jit_value_t res;
 
+   order_values(cg, &lhs, &rhs, dest);
    if (VALUE_IS_CONSTANT(lhs) && VALUE_IS_CONSTANT(rhs))
       return value_constant32(lhs.constant_value | rhs.constant_value);
-   if (VALUE_IS(lhs, 0))
-      return copy_value(cg, rhs);
    if (VALUE_IS(rhs, 0))
-      return copy_value(cg, lhs);
+      return copy_value(cg, lhs, dest);
 
-   res = begin_operation(cg, lhs, &lhs_reg);
+   res = begin_operation(cg, lhs, dest, &lhs_reg);
    cg_or(cg, res.host_reg, lhs_reg, rhs);
    return res;
 }
 
-static jit_value_t xor_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs)
+static jit_value_t xor_values(code_generator_t *cg, jit_value_t lhs, jit_value_t rhs, cpu_reg_t dest)
 {
    uint32_t lhs_reg;
    jit_value_t res;
 
+   order_values(cg, &lhs, &rhs, dest);
    if (VALUE_IS_CONSTANT(lhs) && VALUE_IS_CONSTANT(rhs))
       return value_constant32(lhs.constant_value ^ rhs.constant_value);
-   if (VALUE_IS(lhs, 0))
-      return copy_value(cg, rhs);
    if (VALUE_IS(rhs, 0))
-      return copy_value(cg, lhs);
+      return copy_value(cg, lhs, dest);
 
-   res = begin_operation(cg, lhs, &lhs_reg);
+   res = begin_operation(cg, lhs, dest, &lhs_reg);
    cg_xor(cg, res.host_reg, lhs_reg, rhs);
    return res;
 }
@@ -497,6 +521,31 @@ void cg_add_pending_cycles(code_generator_t *cg, bool commit)
    }
 }
 
+/* At the end of a block, which needs to know what they come to. */
+static jit_value_t add_and_get_pending_cycles(code_generator_t *cg)
+{
+   jit_value_t ticks;
+
+   if (cg->gte_done_cycle > cg->delayed_cycles_add)
+   {
+      cg_add_pending_cycles(cg, true);
+      ticks = regcache_allocate_scratch(cg, REG_SIZE_32);
+      cg_load_field(cg, ticks.host_reg, REG_SIZE_32, STATE_OFFSET(pending_ticks));
+      return ticks;
+   }
+
+   ticks = regcache_allocate_scratch(cg, REG_SIZE_32);
+   cg_load_field(cg, ticks.host_reg, REG_SIZE_32, STATE_OFFSET(pending_ticks));
+   if (cg->delayed_cycles_add > 0)
+   {
+      cg_add(cg, ticks.host_reg, ticks.host_reg, value_constant32(cg->delayed_cycles_add), false);
+      cg_store_field(cg, STATE_OFFSET(pending_ticks), ticks);
+   }
+   cg->gte_done_cycle     = 0;
+   cg->delayed_cycles_add = 0;
+   return ticks;
+}
+
 static void stall_until_gte_complete(code_generator_t *cg)
 {
    if (cg->gte_busy_cycles_dirty)
@@ -530,8 +579,6 @@ static void block_prologue(code_generator_t *cg)
 {
    speculative_initialize(cg);
 
-   cg_store_field(cg, STATE_OFFSET(exception_raised), value_constant8(0));
-
    if (cg->block->uncached_fetch_ticks > 0 || cg->block->icache_line_count > 0)
       cg_check_and_update_icache(cg);
 
@@ -547,7 +594,6 @@ static void block_epilogue(code_generator_t *cg)
 {
    regcache_flush_all(cg, true, true);
    regcache_write_load_delay_to_cpu(cg);
-   cg_add_pending_cycles(cg, true);
 }
 
 /* sync if the instruction needs the CPU's state as it is. */
@@ -589,9 +635,7 @@ static void instruction_epilogue(code_generator_t *cg)
 
    if (cg->load_delay_dirty)
    {
-      /* What is in the cache may be of the register that it goes to. */
       cg_flush_interpreter_load_delay(cg);
-      regcache_invalidate_not_dirty(cg);
       cg->load_delay_dirty = false;
    }
 
@@ -747,9 +791,9 @@ static fastmem_use_t get_fastmem_use(const code_generator_t *cg, jit_value_t add
    return FASTMEM_USE_NONE;
 }
 
-/* Gives a scratch value of that size. */
+/* Gives a scratch value, extended to 32 bits. */
 static jit_value_t load_memory(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address,
-      speculative_value_t address_spec, reg_size_t size)
+      speculative_value_t address_spec, reg_size_t size, bool sign_extend)
 {
    jit_value_t result;
    fastmem_use_t use;
@@ -762,15 +806,15 @@ static jit_value_t load_memory(code_generator_t *cg, const cpu_block_instruction
             (size == REG_SIZE_16) ? MEMORY_ACCESS_SIZE_HALFWORD : MEMORY_ACCESS_SIZE_WORD, &read_ticks);
       if (ptr)
       {
-         result = regcache_allocate_scratch(cg, size);
+         result = regcache_allocate_scratch(cg, REG_SIZE_32);
 #ifdef WITH_MMAP_FASTMEM
          /* Its mirrors are not all mapped. */
          if (g_settings.cpu_fastmem_mode == CPU_FASTMEM_MODE_MMAP && SETTINGS_USING_FASTMEM()
                && BUS_IS_RAM_ADDRESS(constant_address))
-            cg_load_ram(cg, result.host_reg, size, constant_address & g_ram_mask);
+            cg_load_ram(cg, result.host_reg, size, sign_extend, constant_address & g_ram_mask);
          else
 #endif
-            cg_load_global(cg, result.host_reg, size, ptr);
+            cg_load_global(cg, result.host_reg, size, sign_extend, ptr);
          cg->delayed_cycles_add += read_ticks;
          return result;
       }
@@ -780,15 +824,17 @@ static jit_value_t load_memory(code_generator_t *cg, const cpu_block_instruction
    result = regcache_allocate_scratch(cg, g_settings.cpu_recompiler_memory_exceptions ? HOST_POINTER_SIZE : REG_SIZE_32);
    use    = get_fastmem_use(cg, address, address_spec);
    if (use != FASTMEM_USE_NONE)
-      cg_load_memory_fast(cg, cbi, address, size, &result, use == FASTMEM_USE_SCRATCHPAD);
+      cg_load_memory_fast(cg, cbi, address, size, sign_extend, &result, use == FASTMEM_USE_SCRATCHPAD);
    else
    {
       cg_add_pending_cycles(cg, true);
       regcache_flush_caller_saved(cg);
       cg_load_memory_slow(cg, cbi, address, size, &result, false);
+      if (size != REG_SIZE_32)
+         cg_extend(cg, result.host_reg, result.host_reg, size, sign_extend);
    }
 
-   result.size = size;
+   result.size = REG_SIZE_32;
    return result;
 }
 
@@ -819,10 +865,14 @@ static void store_memory(code_generator_t *cg, const cpu_block_instruction_t *cb
 }
 
 /* rs + sext(imm) */
-static jit_value_t calculate_address(code_generator_t *cg, const cpu_block_instruction_t *cbi)
+/* rs + sext(imm). Without an offset it is what the cache has for rs, which a call does not leave alone, unless a copy is
+ * asked for: that is for something that needs it after the access. */
+static jit_value_t calculate_address(code_generator_t *cg, const cpu_block_instruction_t *cbi, bool copy)
 {
-   return add_values(cg, regcache_read(cg, cbi->instruction.i.rs),
-         value_constant32(CPU_INSTRUCTION_IMM_SEXT32(cbi->instruction)), false);
+   const jit_value_t base = regcache_read(cg, cbi->instruction.i.rs);
+   if (!copy && cbi->instruction.i.imm == 0)
+      return value_view(base, REG_SIZE_32);
+   return add_values(cg, base, value_constant32(CPU_INSTRUCTION_IMM_SEXT32(cbi->instruction)), CPU_REG_COUNT, false);
 }
 
 /* --- instructions --- */
@@ -928,15 +978,15 @@ static void compile_bitwise(code_generator_t *cg, const cpu_block_instruction_t 
    switch (op)
    {
       case BITWISE_AND:
-         result          = and_values(cg, lhs, rhs);
+         result          = and_values(cg, lhs, rhs, dest);
          lhs_spec.value &= rhs_spec.value;
          break;
       case BITWISE_XOR:
-         result          = xor_values(cg, lhs, rhs);
+         result          = xor_values(cg, lhs, rhs, dest);
          lhs_spec.value ^= rhs_spec.value;
          break;
       default:
-         result          = or_values(cg, lhs, rhs);
+         result          = or_values(cg, lhs, rhs, dest);
          lhs_spec.value |= rhs_spec.value;
          if (op == BITWISE_NOR)
          {
@@ -1012,7 +1062,7 @@ static void compile_shift(code_generator_t *cg, const cpu_block_instruction_t *c
          call_pgxp1(cg, pgxp_function, cbi, rt);
    }
 
-   result = shift_value(cg, op, rt, amount, false);
+   result = shift_value(cg, op, rt, amount, cbi->instruction.r.rd, false);
    spec.valid = (spec.valid && amount_spec.valid);
    amount_spec.value &= 0x1Fu;
    switch (op)
@@ -1063,15 +1113,10 @@ static void compile_load(code_generator_t *cg, const cpu_block_instruction_t *cb
 
    instruction_prologue(cg, cbi, false);
 
-   address      = calculate_address(cg, cbi);
+   address      = calculate_address(cg, cbi, g_settings.gpu_pgxp_enable);
    address_spec = speculative_address(cg, cbi);
 
-   result = load_memory(cg, cbi, address, address_spec, size);
-   if (size != REG_SIZE_32)
-   {
-      cg_extend(cg, result.host_reg, result.host_reg, size, sign_extend);
-      result.size = REG_SIZE_32;
-   }
+   result = load_memory(cg, cbi, address, address_spec, size, sign_extend);
    if (g_settings.gpu_pgxp_enable)
       call_pgxp2(cg, pgxp_function, cbi, result, address);
    value_release(cg, &address);
@@ -1106,7 +1151,7 @@ static void compile_store(code_generator_t *cg, const cpu_block_instruction_t *c
 
    instruction_prologue(cg, cbi, false);
 
-   address      = calculate_address(cg, cbi);
+   address      = calculate_address(cg, cbi, false);
    value        = regcache_read(cg, cbi->instruction.i.rt);
    address_spec = speculative_address(cg, cbi);
 
@@ -1139,8 +1184,8 @@ static void compile_store(code_generator_t *cg, const cpu_block_instruction_t *c
 /* The amount of bits an unaligned access is off by. */
 static jit_value_t calculate_unaligned_shift(code_generator_t *cg, jit_value_t address)
 {
-   jit_value_t offset = and_values(cg, address, value_constant32(3));
-   const jit_value_t shift = shift_value(cg, JIT_SHIFT_LEFT, offset, value_constant32(3), true);
+   jit_value_t offset = and_values(cg, address, value_constant32(3), CPU_REG_COUNT);
+   const jit_value_t shift = shift_value(cg, JIT_SHIFT_LEFT, offset, value_constant32(3), CPU_REG_COUNT, true);
    value_release(cg, &offset);
    return shift;
 }
@@ -1154,10 +1199,10 @@ static void compile_load_left_right(code_generator_t *cg, const cpu_block_instru
 
    instruction_prologue(cg, cbi, false);
 
-   address      = calculate_address(cg, cbi);
+   address      = calculate_address(cg, cbi, true);
    address_spec = speculative_address(cg, cbi);
    shift        = calculate_unaligned_shift(cg, address);
-   replace_value(cg, &address, and_values(cg, address, value_constant32(~(uint32_t)3)));
+   replace_value(cg, &address, and_values(cg, address, value_constant32(~(uint32_t)3), CPU_REG_COUNT));
 
    /* There is no load delay between the two halves of an unaligned load. */
    if (rt == cg->regcache.state.load_delay_register)
@@ -1168,7 +1213,6 @@ static void compile_load_left_right(code_generator_t *cg, const cpu_block_instru
       {
          /* The other half may be in the block before this one. */
          cg_flush_interpreter_load_delay(cg);
-         regcache_invalidate(cg, rt);
          cg->load_delay_dirty = false;
       }
       value = regcache_read(cg, rt);
@@ -1176,25 +1220,25 @@ static void compile_load_left_right(code_generator_t *cg, const cpu_block_instru
 
    if (left)
    {
-      kept = shift_value(cg, JIT_SHIFT_RIGHT, value_constant32(0x00FFFFFF), shift, true);
+      kept = shift_value(cg, JIT_SHIFT_RIGHT, value_constant32(0x00FFFFFF), shift, CPU_REG_COUNT, true);
       if (VALUE_IS_CONSTANT(kept))
-         kept = and_values(cg, value, kept);
+         kept = and_values(cg, value, kept, CPU_REG_COUNT);
       else
          cg_and(cg, kept.host_reg, kept.host_reg, value);
-      replace_value(cg, &shift, sub_values(cg, value_constant32(24), shift, false));
+      replace_value(cg, &shift, sub_values(cg, value_constant32(24), shift, CPU_REG_COUNT, false));
    }
    else
    {
-      jit_value_t kept_shift = sub_values(cg, value_constant32(24), shift, false);
-      kept = shift_value(cg, JIT_SHIFT_LEFT, value_constant32(0xFFFFFF00u), kept_shift, true);
+      jit_value_t kept_shift = sub_values(cg, value_constant32(24), shift, CPU_REG_COUNT, false);
+      kept = shift_value(cg, JIT_SHIFT_LEFT, value_constant32(0xFFFFFF00u), kept_shift, CPU_REG_COUNT, true);
       value_release(cg, &kept_shift);
       if (VALUE_IS_CONSTANT(kept))
-         kept = and_values(cg, value, kept);
+         kept = and_values(cg, value, kept, CPU_REG_COUNT);
       else
          cg_and(cg, kept.host_reg, kept.host_reg, value);
    }
 
-   mem = load_memory(cg, cbi, address, address_spec, REG_SIZE_32);
+   mem = load_memory(cg, cbi, address, address_spec, REG_SIZE_32, false);
    cg_shift(cg, left ? JIT_SHIFT_LEFT : JIT_SHIFT_RIGHT, mem.host_reg, mem.host_reg, shift, true);
    cg_or(cg, mem.host_reg, mem.host_reg, kept);
    value_release(cg, &shift);
@@ -1217,39 +1261,39 @@ static void compile_store_left_right(code_generator_t *cg, const cpu_block_instr
 
    instruction_prologue(cg, cbi, false);
 
-   address      = calculate_address(cg, cbi);
+   address      = calculate_address(cg, cbi, true);
    address_spec = speculative_address(cg, cbi);
    speculative_store(cg, address_spec, REG_SIZE_32, speculative_none());
 
    /* 32-bit ARM has seven registers to allocate, and in a delay slot the branch holds on to two of them. So at any
     * time this needs five at most, the guest's included. */
-   aligned_address = and_values(cg, address, value_constant32(~(uint32_t)3));
-   mem             = load_memory(cg, cbi, aligned_address, address_spec, REG_SIZE_32);
+   aligned_address = and_values(cg, address, value_constant32(~(uint32_t)3), CPU_REG_COUNT);
+   mem             = load_memory(cg, cbi, aligned_address, address_spec, REG_SIZE_32, false);
    value_release(cg, &aligned_address);
 
    shift = calculate_unaligned_shift(cg, address);
    if (left)
    {
-      mask = shift_value(cg, JIT_SHIFT_LEFT, value_constant32(0xFFFFFF00u), shift, true);
+      mask = shift_value(cg, JIT_SHIFT_LEFT, value_constant32(0xFFFFFF00u), shift, CPU_REG_COUNT, true);
       cg_and(cg, mem.host_reg, mem.host_reg, mask);
       value_release(cg, &mask);
-      replace_value(cg, &shift, sub_values(cg, value_constant32(24), shift, false));
+      replace_value(cg, &shift, sub_values(cg, value_constant32(24), shift, CPU_REG_COUNT, false));
    }
    else
    {
-      inverse_shift = sub_values(cg, value_constant32(24), shift, false);
-      mask          = shift_value(cg, JIT_SHIFT_RIGHT, value_constant32(0x00FFFFFF), inverse_shift, true);
+      inverse_shift = sub_values(cg, value_constant32(24), shift, CPU_REG_COUNT, false);
+      mask          = shift_value(cg, JIT_SHIFT_RIGHT, value_constant32(0x00FFFFFF), inverse_shift, CPU_REG_COUNT, true);
       value_release(cg, &inverse_shift);
       cg_and(cg, mem.host_reg, mem.host_reg, mask);
       value_release(cg, &mask);
    }
 
-   value = shift_value(cg, left ? JIT_SHIFT_RIGHT : JIT_SHIFT_LEFT, regcache_read(cg, cbi->instruction.i.rt), shift, true);
+   value = shift_value(cg, left ? JIT_SHIFT_RIGHT : JIT_SHIFT_LEFT, regcache_read(cg, cbi->instruction.i.rt), shift, CPU_REG_COUNT, true);
    cg_or(cg, mem.host_reg, mem.host_reg, value);
    value_release(cg, &value);
    value_release(cg, &shift);
 
-   replace_value(cg, &address, and_values(cg, address, value_constant32(~(uint32_t)3)));
+   replace_value(cg, &address, and_values(cg, address, value_constant32(~(uint32_t)3), CPU_REG_COUNT));
    store_memory(cg, cbi, address, address_spec, REG_SIZE_32, mem);
    if (g_settings.gpu_pgxp_enable)
       call_pgxp2(cg, HOST_FUNCTION(pgxp_cpu_sw), cbi, mem, address);
@@ -1338,7 +1382,7 @@ static void compile_add(code_generator_t *cg, const cpu_block_instruction_t *cbi
          call_pgxp2(cg, HOST_FUNCTION(pgxp_cpu_add), cbi, lhs, rhs);
    }
 
-   result = add_values(cg, lhs, rhs, check_overflow);
+   result = add_values(cg, lhs, rhs, check_overflow ? CPU_REG_COUNT : dest, check_overflow);
    if (check_overflow)
       exception_exit_on_overflow(cg, cbi);
 
@@ -1364,7 +1408,7 @@ static void compile_subtract(code_generator_t *cg, const cpu_block_instruction_t
    if (SETTINGS_USING_PGXP_CPU_MODE())
       call_pgxp2(cg, HOST_FUNCTION(pgxp_cpu_sub), cbi, lhs, rhs);
 
-   result = sub_values(cg, lhs, rhs, check_overflow);
+   result = sub_values(cg, lhs, rhs, check_overflow ? CPU_REG_COUNT : cbi->instruction.r.rd, check_overflow);
    if (check_overflow)
       exception_exit_on_overflow(cg, cbi);
 
@@ -1582,17 +1626,98 @@ static void jump_to_linked_block(code_generator_t *cg, jit_value_t pending_ticks
    cg_switch_to_near_code(cg);
 }
 
-/* Takes lhs, which a condition other than COND_ALWAYS is about. lr_reg is the register to link to, or CPU_REG_COUNT.
- * branch_target is not a scratch value. */
+static void take_register(code_generator_t *cg, jit_value_t *value)
+{
+   regcache_allocate_reg(cg, value->host_reg);
+   value->flags = VALUE_VALID | VALUE_IN_HOST_REG | VALUE_SCRATCH;
+}
+
+/* Whether a register is certain to be the same after an instruction. */
+static bool leaves_register_alone(cpu_instruction_t instruction, cpu_reg_t reg)
+{
+   switch (instruction.op)
+   {
+      case CPU_OP_ADDI:
+      case CPU_OP_ADDIU:
+      case CPU_OP_SLTI:
+      case CPU_OP_SLTIU:
+      case CPU_OP_ANDI:
+      case CPU_OP_ORI:
+      case CPU_OP_XORI:
+      case CPU_OP_LUI:
+         return instruction.i.rt != reg;
+
+      /* What they load arrives later. */
+      case CPU_OP_LB:
+      case CPU_OP_LBU:
+      case CPU_OP_LH:
+      case CPU_OP_LHU:
+      case CPU_OP_LW:
+      case CPU_OP_LWL:
+      case CPU_OP_LWR:
+      case CPU_OP_SB:
+      case CPU_OP_SH:
+      case CPU_OP_SW:
+      case CPU_OP_SWL:
+      case CPU_OP_SWR:
+         return true;
+
+      case CPU_OP_FUNCT:
+         switch (instruction.r.funct)
+         {
+            case CPU_FUNCT_SLL:
+            case CPU_FUNCT_SRL:
+            case CPU_FUNCT_SRA:
+            case CPU_FUNCT_SLLV:
+            case CPU_FUNCT_SRLV:
+            case CPU_FUNCT_SRAV:
+            case CPU_FUNCT_MFHI:
+            case CPU_FUNCT_MFLO:
+            case CPU_FUNCT_ADD:
+            case CPU_FUNCT_ADDU:
+            case CPU_FUNCT_SUB:
+            case CPU_FUNCT_SUBU:
+            case CPU_FUNCT_AND:
+            case CPU_FUNCT_OR:
+            case CPU_FUNCT_XOR:
+            case CPU_FUNCT_NOR:
+            case CPU_FUNCT_SLT:
+            case CPU_FUNCT_SLTU:
+               return instruction.r.rd != reg;
+            default:
+               return false;
+         }
+
+      default:
+         return false;
+   }
+}
+
+/* Whether the registers of a branch can be compared after its delay slot, right before the jump that depends on it,
+ * so that nothing has to remember what came out. */
+static bool can_compare_late(const code_generator_t *cg, const cpu_block_instruction_t *cbi, cpu_reg_t rs, cpu_reg_t rt)
+{
+   const cpu_reg_t loaded = cg->regcache.state.load_delay_register;
+   return cbi->is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking && rs != CPU_REG_ZERO
+      && !cg->load_delay_dirty && loaded != rs && loaded != rt
+      && leaves_register_alone(cbi[1].instruction, rs)
+      && (rt == CPU_REG_ZERO || leaves_register_alone(cbi[1].instruction, rt));
+}
+
+/* A condition other than COND_ALWAYS is about lhs, which this takes, and rhs. If lhs is nothing they are rs and rt, for
+ * which can_compare_late() is true. lr_reg is the register to link to, or CPU_REG_COUNT. branch_target is not a scratch
+ * value. */
 static void compile_branch_to(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_cond_t condition,
-      jit_value_t lhs, jit_value_t rhs, cpu_reg_t lr_reg, jit_value_t branch_target)
+      cpu_reg_t rs, cpu_reg_t rt, jit_value_t lhs, jit_value_t rhs, cpu_reg_t lr_reg, jit_value_t branch_target)
 {
    const bool conditional = (condition != COND_ALWAYS);
    const bool link_block  = (cbi->is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking);
+   const bool late        = (conditional && !VALUE_IS_VALID(lhs));
    const bool link        = (lr_reg != CPU_REG_COUNT && lr_reg != CPU_REG_ZERO);
    jit_label_t branch_not_taken     = JIT_LABEL_INIT;
    jit_label_t return_to_dispatcher = JIT_LABEL_INIT;
-   jit_value_t next_pc              = value_constant32(cg->pc + CPU_INSTRUCTION_SIZE);
+   const jit_value_t next_pc        = value_constant32(cg->pc + CPU_INSTRUCTION_SIZE);
+   jit_value_t new_pc               = value_none();
    jit_value_t take_branch          = value_none();
    jit_value_t pending_ticks, downcount;
 
@@ -1600,20 +1725,19 @@ static void compile_branch_to(code_generator_t *cg, const cpu_block_instruction_
    if (link)
       regcache_flush(cg, lr_reg, false, true);
 
-   if (conditional)
+   if (conditional && !link_block)
    {
-      next_pc = copy_value(cg, next_pc);
-      if (link_block)
-      {
-         take_branch = regcache_allocate_scratch(cg, REG_SIZE_32);
-         if (COND_IS_OF_ONE_VALUE(condition))
-            cg_test(cg, lhs.host_reg, value_view(lhs, REG_SIZE_32));
-         else
-            cg_cmp(cg, lhs.host_reg, rhs);
-         cg_set_condition(cg, take_branch.host_reg, condition);
-      }
+      new_pc = copy_value(cg, next_pc, CPU_REG_COUNT);
+      cg_compare_and_branch_if(cg, condition, true, lhs.host_reg, rhs, &branch_not_taken);
+   }
+   else if (conditional && !late)
+   {
+      take_branch = regcache_allocate_scratch(cg, REG_SIZE_32);
+      if (COND_IS_OF_ONE_VALUE(condition))
+         cg_test(cg, lhs.host_reg, value_view(lhs, REG_SIZE_32));
       else
-         cg_compare_and_branch_if(cg, condition, true, lhs.host_reg, rhs, &branch_not_taken);
+         cg_cmp(cg, lhs.host_reg, rhs);
+      cg_set_condition(cg, take_branch.host_reg, condition);
    }
    value_release(cg, &lhs);
 
@@ -1656,10 +1780,10 @@ static void compile_branch_to(code_generator_t *cg, const cpu_block_instruction_
    {
       if (conditional)
       {
-         cg_copy(cg, next_pc.host_reg, branch_target);
+         cg_copy(cg, new_pc.host_reg, branch_target);
          cg_bind_label(cg, &branch_not_taken);
-         write_new_pc(cg, next_pc, true);
-         value_release(cg, &next_pc);
+         write_new_pc(cg, new_pc, true);
+         value_release(cg, &new_pc);
       }
       else
          write_new_pc(cg, branch_target, true);
@@ -1676,21 +1800,34 @@ static void compile_branch_to(code_generator_t *cg, const cpu_block_instruction_
    if (cpu_instruction_flags(cg->current_instruction->instruction) & CPU_INSTRUCTION_EXIT_BLOCK)
    {
       value_release(cg, &take_branch);
-      value_release(cg, &next_pc);
       return;
    }
 
+   if (late)
+   {
+      lhs = regcache_read_host(cg, rs);
+      rhs = regcache_read(cg, rt);
+   }
    block_epilogue(cg);
    cg->block_linked = true;
+   if (late)
+   {
+      /* They are not in the cache any more, but still in their registers. */
+      take_register(cg, &lhs);
+      if (VALUE_IS_IN_HOST_REG(rhs) && rhs.host_reg != lhs.host_reg)
+         take_register(cg, &rhs);
+   }
 
-   pending_ticks = regcache_allocate_scratch(cg, REG_SIZE_32);
+   pending_ticks = add_and_get_pending_cycles(cg);
    downcount     = regcache_allocate_scratch(cg, REG_SIZE_32);
-   cg_load_field(cg, pending_ticks.host_reg, REG_SIZE_32, STATE_OFFSET(pending_ticks));
    cg_load_field(cg, downcount.host_reg, REG_SIZE_32, STATE_OFFSET(downcount));
 
    if (conditional)
    {
-      cg_branch_if_bit_clear(cg, take_branch.host_reg, 0, &branch_not_taken);
+      if (late)
+         cg_compare_and_branch_if(cg, condition, true, lhs.host_reg, rhs, &branch_not_taken);
+      else
+         cg_branch_if_bit_clear(cg, take_branch.host_reg, 0, &branch_not_taken);
       regcache_push_state(cg);
       write_new_pc(cg, branch_target, false);
       jump_to_linked_block(cg, pending_ticks, downcount, &return_to_dispatcher);
@@ -1709,14 +1846,19 @@ static void compile_branch_to(code_generator_t *cg, const cpu_block_instruction_
    value_release(cg, &downcount);
    value_release(cg, &pending_ticks);
    value_release(cg, &take_branch);
-   value_release(cg, &next_pc);
+   value_release(cg, &rhs);
+   value_release(cg, &lhs);
 }
 
 static void compile_branch(code_generator_t *cg, const cpu_block_instruction_t *cbi)
 {
-   const cpu_reg_t rs = cbi->instruction.i.rs;
-   const cpu_reg_t rt = cbi->instruction.i.rt;
-   jit_value_t branch_target, lhs, rhs;
+   cpu_reg_t rs         = cbi->instruction.i.rs;
+   cpu_reg_t rt         = cbi->instruction.i.rt;
+   cpu_reg_t lr_reg     = CPU_REG_COUNT;
+   jit_cond_t condition = COND_ALWAYS;
+   jit_value_t lhs      = value_none();
+   jit_value_t rhs      = value_none();
+   jit_value_t branch_target;
 
    instruction_prologue(cg, cbi, false);
 
@@ -1727,44 +1869,45 @@ static void compile_branch(code_generator_t *cg, const cpu_block_instruction_t *
       case CPU_OP_J:
       case CPU_OP_JAL:
          branch_target = value_constant32((cg->pc & 0xF0000000u) | (cbi->instruction.j.target << 2));
-         compile_branch_to(cg, cbi, COND_ALWAYS, value_none(), value_none(),
-               (cbi->instruction.op == CPU_OP_JAL) ? CPU_REG_RA : CPU_REG_COUNT, branch_target);
+         if (cbi->instruction.op == CPU_OP_JAL)
+            lr_reg = CPU_REG_RA;
          break;
 
       case CPU_OP_BEQ:
       case CPU_OP_BNE:
-         if (cbi->instruction.op == CPU_OP_BEQ && rs == CPU_REG_ZERO && rt == CPU_REG_ZERO)
+         if (rs == CPU_REG_ZERO)
          {
-            compile_branch_to(cg, cbi, COND_ALWAYS, value_none(), value_none(), CPU_REG_COUNT, branch_target);
-            break;
+            rs = rt;
+            rt = CPU_REG_ZERO;
          }
-         lhs = regcache_read_host(cg, rs);
-         rhs = regcache_read(cg, rt);
-         compile_branch_to(cg, cbi, (cbi->instruction.op == CPU_OP_BEQ) ? COND_EQUAL : COND_NOT_EQUAL, lhs, rhs,
-               CPU_REG_COUNT, branch_target);
+         if (cbi->instruction.op == CPU_OP_BNE)
+            condition = COND_NOT_EQUAL;
+         else if (rs != CPU_REG_ZERO)
+            condition = COND_EQUAL;
          break;
 
       case CPU_OP_BGTZ:
       case CPU_OP_BLEZ:
-         lhs = regcache_read_host(cg, rs);
-         compile_branch_to(cg, cbi, (cbi->instruction.op == CPU_OP_BGTZ) ? COND_GREATER : COND_LESS_EQUAL, lhs,
-               value_constant32(0), CPU_REG_COUNT, branch_target);
+         condition = (cbi->instruction.op == CPU_OP_BGTZ) ? COND_GREATER : COND_LESS_EQUAL;
+         rt        = CPU_REG_ZERO;
          break;
 
       case CPU_OP_B:
       {
          const bool bgez = (rt & 1u) != 0;
-         const jit_cond_t condition = (bgez && rs == CPU_REG_ZERO) ? COND_ALWAYS :
-            (bgez ? COND_POSITIVE_OR_ZERO : COND_NEGATIVE);
+         const bool link = (rt & 0x1Eu) == 0x10u;
 
-         /* It may be ra, which is linked to whether the branch is taken or not. */
-         lhs = (condition != COND_ALWAYS) ? regcache_read_scratch(cg, rs) : value_none();
-         if ((rt & 0x1Eu) == 0x10u)
+         if (!bgez || rs != CPU_REG_ZERO)
+            condition = bgez ? COND_POSITIVE_OR_ZERO : COND_NEGATIVE;
+         rt = CPU_REG_ZERO;
+         if (link)
          {
+            /* It may be ra, which is linked to whether the branch is taken or not. */
+            if (condition != COND_ALWAYS)
+               lhs = regcache_read_scratch(cg, rs);
             cg_cancel_interpreter_load_delay(cg, CPU_REG_RA);
             regcache_write(cg, CPU_REG_RA, value_constant32(cg->pc + CPU_INSTRUCTION_SIZE));
          }
-         compile_branch_to(cg, cbi, condition, lhs, value_view(lhs, REG_SIZE_32), CPU_REG_COUNT, branch_target);
          break;
       }
 
@@ -1773,18 +1916,25 @@ static void compile_branch(code_generator_t *cg, const cpu_block_instruction_t *
          {
             case CPU_FUNCT_JR:
             case CPU_FUNCT_JALR:
-               compile_branch_to(cg, cbi, COND_ALWAYS, value_none(), value_none(),
-                     (cbi->instruction.r.funct == CPU_FUNCT_JALR) ? cbi->instruction.r.rd : CPU_REG_COUNT,
-                     regcache_read(cg, rs));
+               branch_target = regcache_read(cg, rs);
+               if (cbi->instruction.r.funct == CPU_FUNCT_JALR)
+                  lr_reg = cbi->instruction.r.rd;
                break;
             default:
                exception_exit(cg, cbi,
                      (cbi->instruction.r.funct == CPU_FUNCT_SYSCALL) ? CPU_EXCEPTION_SYSCALL : CPU_EXCEPTION_BP);
                instruction_epilogue(cg);
-               break;
+               return;
          }
          break;
    }
+
+   if (condition != COND_ALWAYS && !VALUE_IS_VALID(lhs) && !can_compare_late(cg, cbi, rs, rt))
+   {
+      lhs = regcache_read_host(cg, rs);
+      rhs = regcache_read(cg, rt);
+   }
+   compile_branch_to(cg, cbi, condition, rs, rt, lhs, rhs, lr_reg, branch_target);
 }
 
 static void compile_lui(code_generator_t *cg, const cpu_block_instruction_t *cbi)
@@ -1928,7 +2078,7 @@ static void compile_mtc0(code_generator_t *cg, const cpu_block_instruction_t *cb
    new_value = value;
    if (write_mask != 0xFFFFFFFFu)
    {
-      new_value = and_values(cg, value, value_constant32(write_mask));
+      new_value = and_values(cg, value, value_constant32(write_mask), CPU_REG_COUNT);
       old_value = regcache_allocate_scratch(cg, REG_SIZE_32);
       cg_load_field(cg, old_value.host_reg, REG_SIZE_32, offset);
       cg_and(cg, old_value.host_reg, old_value.host_reg, value_constant32(~write_mask));
@@ -2134,10 +2284,10 @@ static void compile_cop2(code_generator_t *cg, const cpu_block_instruction_t *cb
    {
       const speculative_value_t address_spec = speculative_address(cg, cbi);
       reg     = cbi->instruction.i.rt;
-      address = calculate_address(cg, cbi);
+      address = calculate_address(cg, cbi, g_settings.gpu_pgxp_enable);
       if (cbi->instruction.op == CPU_OP_LWC2)
       {
-         value = load_memory(cg, cbi, address, address_spec, REG_SIZE_32);
+         value = load_memory(cg, cbi, address, address_spec, REG_SIZE_32, false);
          write_gte_register(cg, reg, value);
          if (g_settings.gpu_pgxp_enable)
             call_pgxp2(cg, HOST_FUNCTION(pgxp_cpu_lwc2), cbi, value, address);
@@ -2368,6 +2518,7 @@ bool code_generator_compile_block(code_generator_t *cg, cpu_code_block_t *block)
          write_new_pc(cg, value_constant32(cg->pc), true);
 
       block_epilogue(cg);
+      cg_add_pending_cycles(cg, true);
       cg_end_block(cg, true);
    }
 

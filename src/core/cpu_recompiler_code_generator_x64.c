@@ -364,9 +364,18 @@ static void store_to(code_generator_t *cg, x64_mem_t mem, jit_value_t value)
       x64_mov_mr(cg->emit, value.size, mem, value.host_reg);
 }
 
+/* Always all of the register, which would wait for what was in it before otherwise. */
+static void load_from(code_generator_t *cg, uint32_t to_reg, x64_mem_t mem, reg_size_t size, bool sign_extend)
+{
+   if (size < REG_SIZE_32)
+      x64_movx_rm(cg->emit, to_reg, mem, size, sign_extend);
+   else
+      x64_mov_rm(cg->emit, size, to_reg, mem);
+}
+
 void cg_load_field(code_generator_t *cg, uint32_t to_reg, reg_size_t size, uint32_t offset)
 {
-   x64_mov_rm(cg->emit, size, to_reg, x64_mem_base(RCPUPTR, (int32_t)offset));
+   load_from(cg, to_reg, x64_mem_base(RCPUPTR, (int32_t)offset), size, false);
 }
 
 void cg_store_field(code_generator_t *cg, uint32_t offset, jit_value_t value)
@@ -392,9 +401,9 @@ static x64_mem_t global_mem(code_generator_t *cg, const void *ptr)
    return x64_mem_base(RARG1, 0);
 }
 
-void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, const void *ptr)
+void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, const void *ptr)
 {
-   x64_mov_rm(cg->emit, size, to_reg, global_mem(cg, ptr));
+   load_from(cg, to_reg, global_mem(cg, ptr), size, sign_extend);
 }
 
 void cg_store_global(code_generator_t *cg, void *ptr, jit_value_t value)
@@ -413,10 +422,10 @@ static void load_global_address(code_generator_t *cg, uint32_t to_reg, uintptr_t
 /* --- memory --- */
 
 #ifdef WITH_MMAP_FASTMEM
-void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, uint32_t address)
+void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, uint32_t address)
 {
    /* which fits in a displacement */
-   x64_mov_rm(cg->emit, size, to_reg, x64_mem_base(RMEMBASEPTR, (int32_t)address));
+   load_from(cg, to_reg, x64_mem_base(RMEMBASEPTR, (int32_t)address), size, sign_extend);
 }
 #endif
 
@@ -436,17 +445,16 @@ static void lookup_fastmem_table(code_generator_t *cg, uint32_t address_reg, boo
  * a store, if the cache is isolated. */
 static void lookup_scratchpad(code_generator_t *cg, uint32_t address_reg, bool store)
 {
-   x64_mov_rr(cg->emit, REG_SIZE_32, RARG1, address_reg);
-   x64_alu_ri(cg->emit, X64_AND, REG_SIZE_32, RARG1, (int32_t)(0x7FFFFFFFu & CPU_DCACHE_LOCATION_MASK));
-   x64_alu_ri(cg->emit, X64_CMP, REG_SIZE_32, RARG1, (int32_t)CPU_DCACHE_LOCATION);
-   x64_jcc(cg->emit, X64_CC_NE, cg_far_code_pointer(cg));
+   /* The upper bit is for a segment. */
+   x64_lea(cg->emit, REG_SIZE_32, RARG1, x64_mem_base(address_reg, -(int32_t)CPU_DCACHE_LOCATION));
+   x64_alu_ri(cg->emit, X64_AND, REG_SIZE_32, RARG1, 0x7FFFFFFF);
+   x64_alu_ri(cg->emit, X64_CMP, REG_SIZE_32, RARG1, CPU_DCACHE_OFFSET_MASK + 1);
+   x64_jcc(cg->emit, X64_CC_AE, cg_far_code_pointer(cg));
    if (store)
    {
       x64_test_mi(cg->emit, REG_SIZE_32, STATE_MEM(cop0_regs.sr.bits), 1u << 16);
       x64_jcc(cg->emit, X64_CC_NE, cg_far_code_pointer(cg));
    }
-   x64_mov_rr(cg->emit, REG_SIZE_32, RARG1, address_reg);
-   x64_alu_ri(cg->emit, X64_AND, REG_SIZE_32, RARG1, (int32_t)CPU_DCACHE_OFFSET_MASK);
 }
 
 /* Where the access goes. With the MMU of the host nothing has to be looked up, but it may fault. */
@@ -482,13 +490,13 @@ static void end_fast_access(code_generator_t *cg, uint8_t *host_pc)
 }
 
 void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address, reg_size_t size,
-      jit_value_t *result, bool scratchpad)
+      bool sign_extend, jit_value_t *result, bool scratchpad)
 {
    bool may_fault;
    const x64_mem_t mem = get_fast_mem(cg, address.host_reg, false, scratchpad, &may_fault);
    uint8_t *host_pc    = cg_near_code_pointer(cg);
 
-   x64_mov_rm(cg->emit, size, result->host_reg, mem);
+   load_from(cg, result->host_reg, mem, size, sign_extend);
    if (may_fault)
       end_fast_access(cg, host_pc);
 
@@ -498,6 +506,8 @@ void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cb
    if (!scratchpad)
       cg->delayed_cycles_add += RAM_READ_TICKS;
    cg_load_memory_slow(cg, cbi, address, size, result, true);
+   if (size != REG_SIZE_32)
+      cg_extend(cg, result->host_reg, result->host_reg, size, sign_extend);
    cg_add_to_field(cg, STATE_OFFSET(pending_ticks), (uint32_t)-cg->delayed_cycles_add);
    x64_jmp(cg->emit, cg_near_code_pointer(cg));
    cg_switch_to_near_code(cg);
@@ -634,12 +644,13 @@ void cg_flush_interpreter_load_delay(code_generator_t *cg)
    jit_label_t skip_flush = JIT_LABEL_INIT;
    jit_emitter_t *e       = cg->emit;
 
-   x64_movx_rm(e, X64_RAX, STATE_MEM(load_delay_reg), REG_SIZE_8, false);
-   x64_alu_ri(e, X64_CMP, REG_SIZE_32, X64_RAX, CPU_REG_COUNT);
+   x64_alu_mi(e, X64_CMP, REG_SIZE_8, STATE_MEM(load_delay_reg), CPU_REG_COUNT);
    x64_jcc_label(e, X64_CC_E, &skip_flush);
+   x64_movx_rm(e, X64_RAX, STATE_MEM(load_delay_reg), REG_SIZE_8, false);
    x64_mov_rm(e, REG_SIZE_32, X64_RCX, STATE_MEM(load_delay_value));
    x64_mov_mr(e, REG_SIZE_32, x64_mem_index(RCPUPTR, X64_RAX, 2, (int32_t)CPU_STATE_GPR_OFFSET(0)), X64_RCX);
    x64_mov_mi(e, REG_SIZE_8, STATE_MEM(load_delay_reg), CPU_REG_COUNT);
+   regcache_reload_not_dirty(cg);
    x64_bind(e, &skip_flush);
 }
 

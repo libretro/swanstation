@@ -329,7 +329,9 @@ static size_t audio_batch_cb(const int16_t* d, size_t f)
 }
 static void audio_cb(int16_t l, int16_t r)
 {
-  const int16_t frame[2] = {l, r};
+  int16_t frame[2];
+  frame[0] = l;
+  frame[1] = r;
   audio_batch_cb(frame, 1);
 }
 /* Port 1 holds L1 + R1 + L3 + R3, the analog combo the core uses with no option set, while this is set. */
@@ -1134,7 +1136,8 @@ int main(int argc, char** argv)
 
   if (getenv("RAMDUMP"))
   {
-    unsigned long offset = 0, count = 1, k;
+    /* either can be hexadecimal */
+    long offset = 0, count = 1, k;
     const unsigned char* ram =
       (const unsigned char*)((fn_memory_data_t)lookup(h, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM);
     if (sscanf(getenv("RAMDUMP"), "%li:%li", &offset, &count) < 1 || !ram)

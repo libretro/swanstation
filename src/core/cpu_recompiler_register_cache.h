@@ -146,7 +146,8 @@ void regcache_flush_all(struct code_generator *cg, bool invalidate, bool clear_d
 /* Those that a call would have to save, which are not in the cache after that. */
 void regcache_flush_caller_saved(struct code_generator *cg);
 void regcache_invalidate(struct code_generator *cg, cpu_reg_t reg);
-void regcache_invalidate_not_dirty(struct code_generator *cg);
+/* For code that does not always run and has written one of the registers that a load can go to. */
+void regcache_reload_not_dirty(struct code_generator *cg);
 
 RETRO_END_DECLS
 

@@ -528,12 +528,17 @@ void regcache_invalidate(code_generator_t *cg, cpu_reg_t reg)
    *cache = value_none();
 }
 
-void regcache_invalidate_not_dirty(code_generator_t *cg)
+void regcache_reload_not_dirty(code_generator_t *cg)
 {
    uint32_t reg;
-   for (reg = 0; reg < CPU_REG_COUNT; reg++)
+   for (reg = CPU_REG_ZERO + 1; reg < CPU_REG_HI; reg++)
    {
-      if (!VALUE_IS_DIRTY(cg->regcache.state.guest_reg_state[reg]))
+      const jit_value_t *cache = &cg->regcache.state.guest_reg_state[reg];
+      if (!VALUE_IS_VALID(*cache) || VALUE_IS_DIRTY(*cache))
+         continue;
+      if (VALUE_IS_IN_HOST_REG(*cache))
+         cg_load_field(cg, cache->host_reg, REG_SIZE_32, CPU_STATE_GPR_OFFSET(reg));
+      else
          regcache_invalidate(cg, (cpu_reg_t)reg);
    }
 }

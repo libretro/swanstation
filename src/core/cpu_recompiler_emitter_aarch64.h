@@ -276,6 +276,27 @@ static void a64_load_store_index(jit_emitter_t *e, bool load, reg_size_t size, u
          | (rn << 5) | rt);
 }
 
+/* The same for loads that may extend the sign to 32 bits. */
+static void a64_load_extend(jit_emitter_t *e, reg_size_t size, bool sign_extend, uint32_t rt, uint32_t rn, uint32_t offset)
+{
+   if (!sign_extend || size >= REG_SIZE_32)
+   {
+      a64_load_store(e, true, size, rt, rn, offset);
+      return;
+   }
+   if (offset & ((1u << size) - 1u))
+      e->failed = true;
+   a64_word(e, 0x39C00000u | ((uint32_t)size << 30) | (a64_field(e, offset >> size, 12) << 10) | (rn << 5) | rt);
+}
+
+static void a64_load_extend_index(jit_emitter_t *e, reg_size_t size, bool sign_extend, uint32_t rt, uint32_t rn, uint32_t rm)
+{
+   if (!sign_extend || size >= REG_SIZE_32)
+      a64_load_store_index(e, true, size, rt, rn, rm, false);
+   else
+      a64_word(e, 0x38E04800u | ((uint32_t)size << 30) | (rm << 16) | (rn << 5) | rt);
+}
+
 static void a64_load_store_pair(jit_emitter_t *e, bool load, bool is_64, uint32_t rt, uint32_t rt2, uint32_t rn, uint32_t offset)
 {
    const uint32_t scale = is_64 ? 3 : 2;

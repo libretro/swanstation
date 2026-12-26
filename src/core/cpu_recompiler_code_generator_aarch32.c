@@ -1,3 +1,8 @@
+#if defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+
 #include "common/jit_code_buffer.h"
 
 #include "bus.h"
@@ -205,9 +210,37 @@ void cg_mul(code_generator_t *cg, uint32_t to_reg_hi, uint32_t to_reg_lo, jit_va
    a32_mull(cg->emit, signed_multiply, to_reg_lo, to_reg_hi, lhs_reg, rhs_reg);
 }
 
+/* ARMv7-A does not have to have instructions for it. */
+#if defined(__ARM_ARCH_EXT_IDIV__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 8)
+#define has_divide() true
+#elif defined(__linux__)
+#define has_divide() ((getauxval(AT_HWCAP) & HWCAP_IDIVA) != 0)
+#else
+#define has_divide() false
+#endif
+
+/* The quotient in the lower half, and the remainder. It is not by zero, and there is no overflow. */
+static uint64_t divide_signed(int32_t num, int32_t denom)
+{
+   return (uint32_t)(num / denom) | ((uint64_t)(uint32_t)(num % denom) << 32);
+}
+
+static uint64_t divide_unsigned(uint32_t num, uint32_t denom)
+{
+   return (num / denom) | ((uint64_t)(num % denom) << 32);
+}
+
 void cg_div(code_generator_t *cg, uint32_t to_reg_quotient, uint32_t to_reg_remainder, uint32_t num, uint32_t denom,
       bool signed_divide)
 {
+   if (!has_divide())
+   {
+      cg_call2(cg, NULL, signed_divide ? HOST_FUNCTION(divide_signed) : HOST_FUNCTION(divide_unsigned),
+            value_host_reg(num, REG_SIZE_32), value_host_reg(denom, REG_SIZE_32));
+      cg_copy(cg, to_reg_quotient, value_host_reg(RRETURN, REG_SIZE_32));
+      cg_copy(cg, to_reg_remainder, value_host_reg(RRETURN_HI, REG_SIZE_32));
+      return;
+   }
    a32_div(cg->emit, signed_divide, to_reg_quotient, num, denom);
    a32_mls(cg->emit, to_reg_remainder, to_reg_quotient, denom, num);
 }
@@ -356,10 +389,12 @@ void cg_add_to_field(code_generator_t *cg, uint32_t offset, uint32_t value)
    cg_store_field(cg, offset, value_host_reg(RARG1, REG_SIZE_32));
 }
 
-void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, const void *ptr)
+void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, const void *ptr)
 {
    a32_mov_imm(cg->emit, RSCRATCH, (uintptr_t)ptr);
    a32_load_store(cg->emit, true, size, to_reg, RSCRATCH, 0);
+   if (sign_extend && size != REG_SIZE_32)
+      a32_extend(cg->emit, true, size, to_reg, to_reg);
 }
 
 void cg_store_global(code_generator_t *cg, void *ptr, jit_value_t value)
@@ -446,7 +481,7 @@ static void end_slow_access(code_generator_t *cg, bool load_base_in_register, bo
 }
 
 void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address, reg_size_t size,
-      jit_value_t *result, bool scratchpad)
+      bool sign_extend, jit_value_t *result, bool scratchpad)
 {
    bool load_base_in_register, store_base_in_register;
 
@@ -454,7 +489,10 @@ void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cb
       lookup_scratchpad(cg, address.host_reg, false);
    else
       lookup_fastmem_table(cg, address.host_reg, false);
-   a32_load_store_index(cg->emit, true, size, result->host_reg, RARG1, scratchpad ? RARG2 : address.host_reg, 0);
+   if (sign_extend && size != REG_SIZE_32)
+      a32_load_sign_extended(cg->emit, size, result->host_reg, RARG1, scratchpad ? RARG2 : address.host_reg);
+   else
+      a32_load_store_index(cg->emit, true, size, result->host_reg, RARG1, scratchpad ? RARG2 : address.host_reg, 0);
 
    /* The core counts the ticks of the access itself, so those of this one are taken off again after it. */
    load_base_in_register  = cg->fastmem_load_base_in_register;
@@ -464,6 +502,8 @@ void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cb
    if (!scratchpad)
       cg->delayed_cycles_add += RAM_READ_TICKS;
    cg_load_memory_slow(cg, cbi, address, size, result, true);
+   if (size != REG_SIZE_32)
+      cg_extend(cg, result->host_reg, result->host_reg, size, sign_extend);
    end_slow_access(cg, load_base_in_register, store_base_in_register);
 }
 
@@ -588,6 +628,7 @@ void cg_flush_interpreter_load_delay(code_generator_t *cg)
    cg_add(cg, RSCRATCH, RCPUPTR, value_constant32(CPU_STATE_GPR_OFFSET(0)), false);
    a32_load_store_index(e, false, REG_SIZE_32, RARG2, RSCRATCH, RARG1, 2);
    cg_store_field(cg, STATE_OFFSET(load_delay_reg), value_constant8(CPU_REG_COUNT));
+   regcache_reload_not_dirty(cg);
    a32_bind(e, &skip_flush);
 }
 
@@ -702,7 +743,7 @@ void cg_bind_label(code_generator_t *cg, jit_label_t *label)
 /* to_reg <- the downcount of the next event */
 static void load_event_downcount(code_generator_t *cg, uint32_t to_reg)
 {
-   cg_load_global(cg, to_reg, REG_SIZE_32, &g_timing_events_head);
+   cg_load_global(cg, to_reg, REG_SIZE_32, false, &g_timing_events_head);
    a32_load_store(cg->emit, true, REG_SIZE_32, to_reg, to_reg, (uint32_t)offsetof(timing_event_t, downcount));
 }
 

@@ -195,6 +195,11 @@ static void a32_load_store_index(jit_emitter_t *e, bool load, reg_size_t size, u
       a32_word(e, 0x07800000u | bits | ((size == REG_SIZE_8) ? 0x00400000u : 0u) | (shift << 7));
 }
 
+static void a32_load_sign_extended(jit_emitter_t *e, reg_size_t size, uint32_t rt, uint32_t rn, uint32_t rm)
+{
+   a32_word(e, 0x019000D0u | ((size == REG_SIZE_16) ? 0x20u : 0u) | (rn << 16) | (rt << 12) | rm);
+}
+
 /* --- jumps --- */
 
 #define A32_B  0x0A000000u

@@ -79,6 +79,9 @@
 #   bitlayout                         every bit-field of the CPU, GTE and timer registers set alone, against
 #                                     the mask it has on the console; build it with -DMSB_FIRST for
 #                                     a big-endian host (CC and RUN choose the compiler and runner)
+#   c89                               every source in src that is for the machine CC compiles for, read as
+#                                     strict C89: what MSVC would not take is an error. The core is
+#                                     not run. MinGW's CC looks at the Direct3D renderers too
 #   image                             a PNG (RGBA and palette), a BMP, a run-length TGA and a JPEG
 #                                     decoded with the decoders texture replacements are loaded
 #                                     with, against the texels each must give
@@ -213,7 +216,7 @@ run_golden()
     [ "${UPDATE_EXPECTED:-0}" = 1 ]
 }
 
-build_frontend
+[ "$SUITE" = c89 ] || build_frontend
 
 # The hardware renderer against the software one, on a driver that draws on the CPU:
 # run_hardware OpenGL|Vulkan|D3D11|D3D12 gl|gles|vulkan|d3d11|d3d12
@@ -686,12 +689,12 @@ case "$SUITE" in
 
   cpu)
     # The recompiler leaves out the breakpoints of the last case.
-    for m in Interpreter:10 CachedInterpreter:10 Recompiler:9; do
+    for m in Interpreter:11 CachedInterpreter:11 Recompiler:10; do
       echo "cpu: ${m%%:*}"
       FE_CPU=${m%%:*} run_golden cpu_ops 1200 200 "${m#*:}"
     done
     echo "cpu: changing modes"
-    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 9
+    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 10
     ;;
 
   cheats)
@@ -782,6 +785,34 @@ case "$SUITE" in
       exit 1
     fi
     cat "$WORK/run.log"
+    ;;
+
+  c89)
+    src="$TESTS/../src"
+    skip='metal|deko3d'
+    case $("$CC" -dumpmachine) in
+      x86_64*mingw*) skip="$skip|_aarch" ;;
+      x86_64*)       skip="$skip|_aarch|d3d" ;;
+      aarch64*)      skip="$skip|_x64|_aarch32|d3d" ;;
+      arm*)          skip="$skip|_x64|_aarch64|d3d" ;;
+      *)             echo "c89: nothing is known about $("$CC" -dumpmachine)"; exit 1 ;;
+    esac
+    printf '%s\n' '#define GIT_VERSION ""' '#define GIT_HASH ""' '#define BUILD_DATE ""' > "$WORK/version.h"
+    count=0
+    failed=0
+    for f in $(find "$src" -name '*.c' | grep -vE "$skip" | sort); do
+      count=$((count + 1))
+      # _GNU_SOURCE is for functions of the system, not for the language.
+      if ! "$CC" ${FRONTEND_CFLAGS:-} -std=c89 -fsyntax-only -Werror=declaration-after-statement -Werror=vla \
+        -Werror=implicit -D_GNU_SOURCE -D__LIBRETRO__ -DWITH_RECOMPILER -DWITH_MMAP_FASTMEM -DUSE_D3D12 -I"$src" -I"$WORK" \
+        -isystem "$TESTS/../dep/libretro-common/include" -isystem "$TESTS/../dep/vulkan-headers/include" \
+        -I"$TESTS/../dep/openbios" -idirafter "$TESTS/../dep/gl-headers/include" "$f" 2> "$WORK/cc.log"; then
+        grep -E "error|from" "$WORK/cc.log" || cat "$WORK/cc.log"
+        failed=$((failed + 1))
+      fi
+    done
+    echo "c89: $count files, $failed failed"
+    [ "$failed" -eq 0 ]
     ;;
 
   memcard)

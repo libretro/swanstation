@@ -379,10 +379,10 @@ static uint32_t load_global_base(code_generator_t *cg, reg_size_t size, const vo
    return 0;
 }
 
-void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, const void *ptr)
+void cg_load_global(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, const void *ptr)
 {
    const uint32_t offset = load_global_base(cg, size, ptr);
-   a64_load_store(cg->emit, true, size, to_reg, RSCRATCH, offset);
+   a64_load_extend(cg->emit, size, sign_extend, to_reg, RSCRATCH, offset);
 }
 
 void cg_store_global(code_generator_t *cg, void *ptr, jit_value_t value)
@@ -395,14 +395,14 @@ void cg_store_global(code_generator_t *cg, void *ptr, jit_value_t value)
 /* --- memory --- */
 
 #ifdef WITH_MMAP_FASTMEM
-void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, uint32_t address)
+void cg_load_ram(code_generator_t *cg, uint32_t to_reg, reg_size_t size, bool sign_extend, uint32_t address)
 {
    if (A64_LOAD_STORE_REACHES(size, address))
-      a64_load_store(cg->emit, true, size, to_reg, RMEMBASEPTR, address);
+      a64_load_extend(cg->emit, size, sign_extend, to_reg, RMEMBASEPTR, address);
    else
    {
       a64_mov_imm(cg->emit, false, to_reg, address);
-      a64_load_store_index(cg->emit, true, size, to_reg, RMEMBASEPTR, to_reg, false);
+      a64_load_extend_index(cg->emit, size, sign_extend, to_reg, RMEMBASEPTR, to_reg);
    }
 }
 #endif
@@ -475,12 +475,12 @@ static bool get_fast_base(code_generator_t *cg, uint32_t address_reg, bool store
 }
 
 void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cbi, jit_value_t address, reg_size_t size,
-      jit_value_t *result, bool scratchpad)
+      bool sign_extend, jit_value_t *result, bool scratchpad)
 {
    uint32_t base_reg, index_reg;
    if (get_fast_base(cg, address.host_reg, false, scratchpad, &base_reg, &index_reg))
       cg_add_backpatch(cg, cg_near_code_pointer(cg), cg_far_code_pointer(cg), 4);
-   a64_load_store_index(cg->emit, true, size, result->host_reg, base_reg, index_reg, false);
+   a64_load_extend_index(cg->emit, size, sign_extend, result->host_reg, base_reg, index_reg);
 
    /* The core counts the ticks of the access itself, so those of this one are taken off again after it. */
    cg_switch_to_far_code(cg);
@@ -488,6 +488,8 @@ void cg_load_memory_fast(code_generator_t *cg, const cpu_block_instruction_t *cb
    if (!scratchpad)
       cg->delayed_cycles_add += RAM_READ_TICKS;
    cg_load_memory_slow(cg, cbi, address, size, result, true);
+   if (size != REG_SIZE_32)
+      cg_extend(cg, result->host_reg, result->host_reg, size, sign_extend);
    cg_add_to_field(cg, STATE_OFFSET(pending_ticks), (uint32_t)-cg->delayed_cycles_add);
    cg_jump(cg, cg_near_code_pointer(cg));
    cg_switch_to_near_code(cg);
@@ -617,6 +619,7 @@ void cg_flush_interpreter_load_delay(code_generator_t *cg)
    a64_add_sub_imm(e, false, false, true, RARG3, RCPUPTR, CPU_STATE_GPR_OFFSET(0));
    a64_load_store_index(e, false, REG_SIZE_32, RARG2, RARG3, RARG1, true);
    cg_store_field(cg, STATE_OFFSET(load_delay_reg), value_constant8(CPU_REG_COUNT));
+   regcache_reload_not_dirty(cg);
    a64_bind(e, &skip_flush);
 }
 
@@ -760,7 +763,7 @@ void cg_bind_label(code_generator_t *cg, jit_label_t *label)
 /* to_reg <- the downcount of the next event */
 static void load_event_downcount(code_generator_t *cg, uint32_t to_reg)
 {
-   cg_load_global(cg, to_reg, REG_SIZE_64, &g_timing_events_head);
+   cg_load_global(cg, to_reg, REG_SIZE_64, false, &g_timing_events_head);
    a64_load_store(cg->emit, true, REG_SIZE_32, to_reg, to_reg, (uint32_t)offsetof(timing_event_t, downcount));
 }
 

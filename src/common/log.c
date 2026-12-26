@@ -59,8 +59,10 @@ void Log_Writev(const char *channel_name, const char *function_name,
       return;
 
    /* One formatting pass serves every message that fits. */
-#ifdef va_copy
+#if defined(va_copy)
    va_copy(ap_copy, ap);
+#elif defined(__GNUC__)
+   __va_copy(ap_copy, ap);
 #else
    ap_copy = ap;
 #endif
