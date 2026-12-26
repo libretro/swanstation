@@ -21,4 +21,9 @@ if len(set(a[i:i + 3] for i in range(0, len(a), 3))) < 8:
 far = set(i // 3 for i, (p, q) in enumerate(zip(a, b)) if abs(p - q) > 48)
 part = 300.0 * len(far) / len(a)
 print("%.3f%% of the pixels plainly different" % part)
-sys.exit(part > float(sys.argv[3]))
+if part > float(sys.argv[3]):
+    # which of them is the sharper: how much its neighbours differ, on average
+    print("neighbours differ by %.3f in the first and %.3f in the second, which is %+.3f brighter" % (
+        sum(abs(p - q) for p, q in zip(a, a[3:])) / len(a), sum(abs(p - q) for p, q in zip(b, b[3:])) / len(b),
+        (sum(b) - sum(a)) / len(a)))
+    sys.exit(1)
