@@ -29,6 +29,9 @@ jobs:
   standin:
     name: On the stand-in for Metal
     runs-on: ubuntu-24.04
+    concurrency:
+      group: ${{ github.workflow }}-standin-${{ github.head_ref || github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
