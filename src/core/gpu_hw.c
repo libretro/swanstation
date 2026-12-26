@@ -10,6 +10,7 @@
 gpu_hw_state_t g_gpu_hw;
 
 #define MIN_OF(a, b) (((a) < (b)) ? (a) : (b))
+#define ABS_OF(a)    (((a) < 0) ? -(a) : (a))
 #define MAX_OF(a, b) (((a) > (b)) ? (a) : (b))
 #define MIN_OF3(a, b, c) MIN_OF(MIN_OF(a, b), c)
 #define MAX_OF3(a, b, c) MAX_OF(MAX_OF(a, b), c)
@@ -526,7 +527,8 @@ static void reserve_vertices(void)
          count = MAX_RECTANGLE_VERTICES;
          break;
       default:
-         count = (rc & GPU_RC_POLYLINE) ? (GPU_POLYLINE_VERTEX_COUNT() * 6u) : 6u;
+         /* Lines see to there being room for the rest of them. */
+         count = 6u;
          break;
    }
 
@@ -855,6 +857,133 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
    }
 }
 
+/* Room for count more vertices within a primitive: what there is of it so far may be drawn first. */
+static void need_vertices(uint32_t count)
+{
+   if ((size_t)(g_gpu_hw.vertices_end - g_gpu_hw.next_vertex) >= count)
+      return;
+   gpu_hw_flush();
+   g_gpu_hw.driver->map_vertices(count);
+   g_gpu_hw.next_vertex = g_gpu_hw.vertices;
+}
+
+static void draw_flat_rectangle(int32_t left, int32_t top, int32_t right, int32_t bottom, uint32_t color, float depth)
+{
+   gpu_hw_vertex_t *v;
+
+   need_vertices(6);
+   v = g_gpu_hw.next_vertex;
+   SET_VERTEX(&v[0], (float)left, (float)top, depth, color, 0, 0, 0, 0);
+   SET_VERTEX(&v[1], (float)right, (float)top, depth, color, 0, 0, 0, 0);
+   SET_VERTEX(&v[2], (float)left, (float)bottom, depth, color, 0, 0, 0, 0);
+   SET_VERTEX(&v[3], (float)left, (float)bottom, depth, color, 0, 0, 0, 0);
+   SET_VERTEX(&v[4], (float)right, (float)top, depth, color, 0, 0, 0, 0);
+   SET_VERTEX(&v[5], (float)right, (float)bottom, depth, color, 0, 0, 0, 0);
+   g_gpu_hw.next_vertex = v + 6;
+}
+
+#define LINE_XY_FRACT_BITS  32
+#define LINE_RGB_FRACT_BITS 12
+
+static int64_t line_step(int32_t delta, int32_t steps)
+{
+   int64_t scaled = (int64_t)((uint64_t)(int64_t)delta << LINE_XY_FRACT_BITS);
+
+   if (scaled < 0)
+      scaled -= steps - 1;
+   if (scaled > 0)
+      scaled += steps - 1;
+   return scaled / steps;
+}
+
+/* A line's pixels as the console steps through them (gpu_sw_backend.c's draw_line), in rectangles one pixel thick:
+ * each is a run of them in one row or column and of one color. clip is the part of the drawing area it is in. */
+static void draw_line_pixels(int32_t x0, int32_t y0, uint32_t color0, int32_t x1, int32_t y1, uint32_t color1,
+      float depth, const gpu_rect_t *clip)
+{
+   const int32_t length_x = ABS_OF(x1 - x0);
+   const int32_t length_y = ABS_OF(y1 - y0);
+   const int32_t steps    = MAX_OF(length_x, length_y);
+   const bool    along_x  = length_x > length_y;
+   const bool    shaded   = color0 != color1;
+   int64_t       x, y, dx = 0, dy = 0;
+   uint32_t      r, g, b;
+   uint32_t      dr = 0, dg = 0, db = 0;
+   uint32_t      run_color = 0;
+   int32_t       left = 0, top = 0, right = 0, bottom = 0; /* the run, right and bottom not in it */
+   int32_t       i;
+
+   if (steps > 0)
+   {
+      /* From left to right. */
+      if (x0 >= x1)
+      {
+         const int32_t  swapped_x     = x0;
+         const int32_t  swapped_y     = y0;
+         const uint32_t swapped_color = color0;
+         x0     = x1;
+         y0     = y1;
+         color0 = color1;
+         x1     = swapped_x;
+         y1     = swapped_y;
+         color1 = swapped_color;
+      }
+      dx = line_step(x1 - x0, steps);
+      dy = line_step(y1 - y0, steps);
+#define CHANNEL_STEP(shift) \
+   ((uint32_t)((int32_t)((((color1 >> (shift)) & 0xFFu) - ((color0 >> (shift)) & 0xFFu)) << LINE_RGB_FRACT_BITS) / \
+      steps))
+      if (shaded)
+      {
+         dr = CHANNEL_STEP(0);
+         dg = CHANNEL_STEP(8);
+         db = CHANNEL_STEP(16);
+      }
+#undef CHANNEL_STEP
+   }
+
+   x = (int64_t)((uint64_t)(int64_t)x0 << LINE_XY_FRACT_BITS) + ((int64_t)1 << (LINE_XY_FRACT_BITS - 1)) - 1024;
+   y = (int64_t)((uint64_t)(int64_t)y0 << LINE_XY_FRACT_BITS) + ((int64_t)1 << (LINE_XY_FRACT_BITS - 1)) -
+      ((dy < 0) ? 1024 : 0);
+   r = ((color0 & 0xFFu) << LINE_RGB_FRACT_BITS) | (1u << (LINE_RGB_FRACT_BITS - 1));
+   g = (((color0 >> 8) & 0xFFu) << LINE_RGB_FRACT_BITS) | (1u << (LINE_RGB_FRACT_BITS - 1));
+   b = (((color0 >> 16) & 0xFFu) << LINE_RGB_FRACT_BITS) | (1u << (LINE_RGB_FRACT_BITS - 1));
+
+   for (i = 0; i <= steps; i++, x += dx, y += dy, r += dr, g += dg, b += db)
+   {
+      const int32_t  px    = (int32_t)(x >> LINE_XY_FRACT_BITS);
+      const int32_t  py    = (int32_t)(y >> LINE_XY_FRACT_BITS);
+      const uint32_t color = ((r >> LINE_RGB_FRACT_BITS) & 0xFFu) | (((g >> LINE_RGB_FRACT_BITS) & 0xFFu) << 8) |
+         (((b >> LINE_RGB_FRACT_BITS) & 0xFFu) << 16);
+
+      if (px < (int32_t)clip->left || px >= (int32_t)clip->right || py < (int32_t)clip->top ||
+            py >= (int32_t)clip->bottom)
+         continue;
+      if (right > left && color == run_color && (along_x ? (py == top) : (px == left)))
+      {
+         if (px >= right)
+            right = px + 1;
+         if (py < top)
+            top = py;
+         if (py >= bottom)
+            bottom = py + 1;
+         continue;
+      }
+      if (right > left)
+         draw_flat_rectangle(left, top, right, bottom, run_color, depth);
+      left      = px;
+      top       = py;
+      right     = px + 1;
+      bottom    = py + 1;
+      run_color = color;
+   }
+   if (right > left)
+      draw_flat_rectangle(left, top, right, bottom, run_color, depth);
+}
+
+#undef LINE_XY_FRACT_BITS
+#undef LINE_RGB_FRACT_BITS
+
 /* As a parallelogram that is one pixel wide the way the line is not longer. */
 static void draw_line_segment(int32_t x0, int32_t y0, uint32_t color0, int32_t x1, int32_t y1, uint32_t color1,
       float depth)
@@ -871,7 +1000,7 @@ static void draw_line_segment(int32_t x0, int32_t y0, uint32_t color0, int32_t x
    float            by    = (float)y1;
    float            fill_x = 1.0f;
    float            fill_y = 0.0f;
-   gpu_hw_vertex_t *v      = g_gpu_hw.next_vertex;
+   gpu_hw_vertex_t *v;
    gpu_rect_t       clip;
 
    if (max_x - min_x >= MAX_PRIMITIVE_WIDTH || max_y - min_y >= MAX_PRIMITIVE_HEIGHT)
@@ -879,6 +1008,15 @@ static void draw_line_segment(int32_t x0, int32_t y0, uint32_t color0, int32_t x
    gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
    add_dirty(&clip);
    gpu_add_line_ticks(clip.right - clip.left, clip.bottom - clip.top);
+
+   /* Drawn larger, or with more samples, it has pixels the console's does not. */
+   if (g_gpu_hw.resolution_scale == 1 && g_gpu_hw.multisamples == 1)
+   {
+      draw_line_pixels(x0, y0, color0, x1, y1, color1, depth, &clip);
+      return;
+   }
+   need_vertices(6);
+   v = g_gpu_hw.next_vertex;
 
    if (x0 == x1 && y0 == y1)
    {

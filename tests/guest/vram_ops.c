@@ -21,7 +21,11 @@
  * Mode 5 draws dithered triangles of one colour each, of any slope, whose
  * edges go through the middle of many pixels: those on the left and at the
  * top are in, and the others are not. RAM[4 + 4 * n] is the checksum after
- * 32 of them. */
+ * 32 of them.
+ *
+ * Mode 6 draws lines of any slope, many over the edges of the drawing area,
+ * of one colour or shaded, dithered or not, on their own and in lines of many
+ * points. RAM[4 + 4 * n] is the checksum after 32 of them. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -153,6 +157,37 @@ static void dithered_triangles(void)
   }
 }
 
+static void lines(void)
+{
+  u32 op, i, k;
+
+  GP0(0xE3000000u | (9u << 10) | 17u);
+  GP0(0xE4000000u | (301u << 10) | 800u);
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    /* The last are of so many points that they do not fit in anything. */
+    const u32 points = (op & 1u) ? ((op == NUM_OPS - 1u) ? 200u : 2u + (rng() & 7u)) : 2u;
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 shaded = rng() & 1u;
+      const u32 mask = (rng() & 1u) ? 255u : 15u;
+      wait_status(0x04000000u);
+      GP0(0xE1000400u | ((rng() & 1u) << 9));
+      GP0(0x40000000u | (shaded << 28) | ((op & 1u) << 27) | (rng() & 0xFFFFFFu));
+      for (k = 0; k < points; k++)
+      {
+        const u32 x = 20u + (op & 3u) * 180u, y = (i & 3u) * 60u;
+        if (k && shaded)
+          GP0(rng() & 0xFFFFFFu);
+        GP0(XY(x + (rng() & mask), y + (rng() & mask)));
+      }
+      if (op & 1u)
+        GP0(0x55555555u);
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 void test_main(void)
 {
   u32 op, i;
@@ -173,12 +208,14 @@ void test_main(void)
     {
     }
   }
-  if (param_mode == 4 || param_mode == 5)
+  if (param_mode >= 4)
   {
     if (param_mode == 4)
       flipped_rectangles();
-    else
+    else if (param_mode == 5)
       dithered_triangles();
+    else
+      lines();
     RAM32(0) = 0xC0FFEEu;
     for (;;)
     {
