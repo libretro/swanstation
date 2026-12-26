@@ -6,6 +6,7 @@
 
 #include <compat/posix_string.h>
 #include <compat/strl.h>
+#include <encodings/rzstd.h>
 #include <encodings/xxh64.h>
 #include <file/file_path.h>
 
@@ -46,8 +47,8 @@ typedef struct runahead_state
    host_display_texture_t *vram_texture; /* with a hardware renderer */
 } runahead_state_t;
 
-/* openbios has to be as long as any other BIOS. */
-typedef char openbios_size_check_t[(sizeof(openbios) == BIOS_SIZE) ? 1 : -1];
+/* OpenBIOS has to be as long as any other BIOS. */
+typedef char openbios_size_check_t[(OPENBIOS_BYTES == BIOS_SIZE) ? 1 : -1];
 
 /* Shown when the status changes, then once per percent. */
 typedef struct preload_progress
@@ -631,7 +632,15 @@ static bool boot_content(const system_boot_parameters_t *params, cd_image_t **me
    if (!initialize(params->force_software_renderer))
       return false;
    if (!has_bios)
-      memcpy(g_bios, openbios, BIOS_SIZE);
+   {
+      size_t written = 0;
+      if (rzstd_decode(g_bios, BIOS_SIZE, openbios_z, sizeof(openbios_z), &written) != RZSTD_PROCESS_END ||
+            written != BIOS_SIZE)
+      {
+         Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "The OpenBIOS that is built in does not decode");
+         return false;
+      }
+   }
    return true;
 }
 

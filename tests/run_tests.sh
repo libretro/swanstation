@@ -722,11 +722,17 @@ case "$SUITE" in
       content=${c%%:*} want=${c##*:}
       fast=${c#*:} fast=${fast%%:*}
       frames=${c%:*} frames=${frames##*:}
-      if ! FE_DIR="$WORK/no-bios" FE_OPTIONS=BIOS_PatchFastBoot=$fast RAMDUMP=0x18000:1 timeout "$TIMEOUT" ${RUN:-} \
+      if ! FE_DIR="$WORK/no-bios" FE_OPTIONS=BIOS_PatchFastBoot=$fast RAMDUMP=0x18000:3 timeout "$TIMEOUT" ${RUN:-} \
         "$WORK/frontend" "$CORE" "$frames" "$WORK/$content" > "$WORK/run.log" 2>&1 ||
         ! grep -q "^00018000 $want" "$WORK/run.log"; then
         cat "$WORK/run.log"
         echo "openbios: $content, fast boot $fast, after $frames frames: expected $want"
+        exit 1
+      fi
+      # Asked to count 312 with interrupts, the BIOS has the timer count lines (bit 8).
+      if [ "$want" = 00c0ffee ] && ! grep -q "^00018008 .....[159d]5[89]" "$WORK/run.log"; then
+        cat "$WORK/run.log"
+        echo "openbios: timer 1 does not count lines"
         exit 1
       fi
     done
