@@ -1162,7 +1162,7 @@ EOF
       done
       bios "$guest" "$mode"
       with HWR_HOLD=1 hw metal "$shot" "$frames" swanstation_GPU_Renderer=Auto "$@"
-      grep -qE ": [1-9][0-9]* hardware frames, 0 software frames" "$WORK/run.log" && ! grep -q "falling back" "$WORK/run.log" || {
+      grep -qE ": [1-9][0-9]* hardware frames, 0 software frames" "$WORK/run.log" && ! grep -qE "falling back|Metal refused" "$WORK/run.log" || {
         cat "$WORK/run.log"
         echo "metal: $shot did not run on it"
         exit 1
@@ -1239,14 +1239,36 @@ EOF
     fi
     with HWR_GUN=1 hw metal busy 40 swanstation_GPU_Renderer=Metal
 
-    # Metal refuses the n-th thing it is asked for: the software renderer goes on.
+    # Metal refuses to blend by a second colour: Metal draws all the same, in more passes, and at one sample a pixel
+    # what it draws is what it drew
+    for case in "gpu_scene 0" "gpu_scene 1" "gpu_scene 3"; do
+      set -- $case
+      bios "$1" "$2"
+      with HWR_HOLD=1 hw metal two 16 swanstation_GPU_Renderer=Metal
+      with "HWR_HOLD=1 HWR_ONE_COLOUR=1" hw metal one 16 swanstation_GPU_Renderer=Metal
+      grep -q "second colour, trying without" "$WORK/run.log" && ! grep -q "falling back" "$WORK/run.log" || {
+        cat "$WORK/run.log"
+        echo "metal: without a second colour it did not run on Metal"
+        exit 1
+      }
+      if ! near=$(python3 "$TESTS/compare_pictures.py" "$WORK/two-metal-15.ppm" "$WORK/one-metal-15.ppm" 0.05 2>&1); then
+        echo "metal: $1 $2: without a second colour the picture is another: $near"
+        exit 1
+      fi
+      echo "metal: $1 $2 without a second colour: $near"
+    done
+    with "HWR_HOLD=1 HWR_ONE_COLOUR=1" hw metal one 12 swanstation_GPU_Renderer=Metal \
+      swanstation_GPU_TextureFilter=xBR swanstation_GPU_MSAA=4 swanstation_GPU_ResolutionScale=2
+
+    # Metal refuses the n-th thing it is asked for: the software renderer goes on, or Metal when asked again.
     bios gpu_scene 0
     hw software still 12 swanstation_GPU_Renderer=Software
     n=1
     while with HWR_REFUSE=$n hw metal refused 12 swanstation_GPU_Renderer=Metal &&
-      grep -q "falling back to software renderer" "$WORK/run.log"; do
-      python3 "$TESTS/compare_pictures.py" "$WORK/still-software-11.ppm" "$WORK/refused-metal-11.ppm" 0 > /dev/null || {
-        echo "metal: with request $n refused the picture is not the software renderer's"
+      grep -qE "falling back to software renderer|second colour, trying without" "$WORK/run.log"; do
+      if grep -q "falling back" "$WORK/run.log"; then want=$WORK/still-software-11.ppm; far=0; else want=$still; far=0.05; fi
+      python3 "$TESTS/compare_pictures.py" "$want" "$WORK/refused-metal-11.ppm" $far > /dev/null || {
+        echo "metal: with request $n refused the picture is another"
         exit 1
       }
       n=$((n + ${METAL_REFUSE_STEP:-1}))
