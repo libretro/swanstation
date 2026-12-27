@@ -5,13 +5,39 @@
 #include "interrupt_controller.h"
 #include "timing_event.h"
 
-#define MODE_WRITE_MASK 0xE3FFu
+#define MODE_WRITE_MASK 0x03FFu
 
 timer_counter_state_t g_timer_states[TIMERS_COUNT];
 
 static timing_event_t s_sysclk_event;
 static TickCount s_sysclk_ticks_carry;  /* 0 unless overclocking */
 static uint32_t s_sysclk_div_8_carry;   /* ticks short of one of timer 2's eighths */
+
+/* In what the timer counts, or INT32_MAX. It is always ahead: a counter that is at the target has been there. */
+static TickCount counts_until_irq(const timer_counter_state_t *cs)
+{
+   TickCount counts = INT32_MAX;
+
+   if (!cs->counting_enabled || (!cs->mode.irq_repeat && cs->irq_done))
+      return INT32_MAX;
+
+   if (cs->mode.irq_at_target && (cs->target > 0 || cs->counter > 0 || !cs->mode.reset_at_target))
+   {
+      if (cs->counter < cs->target)
+         counts = (TickCount)(cs->target - cs->counter);
+      else if (cs->counter == cs->target && cs->mode.reset_at_target)
+         counts = (TickCount)cs->target;
+      else
+         counts = (TickCount)(0x10000u - cs->counter + cs->target);
+   }
+   if (cs->mode.irq_on_overflow && (!cs->mode.reset_at_target || cs->counter > cs->target || cs->target == 0xFFFFu))
+   {
+      const TickCount end = (cs->counter < 0xFFFFu) ? (TickCount)(0xFFFFu - cs->counter) : 0x10000;
+      counts              = (end < counts) ? end : counts;
+   }
+
+   return counts;
+}
 
 static TickCount ticks_until_next_interrupt(void)
 {
@@ -21,27 +47,17 @@ static TickCount ticks_until_next_interrupt(void)
    for (i = 0; i < TIMERS_COUNT; i++)
    {
       const timer_counter_state_t *cs = &g_timer_states[i];
-      if (!cs->counting_enabled || (i < 2 && cs->external_counting_enabled)
-            || (!cs->mode.irq_at_target && !cs->mode.irq_on_overflow && (cs->mode.irq_repeat || !cs->irq_done)))
-         continue;
+      TickCount ticks;
 
-      if (cs->mode.irq_at_target)
-      {
-         TickCount ticks = (cs->counter <= cs->target) ? (TickCount)(cs->target - cs->counter)
-                                                       : (TickCount)((0xFFFFu - cs->counter) + cs->target);
-         if (cs->external_counting_enabled) /* an eighth of the system clock, for timer 2 */
-            ticks *= 8;
-         if (ticks < min_ticks)
-            min_ticks = ticks;
-      }
-      if (cs->mode.irq_on_overflow)
-      {
-         TickCount ticks = (TickCount)(0xFFFFu - cs->counter);
-         if (cs->external_counting_enabled)
-            ticks *= 8;
-         if (ticks < min_ticks)
-            min_ticks = ticks;
-      }
+      if (i < 2 && cs->external_counting_enabled)
+         continue;
+      ticks = counts_until_irq(cs);
+      if (ticks == INT32_MAX)
+         continue;
+      if (cs->external_counting_enabled) /* an eighth of the system clock, for timer 2 */
+         ticks = ticks * 8 - (TickCount)s_sysclk_div_8_carry;
+      if (ticks < min_ticks)
+         min_ticks = ticks;
    }
 
    /* Always ahead: with an event that is due at once the CPU would never run again. */
@@ -54,75 +70,69 @@ static void update_sysclk_event(void)
    timing_event_schedule(&s_sysclk_event, ticks_until_next_interrupt());
 }
 
-static void update_counting_enabled(timer_counter_state_t *cs)
+static void update_counting_enabled(uint32_t timer)
 {
+   timer_counter_state_t *cs = &g_timer_states[timer];
+
+   cs->counting_enabled = true;
    if (cs->mode.sync_enable)
    {
+      /* Timer 2 has nothing to go by: two of the modes stop it. The other two have a gate, but hblank does not move
+       * timer 0's: there it is at least let go at once where a console waits for one. */
       switch (cs->mode.sync_mode)
       {
          case TIMER_SYNC_PAUSE_ON_GATE:
-            cs->counting_enabled = !cs->gate;
+            cs->counting_enabled = (timer == 2) ? false : !cs->gate;
             break;
          case TIMER_SYNC_RESET_ON_GATE:
-            cs->counting_enabled = true;
             break;
          case TIMER_SYNC_RESET_AND_RUN_ON_GATE:
+            cs->counting_enabled = (timer == 2) || cs->gate;
+            break;
          case TIMER_SYNC_FREE_RUN_ON_GATE:
-            cs->counting_enabled = cs->gate;
+            cs->counting_enabled = (timer == 0);
             break;
       }
    }
-   else
-      cs->counting_enabled = true;
 
    cs->external_counting_enabled = cs->use_external_clock && cs->counting_enabled;
 }
 
-static void update_irq(uint32_t index)
-{
-   timer_counter_state_t *cs = &g_timer_states[index];
-   if (cs->mode.interrupt_request_n || (!cs->mode.irq_repeat && cs->irq_done))
-      return;
-
-   cs->irq_done = true;
-   interrupt_controller_request(INTERRUPT_TMR0 + index);
-}
-
-static void check_for_irq(uint32_t timer, uint32_t old_counter)
+/* The target or the end was reached. The flags are set in any case. */
+static void timer_hit(uint32_t timer, bool target, bool overflow)
 {
    timer_counter_state_t *cs = &g_timer_states[timer];
-   bool interrupt_request    = false;
 
-   if (cs->counter >= cs->target && (old_counter < cs->target || cs->target == 0))
-   {
-      interrupt_request      |= cs->mode.irq_at_target;
+   if (target)
       cs->mode.reached_target = 1;
-
-      if (cs->mode.reset_at_target && cs->target > 0)
-         cs->counter %= cs->target;
-   }
-   if (cs->counter >= 0xFFFF)
-   {
-      interrupt_request        |= cs->mode.irq_on_overflow;
+   if (overflow)
       cs->mode.reached_overflow = 1;
-      cs->counter              %= 0xFFFFu;
-   }
 
-   if (!interrupt_request)
+   if (!(target && cs->mode.irq_at_target) && !(overflow && cs->mode.irq_on_overflow))
       return;
+   if (!cs->mode.irq_repeat && cs->irq_done)
+      return;
+   cs->irq_done = true;
 
-   if (!cs->mode.irq_pulse_n)
-   {
-      /* On the console the line is low for a few cycles. */
-      cs->mode.interrupt_request_n = 0;
-      update_irq(timer);
-      cs->mode.interrupt_request_n = 1;
-   }
-   else
+   /* The bit goes low for a few cycles, or changes and stays. The interrupt is when it goes low. */
+   if (cs->mode.irq_pulse_n)
    {
       cs->mode.interrupt_request_n ^= 1;
-      update_irq(timer);
+      if (cs->mode.interrupt_request_n)
+         return;
    }
+   interrupt_controller_request(INTERRUPT_TMR0 + timer);
+}
+
+/* A write that makes the count and the target equal is a hit too (nugget, tests/timers/irq-modes). */
+static void set_counter(uint32_t timer, uint32_t value)
+{
+   timer_counter_state_t *cs  = &g_timer_states[timer];
+   const uint32_t old_counter = cs->counter;
+
+   cs->counter = value;
+   if (value != old_counter && value == cs->target)
+      timer_hit(timer, true, false);
 }
 
 static void add_sysclk_ticks(void *param, TickCount sysclk_ticks, TickCount ticks_late)
@@ -252,48 +262,63 @@ void timers_set_gate(uint32_t timer, bool state)
    if (cs->counting_enabled && !cs->use_external_clock)
       timing_event_invoke_early(&s_sysclk_event, false);
 
-   if (state)
+   /* All of it is at the end of the blanking (nugget, tests/timers/irq-modes). */
+   if (!state)
    {
-      switch (cs->mode.sync_mode)
-      {
-         case TIMER_SYNC_RESET_ON_GATE:
-         case TIMER_SYNC_RESET_AND_RUN_ON_GATE:
-            cs->counter = 0;
-            break;
-         case TIMER_SYNC_FREE_RUN_ON_GATE:
-            cs->mode.sync_enable = 0;
-            break;
-         default:
-            break;
-      }
+      if (cs->mode.sync_mode == TIMER_SYNC_RESET_ON_GATE || cs->mode.sync_mode == TIMER_SYNC_RESET_AND_RUN_ON_GATE)
+         set_counter(timer, 0);
+      else if (cs->mode.sync_mode == TIMER_SYNC_FREE_RUN_ON_GATE)
+         cs->mode.sync_enable = 0;
    }
 
-   update_counting_enabled(cs);
+   update_counting_enabled(timer);
    update_sysclk_event();
 }
 
 TickCount timers_ticks_until_irq(uint32_t timer)
 {
-   const timer_counter_state_t *cs = &g_timer_states[timer];
-   TickCount ticks_until_irq       = INT32_MAX;
-
-   if (!cs->counting_enabled)
-      return INT32_MAX;
-
-   if (cs->mode.irq_at_target && cs->counter < cs->target)
-      ticks_until_irq = (TickCount)(cs->target - cs->counter);
-   if (cs->mode.irq_on_overflow && (TickCount)(0xFFFFu - cs->counter) < ticks_until_irq)
-      ticks_until_irq = (TickCount)(0xFFFFu - cs->counter);
-
-   return ticks_until_irq;
+   return counts_until_irq(&g_timer_states[timer]);
 }
 
 void timers_add_ticks(uint32_t timer, TickCount count)
 {
-   timer_counter_state_t *cs  = &g_timer_states[timer];
-   const uint32_t old_counter = cs->counter;
-   cs->counter               += (uint32_t)count;
-   check_for_irq(timer, old_counter);
+   timer_counter_state_t *cs = &g_timer_states[timer];
+   const uint32_t target     = cs->target;
+   uint32_t before           = cs->counter;
+   uint32_t now              = before + (uint32_t)count;
+   bool hit                  = false;
+   bool overflow             = false;
+
+   if (count <= 0)
+      return;
+
+   /* A count above the target goes to the end before the target applies. */
+   if (before > target || !cs->mode.reset_at_target)
+   {
+      overflow = now >= ((before < 0xFFFFu) ? 0xFFFFu : 0x1FFFFu);
+      hit      = now >= ((before < target) ? target : (target + 0x10000u));
+      now     &= 0xFFFFu;
+      if (hit && cs->mode.reset_at_target)
+         now = (target > 0) ? (now % target) : 0;
+   }
+   else if (target == 0)
+   {
+      /* It stays there, and the flag with it. */
+      cs->mode.reached_target = 1;
+      now                     = 0;
+   }
+   else
+   {
+      if (before == target)
+         now -= target;
+      hit      = now >= target;
+      overflow = hit && target == 0xFFFFu;
+      now     %= target;
+   }
+
+   cs->counter = now;
+   if (hit || overflow)
+      timer_hit(timer, hit, overflow);
 }
 
 uint32_t timers_read_register(uint32_t offset)
@@ -320,7 +345,7 @@ uint32_t timers_read_register(uint32_t offset)
          /* Reading the mode clears what it reports as reached. */
          bits                      = cs->mode.bits;
          cs->mode.reached_overflow = 0;
-         cs->mode.reached_target   = 0;
+         cs->mode.reached_target   = (cs->counter == cs->target); /* as long as it is there */
          return bits;
       }
 
@@ -343,41 +368,43 @@ void timers_write_register(uint32_t offset, uint32_t value)
       return;
 
    cs = &g_timer_states[timer_index];
-   synchronize_external_clock(timer_index, cs);
+   if (timer_index < 2)
+      gpu_synchronize_crtc();
+   timing_event_invoke_early(&s_sysclk_event, false);
 
-   /* Strictly these interrupt checks belong on the next tick. */
    switch (port_offset)
    {
       case 0x00:
-      {
-         const uint32_t old_counter = cs->counter;
-         cs->counter                = value & 0xFFFFu;
-         check_for_irq(timer_index, old_counter);
-         if (timer_index == 2 || !cs->external_counting_enabled)
-            update_sysclk_event();
-      }
-      break;
+         cs->irq_done                 = false;
+         cs->mode.interrupt_request_n = 1;
+         /* With a target of 0 to reset at it stays at 0. */
+         if (cs->target > 0 || cs->counter > 0 || !cs->mode.reset_at_target)
+            set_counter(timer_index, value & 0xFFFFu);
+         break;
 
       case 0x04:
-         cs->mode.bits          = (value & MODE_WRITE_MASK) | (cs->mode.bits & ~MODE_WRITE_MASK);
-         cs->use_external_clock = (cs->mode.clock_source & (timer_index == 2 ? 2u : 1u)) != 0;
-         cs->counter            = 0;
-         cs->irq_done           = false;
-
-         update_counting_enabled(cs);
-         check_for_irq(timer_index, cs->counter);
-         update_irq(timer_index);
-         update_sysclk_event();
+         cs->mode.bits                = (value & MODE_WRITE_MASK) | (cs->mode.bits & ~MODE_WRITE_MASK & 0x1FFFu);
+         cs->mode.interrupt_request_n = 1;
+         cs->use_external_clock       = (cs->mode.clock_source & (timer_index == 2 ? 2u : 1u)) != 0;
+         cs->irq_done                 = false;
+         set_counter(timer_index, 0);
+         update_counting_enabled(timer_index);
          break;
 
       case 0x08:
-         cs->target = value & 0xFFFFu;
-         check_for_irq(timer_index, cs->counter);
-         if (timer_index == 2 || !cs->external_counting_enabled)
-            update_sysclk_event();
-         break;
+      {
+         const uint32_t old_target = cs->target;
+         cs->target                = value & 0xFFFFu;
+         if (cs->target != old_target && cs->target == cs->counter)
+            timer_hit(timer_index, true, false);
+      }
+      break;
 
       default:
          break;
    }
+
+   update_sysclk_event();
+   if (timer_index < 2 && cs->external_counting_enabled)
+      gpu_update_crtc_tick_event();
 }

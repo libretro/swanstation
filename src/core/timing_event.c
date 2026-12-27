@@ -104,6 +104,11 @@ static void sort_event(timing_event_t *event)
          s_active_events_tail       = event;
       }
    }
+   else if (!event->prev)
+   {
+      /* Still the first, but not when it was: the CPU would stop too late. */
+      timing_events_update_cpu_downcount();
+   }
 }
 
 static void add_active_event(timing_event_t *event)

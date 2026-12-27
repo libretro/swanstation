@@ -233,6 +233,8 @@ void gpu_dma_read(uint32_t *words, uint32_t word_count);
 void gpu_dma_write_ram(uint32_t address, uint32_t increment, uint32_t mask, uint32_t word_count);
 
 /* The raster is on another line than the state says. */
+/* When the CRTC's next event is, from what the timers that count for it wait for. It has to be up to date. */
+void gpu_update_crtc_tick_event(void);
 bool gpu_is_crtc_scanline_pending(void);
 #define gpu_synchronize_crtc() timing_event_invoke_early(&g_gpu.crtc_tick_event, false)
 #define gpu_crtc_frequency()   ((TickCount)(g_gpu.console_is_pal ? 53203425 : 53693175))

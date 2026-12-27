@@ -1,0 +1,6 @@
+# case, checksum, flags (see tests/guest/timer_target.c)
+0 0000008e 0
+1 00000101 0
+2 00000009 0
+3 07ff0400 0
+4 00000040 0

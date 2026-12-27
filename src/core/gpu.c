@@ -107,7 +107,7 @@ static int64_t ticks_until_dots(TickCount dots)
       (int64_t)((clocks + CONSOLE_TICKS_PER_LINE() - 1u) / CONSOLE_TICKS_PER_LINE()) - crtc->current_tick_in_scanline;
 }
 
-static void update_crtc_tick_event(void)
+void gpu_update_crtc_tick_event(void)
 {
    const gpu_crtc_t *crtc = &g_gpu.crtc;
    TickCount lines;
@@ -334,7 +334,7 @@ static void update_crtc_config(void)
          ((double)crtc->horizontal_total * field_lines));
 
    update_crtc_display_parameters();
-   update_crtc_tick_event();
+   gpu_update_crtc_tick_event();
 }
 
 static TickCount pending_crtc_ticks(void)
@@ -388,7 +388,7 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
       crtc->in_hblank = crtc->current_tick_in_scanline >= crtc->horizontal_sync_start;
       if (!old_hblank && crtc->in_hblank && TIMERS_IS_USING_EXTERNAL_CLOCK(HBLANK_TIMER))
          timers_add_ticks(HBLANK_TIMER, 1);
-      update_crtc_tick_event();
+      gpu_update_crtc_tick_event();
       return;
    }
 
@@ -473,7 +473,7 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
       g_gpu.stat = (g_gpu.stat & ~GPUSTAT_INTERLACED_FIELD) | (field ? 0 : GPUSTAT_INTERLACED_FIELD);
    }
 
-   update_crtc_tick_event();
+   gpu_update_crtc_tick_event();
 }
 
 /* Command timing */

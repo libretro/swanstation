@@ -909,6 +909,7 @@ case "$SUITE" in
     ;;
 
   clock)
+    run_golden timer_target 60 137 5
     build_rom timer_irq
     for percent in 10 50 75 100 150 1000; do
       if ! TIMEOUT=60 FE_OVERCLOCK=$percent RAMDUMP=0:1 run_rom timer_irq 1 0 60 ||
