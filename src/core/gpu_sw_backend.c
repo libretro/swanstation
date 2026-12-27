@@ -175,6 +175,21 @@ FORCE_INLINE void shade_pixel(const shade_params_t *sp, uint16_t *dst, const uin
 
 /* Rectangles */
 
+void gpu_odd_start_columns(uint8_t *columns, uint32_t mode, const GPUTextureWindow *window, uint32_t first_u,
+      int32_t from, int32_t to)
+{
+   const uint32_t line_mask = GPU_TEXTURE_CACHE_LINE_MASK(mode);
+   int32_t        x;
+   for (x = from; x < to; x++)
+   {
+      const uint32_t second = (uint32_t)x & 1u;
+      uint32_t       u      = ((first_u + (uint32_t)x - second) & window->and_x) | window->or_x;
+      if (second && ((u + 1u) & line_mask) != 0)
+         u++;
+      columns[x - from] = (uint8_t)u;
+   }
+}
+
 FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const bool textured, const bool raw,
       const bool transparent)
 {
@@ -206,6 +221,28 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
    int32_t        x, y;
 
    load_shade_params(&sp, &command->draw);
+
+   if (textured && !flip_x && (first_u & 1u) && first_x < end_x)
+   {
+      uint8_t columns[VRAM_WIDTH];
+      gpu_odd_start_columns(columns, sp.texture_mode, &command->draw.window, first_u, first_x, end_x);
+      sp.window_and_x = 0xFFu;
+      sp.window_or_x  = 0;
+      for (y = first_y; y < end_y; y++)
+      {
+         const uint32_t  line = (uint32_t)(origin_y + y);
+         const uint32_t  v    = (flip_y ? first_v - (uint32_t)y : first_v + (uint32_t)y) & 0xFFu;
+         uint16_t       *dst;
+
+         if (interlaced && skipped_line == (line & 1u))
+            continue;
+
+         dst = &g_vram[line * VRAM_WIDTH + (uint32_t)(origin_x + first_x)];
+         for (x = first_x; x < end_x; x++)
+            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, columns[x - first_x], v, textured, raw, transparent, true);
+      }
+      return;
+   }
 
    for (y = first_y; y < end_y; y++)
    {

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gpu_backend.h"
+#include "gpu_sw_backend.h"
 #include "host_interface.h"
 #include "pgxp.h"
 
@@ -18,7 +19,8 @@ gpu_hw_state_t g_gpu_hw;
 /* The last step the depth buffer has for a command that checks the mask bit. */
 #define MAX_DEPTH_STEP 65534
 
-/* A rectangle is split where its texture repeats, and at 1x before the last texel of one that is flipped. */
+/* A rectangle is split where its texture repeats, and at 1x before the last texel of one that is flipped. (One that
+ * starts at an odd texel sees to there being room for its pieces.) */
 #define MAX_RECTANGLE_VERTICES \
    (6u * 4u * (((MAX_PRIMITIVE_WIDTH + (TEXTURE_PAGE_WIDTH - 1u)) / TEXTURE_PAGE_WIDTH) + 1u) * \
     (((MAX_PRIMITIVE_HEIGHT + (TEXTURE_PAGE_HEIGHT - 1u)) / TEXTURE_PAGE_HEIGHT) + 1u))
@@ -1006,6 +1008,16 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
    }
 }
 
+/* Room for count more vertices within a primitive: what there is of it so far may be drawn first. */
+static void need_vertices(uint32_t count)
+{
+   if ((size_t)(g_gpu_hw.vertices_end - g_gpu_hw.next_vertex) >= count)
+      return;
+   gpu_hw_flush();
+   g_gpu_hw.driver->map_vertices(count);
+   g_gpu_hw.next_vertex = g_gpu_hw.vertices;
+}
+
 /* A run of texels along one axis that stays within the page */
 typedef struct texture_span
 {
@@ -1043,6 +1055,31 @@ static texture_span_t next_span(uint32_t *first, int32_t length, bool flip)
    return span;
 }
 
+/* The next texels one after the other, of at least one */
+static texture_span_t next_run(const uint8_t *columns, int32_t length)
+{
+   texture_span_t span;
+   int32_t        count = 1;
+   while (count < length && columns[count] == columns[count - 1] + 1)
+      count++;
+   span.count = count;
+   span.low   = columns[0];
+   span.high  = span.low + (uint32_t)count - 1u;
+   span.from  = span.low;
+   span.to    = span.high + 1u;
+   return span;
+}
+
+/* The batch's window from left to right. What is drawn so far has the one from before. */
+static void set_window_across(uint32_t and_x, uint32_t or_x)
+{
+   gpu_hw_flush();
+   g_gpu_hw.uniforms.texture_window_and[0] = and_x;
+   g_gpu_hw.uniforms.texture_window_or[0]  = or_x;
+   g_gpu_hw.uniforms_dirty                 = true;
+   reserve_vertices();
+}
+
 static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
 {
    static const uint8_t sizes[4] = { 0, 1, 8, 16 };
@@ -1059,6 +1096,12 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
    /* The first texel; from right to left, that is an odd one. */
    const uint32_t first_u  = (texcoord & 0xFFu) | (flip_x ? 1u : 0u);
    uint32_t       first_v  = texcoord >> 8;
+   /* With a filter there are no texels to repeat. */
+   const bool     odd      = (rc & GPU_RC_TEXTURED) && !flip_x && (first_u & 1u) &&
+      g_settings.gpu_texture_filter == GPU_TEXTURE_FILTER_NEAREST;
+   const GPUTextureWindow *window = &g_gpu.draw_mode.texture_window;
+   const bool     windowed = odd && window->and_x != 0xFFu;
+   uint8_t        columns[VRAM_WIDTH];
    gpu_rect_t     clip;
 
    if (width == 0)
@@ -1071,6 +1114,10 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
       return;
    set_batch_depth_buffer(false);
 
+   if (odd)
+      gpu_odd_start_columns(columns, GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode), window, first_u, 0, width);
+   if (windowed)
+      set_window_across(0xFFu, 0);
    gpu_clip_to_drawing_area(&clip, pos_x, pos_y, pos_x + width, pos_y + height);
    separate_passes(&clip);
 
@@ -1084,12 +1131,16 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
 
       for (x = 0; x < width;)
       {
-         const texture_span_t u      = next_span(&u_pos, width - x, flip_x);
+         const texture_span_t u      = odd ? next_run(columns + x, width - x)
+            : next_span(&u_pos, width - x, flip_x);
          const float          x0     = (float)(pos_x + x);
          const float          x1     = x0 + (float)u.count;
          const uint32_t       limits = UV_LIMITS(u.low, v.low, u.high, v.high);
-         gpu_hw_vertex_t     *next   = g_gpu_hw.next_vertex;
+         gpu_hw_vertex_t     *next;
 
+         if (odd)
+            need_vertices(6);
+         next = g_gpu_hw.next_vertex;
          SET_VERTEX(&next[0], x0, y0, depth, color, texpage, u.from, v.from, limits);
          SET_VERTEX(&next[1], x1, y0, depth, color, texpage, u.to, v.from, limits);
          SET_VERTEX(&next[2], x0, y1, depth, color, texpage, u.from, v.to, limits);
@@ -1102,6 +1153,8 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
       }
       y += v.count;
    }
+   if (windowed)
+      set_window_across(window->and_x, window->or_x);
 
    add_dirty(&clip);
    gpu_add_rectangle_ticks(clip.right - clip.left, clip.bottom - clip.top, rc);
@@ -1115,16 +1168,6 @@ static void draw_rectangle(uint32_t rc, uint32_t texpage, float depth)
       command->texcoord = texcoord;
       gpu_backend_push(&command->draw);
    }
-}
-
-/* Room for count more vertices within a primitive: what there is of it so far may be drawn first. */
-static void need_vertices(uint32_t count)
-{
-   if ((size_t)(g_gpu_hw.vertices_end - g_gpu_hw.next_vertex) >= count)
-      return;
-   gpu_hw_flush();
-   g_gpu_hw.driver->map_vertices(count);
-   g_gpu_hw.next_vertex = g_gpu_hw.vertices;
 }
 
 static void draw_flat_rectangle(int32_t left, int32_t top, int32_t right, int32_t bottom, uint32_t color, float depth)

@@ -67,6 +67,9 @@
     (GPU_RC_PRIMITIVE(rc) == GPU_PRIMITIVE_POLYGON && \
      (((rc) & GPU_RC_SHADED) != 0 || ((rc) & (GPU_RC_TEXTURED | GPU_RC_RAW_TEXTURE)) == GPU_RC_TEXTURED)))
 
+/* The texels in a line of the texture cache, less one, by GPU_DRAW_MODE_TEXTURE_MODE */
+#define GPU_TEXTURE_CACHE_LINE_MASK(mode) (((mode) >= 2) ? 3u : (15u >> (mode)))
+
 typedef enum
 {
    GPU_TEXTURE_MODE_PALETTE_4BIT = 0,

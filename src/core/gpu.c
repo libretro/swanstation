@@ -395,15 +395,14 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
       if (crtc->current_scanline == crtc->vertical_total)
       {
          crtc->current_scanline = 0;
-         g_gpu.stat            &= ~GPUSTAT_INTERLACED_FIELD;
          if (g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE)
          {
             crtc->interlaced_field ^= 1u;
-            if (!crtc->interlaced_field)
-               g_gpu.stat |= GPUSTAT_INTERLACED_FIELD;
+            g_gpu.stat = (g_gpu.stat & ~GPUSTAT_INTERLACED_FIELD) |
+               (crtc->interlaced_field ? 0 : GPUSTAT_INTERLACED_FIELD);
          }
          else
-            crtc->interlaced_field = 0; /* and the bit in GPUSTAT: set on new GPUs, clear on old ones */
+            crtc->interlaced_field = 0; /* and the bit in GPUSTAT stays what it is, which is set after a reset */
       }
    }
 
@@ -1278,9 +1277,9 @@ static void soft_reset(void)
    if (g_gpu.blitter_state == BLITTER_WRITING_VRAM)
       finish_vram_write();
 
-   g_gpu.stat = (g_gpu.stat & (GPUSTAT_INTERLACED_FIELD | GPUSTAT_INTERRUPT | GPUSTAT_DMA_REQUEST | GPUSTAT_IDLE |
+   g_gpu.stat = (g_gpu.stat & (GPUSTAT_DMA_REQUEST | GPUSTAT_IDLE |
             GPUSTAT_READY_TO_SEND_VRAM | GPUSTAT_READY_TO_RECEIVE_DMA | GPUSTAT_DISPLAY_LINE_LSB)) |
-      GPUSTAT_DISPLAY_DISABLE | ((g_system.region == CONSOLE_REGION_PAL) ? GPUSTAT_PAL : 0);
+      GPUSTAT_DISPLAY_DISABLE | GPUSTAT_INTERLACED_FIELD | ((g_system.region == CONSOLE_REGION_PAL) ? GPUSTAT_PAL : 0);
    memset(&g_gpu.drawing_area, 0, sizeof(g_gpu.drawing_area));
    g_gpu.drawing_area_changed          = true;
    g_gpu.drawing_offset_x              = 0;
@@ -1415,24 +1414,34 @@ static void write_gp1(uint32_t value)
       case 0x14: case 0x15: case 0x16: case 0x17:
       case 0x18: case 0x19: case 0x1A: case 0x1B:
       case 0x1C: case 0x1D: case 0x1E: case 0x1F:
-         switch (value & 7u)
+         /* As the GPU of all but the first consoles answers. What an answer has no bits for is as it was, and so is
+          * all of it for the rest. */
+#define ANSWER(bits, value) (g_gpu.gpuread_latch = (g_gpu.gpuread_latch & ~((1u << (bits)) - 1u)) | (value))
+         switch (value & 0xFu)
          {
             case 2:
-               g_gpu.gpuread_latch = g_gpu.draw_mode.texture_window_value;
+               ANSWER(20, g_gpu.draw_mode.texture_window_value);
                break;
             case 3:
-               g_gpu.gpuread_latch = (g_gpu.drawing_area.left & 0x3FFu) | ((g_gpu.drawing_area.top & 0x3FFu) << 10);
+               ANSWER(20, (g_gpu.drawing_area.left & 0x3FFu) | ((g_gpu.drawing_area.top & 0x3FFu) << 10));
                break;
             case 4:
-               g_gpu.gpuread_latch = (g_gpu.drawing_area.right & 0x3FFu) | ((g_gpu.drawing_area.bottom & 0x3FFu) << 10);
+               ANSWER(20, (g_gpu.drawing_area.right & 0x3FFu) | ((g_gpu.drawing_area.bottom & 0x3FFu) << 10));
                break;
             case 5:
-               g_gpu.gpuread_latch = ((uint32_t)g_gpu.drawing_offset_x & 0x7FFu) |
-                  (((uint32_t)g_gpu.drawing_offset_y & 0x7FFu) << 11);
+               ANSWER(22, ((uint32_t)g_gpu.drawing_offset_x & 0x7FFu) |
+                     (((uint32_t)g_gpu.drawing_offset_y & 0x7FFu) << 11));
+               break;
+            case 7: /* its version */
+               g_gpu.gpuread_latch = 2;
+               break;
+            case 8:
+               g_gpu.gpuread_latch = 0;
                break;
             default:
                break;
          }
+#undef ANSWER
          break;
 
       default:
