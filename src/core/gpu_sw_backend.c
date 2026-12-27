@@ -81,39 +81,65 @@ FORCE_INLINE void load_shade_params(shade_params_t *sp, const gpu_draw_command_t
    sp->window_or_y       = command->window.or_y;
 }
 
+/* The console's texture cache, 256 lines of 4 halfwords, for the primitives that may read what they draw: a line that
+ * was read is not read again before another takes its place. It starts out empty for each of them. */
+static uint32_t s_cache_lines[256]; /* where in VRAM each is from */
+static uint16_t s_cache_texels[256][4];
+
+static void clear_texture_cache(void)
+{
+   memset(s_cache_lines, 0xFF, sizeof(s_cache_lines));
+}
+
+static uint32_t cached_texels(uint32_t mode, uint32_t x, uint32_t y)
+{
+   const uint32_t line = y * (VRAM_WIDTH / 4u) + (x >> 2);
+   const uint32_t at   = (mode == GPU_TEXTURE_MODE_PALETTE_4BIT) ? (((x >> 2) & 3u) | ((y & 63u) << 2))
+      : (((x >> 2) & 7u) | ((y & 31u) << 3));
+   if (s_cache_lines[at] != line)
+   {
+      s_cache_lines[at] = line;
+      memcpy(s_cache_texels[at], &g_vram[line * 4u], sizeof(s_cache_texels[at]));
+   }
+   return s_cache_texels[at][x & 3u];
+}
+
 /* One pixel, to dst. to_5_bits is s_to_5_bits from where this pixel's dithering starts. Colours and texture
- * coordinates are 8 bits. masked: some pixels may be protected. */
+ * coordinates are 8 bits. masked: some pixels may be protected. cached: through the texture cache. */
 FORCE_INLINE void shade_pixel(const shade_params_t *sp, uint16_t *dst, const uint8_t *to_5_bits, uint32_t r,
       uint32_t g, uint32_t b, uint32_t u, uint32_t v, const bool textured, const bool raw, const bool transparent,
-      const bool masked)
+      const bool masked, const bool cached)
 {
    const uint32_t bg = (transparent || masked) ? *dst : 0;
    uint32_t       color;
 
    if (textured)
    {
-      const uint16_t *texels;
-      uint32_t        texel;
+      uint32_t texel, y;
 
       u      = (u & sp->window_and_x) | sp->window_or_x;
       v      = (v & sp->window_and_y) | sp->window_or_y;
-      texels = &g_vram[(sp->page_y + v) * VRAM_WIDTH];
+      y      = sp->page_y + v;
+#define TEXELS_AT(x) \
+   (cached ? cached_texels(sp->texture_mode, (x) & VRAM_WIDTH_MASK, y) \
+      : g_vram[y * VRAM_WIDTH + ((x) & VRAM_WIDTH_MASK)])
       switch (sp->texture_mode)
       {
          case GPU_TEXTURE_MODE_PALETTE_4BIT:
-            texel = texels[(sp->page_x + (u >> 2)) & VRAM_WIDTH_MASK];
+            texel = TEXELS_AT(sp->page_x + (u >> 2));
             texel = g_sw_palette[(texel >> ((u & 3u) * 4u)) & 0xFu];
             break;
 
          case GPU_TEXTURE_MODE_PALETTE_8BIT:
-            texel = texels[(sp->page_x + (u >> 1)) & VRAM_WIDTH_MASK];
+            texel = TEXELS_AT(sp->page_x + (u >> 1));
             texel = g_sw_palette[(texel >> ((u & 1u) * 8u)) & 0xFFu];
             break;
 
          default:
-            texel = texels[(sp->page_x + u) & VRAM_WIDTH_MASK];
+            texel = TEXELS_AT(sp->page_x + u);
             break;
       }
+#undef TEXELS_AT
 
       if (texel == 0)
          return;
@@ -327,12 +353,13 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
             hold_pixels(&pixels, &sp, transparent, dst, end_x - first_x);
             for (x = 0; x < pixels.count; x++)
                shade_pixel(&sp, held_pixel(&pixels, x), NOT_DITHERED, r, g, b, columns[x], v, textured, raw,
-                     transparent, true);
+                     transparent, true, true);
             write_held_pixels(&pixels, pixels.count);
             continue;
          }
          for (x = first_x; x < end_x; x++)
-            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, columns[x - first_x], v, textured, raw, transparent, true);
+            shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, columns[x - first_x], v, textured, raw,
+                  transparent, true, false);
       }
       return;
    }
@@ -353,20 +380,20 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
          hold_pixels(&pixels, &sp, transparent, dst, end_x - first_x);
          for (x = first_x; x < end_x; x++)
             shade_pixel(&sp, held_pixel(&pixels, x - first_x), NOT_DITHERED, r, g, b,
-                  (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw, transparent, true);
+                  (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw, transparent, true, true);
          write_held_pixels(&pixels, pixels.count);
       }
       else if (sp.mask_and)
       {
          for (x = first_x; x < end_x; x++)
             shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw,
-                  transparent, true);
+                  transparent, true, false);
       }
       else
       {
          for (x = first_x; x < end_x; x++)
             shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw,
-                  transparent, false);
+                  transparent, false, false);
       }
    }
 }
@@ -411,7 +438,10 @@ void gpu_sw_draw_rectangle(const gpu_rectangle_command_t *command)
    };
    const uint32_t rc = command->draw.rc;
    if ((rc & GPU_RC_TEXTURED) && rectangle_reads_itself(command))
+   {
+      clear_texture_cache();
       draw_rectangle(command, true, (rc & GPU_RC_RAW_TEXTURE) != 0, (rc & GPU_RC_TRANSPARENT) != 0, true);
+   }
    else
       draw[(rc >> 24) & 7u](command);
 }
@@ -520,7 +550,7 @@ FORCE_INLINE void shade_span(const shade_params_t *sp, uint16_t *dst, uint32_t x
       {
          shade_pixel(sp, held_pixel(&pixels, i), dithered ? (s_to_5_bits + dither[x & 3u]) : NOT_DITHERED,
                ig.r >> COORD_SHIFT, ig.g >> COORD_SHIFT, ig.b >> COORD_SHIFT, ig.u >> COORD_SHIFT,
-               ig.v >> COORD_SHIFT, textured, raw, transparent, masked);
+               ig.v >> COORD_SHIFT, textured, raw, transparent, masked, true);
          ADD_DELTAS(ig, deltas, dx, 1);
       }
       write_held_pixels(&pixels, width);
@@ -531,7 +561,7 @@ FORCE_INLINE void shade_span(const shade_params_t *sp, uint16_t *dst, uint32_t x
    {
       shade_pixel(sp, dst, dithered ? (s_to_5_bits + dither[x & 3u]) : NOT_DITHERED, ig.r >> COORD_SHIFT,
             ig.g >> COORD_SHIFT, ig.b >> COORD_SHIFT, ig.u >> COORD_SHIFT, ig.v >> COORD_SHIFT, textured, raw,
-            transparent, masked);
+            transparent, masked, false);
       dst++;
       x++;
       ADD_DELTAS(ig, deltas, dx, 1);
@@ -831,6 +861,8 @@ void gpu_sw_draw_polygon(const gpu_polygon_command_t *command)
    const draw_t   function = ((rc & GPU_RC_TEXTURED) && polygon_reads_itself(command)) ? draw_held_triangle
       : draw[shaded * 2u + dithered][(rc >> 24) & 7u];
 
+   if (function == draw_held_triangle)
+      clear_texture_cache();
    function(&command->draw, &command->vertices[0], &command->vertices[1], &command->vertices[2]);
    if (rc & GPU_RC_QUAD)
       function(&command->draw, &command->vertices[1], &command->vertices[2], &command->vertices[3]);
@@ -929,7 +961,7 @@ FORCE_INLINE void draw_line(const gpu_draw_command_t *command, const gpu_line_ve
          shade_pixel(&sp, &g_vram[py * VRAM_WIDTH + px],
                dithered ? (s_to_5_bits + s_dither_start[py & 3u][px & 3u]) : NOT_DITHERED,
                (r >> LINE_RGB_FRACT_BITS) & 0xFFu, (g >> LINE_RGB_FRACT_BITS) & 0xFFu,
-               (b >> LINE_RGB_FRACT_BITS) & 0xFFu, 0, 0, false, false, transparent, true);
+               (b >> LINE_RGB_FRACT_BITS) & 0xFFu, 0, 0, false, false, transparent, true, false);
 
       x += (uint64_t)dx;
       y += (uint64_t)dy;

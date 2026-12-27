@@ -443,7 +443,7 @@ case "$SUITE" in
   polygon)
     run_golden gpu_polygon 2400 152 24
     # What is on top of itself, or starts from either of two corners, and palettes that change while they are in use;
-    # Beetle PSX's software renderer comes to the same, but for the last, which it draws at once.
+    # Beetle PSX's software renderer comes to the same.
     build_rom vram_ops
     for case in "11 vram_overlaps" "12 vram_palettes" "13 vram_feedback"; do
       set -- $case
