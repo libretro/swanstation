@@ -1249,14 +1249,16 @@ EOF
       fi
     done
 
-    # What must not change the picture, with every rule held to along the way
+    # What must not change the picture, with every rule held to along the way.
+    # (It is drawn once, and is there from frame 4 on: what is drawn at another
+    # scale or with another filter is another picture.)
     bios gpu_scene 0
     hw metal still 12 swanstation_GPU_Renderer=Metal
     still="$WORK/still-metal-11.ppm"
     for case in "HWR_REMAKE=6" "HWR_REMAKE=6 HWR_UNLOAD_FIRST=1" "HWR_STATE=6" "HWR_LAG=9" "HWR_LAG=0" \
-      "HWR_OPTIONS=3:swanstation_GPU_ResolutionScale=2;6:swanstation_GPU_ResolutionScale=1" \
-      "HWR_OPTIONS=3:swanstation_GPU_MSAA=4-ssaa;5:swanstation_GPU_TextureFilter=xBR;8:swanstation_GPU_MSAA=1;9:swanstation_GPU_TextureFilter=Nearest" \
-      "HWR_OPTIONS=3:swanstation_GPU_PGXPEnable=true;5:swanstation_GPU_PGXPDepthBuffer=true;8:swanstation_GPU_PGXPEnable=false"; do
+      "HWR_OPTIONS=5:swanstation_GPU_ResolutionScale=2;8:swanstation_GPU_ResolutionScale=1" \
+      "HWR_OPTIONS=5:swanstation_GPU_MSAA=4-ssaa;6:swanstation_GPU_TextureFilter=xBR;8:swanstation_GPU_MSAA=1;9:swanstation_GPU_TextureFilter=Nearest" \
+      "HWR_OPTIONS=5:swanstation_GPU_PGXPEnable=true;6:swanstation_GPU_PGXPDepthBuffer=true;8:swanstation_GPU_PGXPEnable=false"; do
       with "$case HWR_HOLD=1" hw metal case 12 swanstation_GPU_Renderer=Metal
       if ! near=$(python3 "$TESTS/compare_pictures.py" "$still" "$WORK/case-metal-11.ppm" 0.02); then
         echo "metal: with $case the picture is another: $near"
