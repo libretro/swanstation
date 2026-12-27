@@ -575,6 +575,17 @@ static void separate_passes(const gpu_rect_t *rect)
    add_rect(&g_gpu_hw.two_pass_rect, rect);
 }
 
+/* For a part of a primitive that may be on top of the one before it, whose masked pixels it stays off. */
+static float next_part_depth(void)
+{
+   if (!GPU_HW_IS_CHECKING_MASK())
+      return GPU_HW_CURRENT_DEPTH();
+   if (g_gpu_hw.current_depth >= MAX_DEPTH_STEP)
+      reserve_vertices();
+   g_gpu_hw.current_depth++;
+   return GPU_HW_CURRENT_DEPTH();
+}
+
 static void set_batch_depth_buffer(bool enabled)
 {
    if (g_gpu_hw.batch.use_depth_buffer == enabled)
@@ -824,23 +835,23 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       }
       gpu_clip_to_drawing_area(&all, left, top, right, bottom);
       separate_passes(&all);
-      /* The second triangle is on top of the first with both on the same side of the edge they share. */
-      if (num_vertices == 4)
-      {
-         const int32_t edge_x = x[2] - x[1], edge_y = y[2] - y[1];
-         const int32_t side_0 = edge_x * (y[0] - y[1]) - edge_y * (x[0] - x[1]);
-         const int32_t side_3 = edge_x * (y[3] - y[1]) - edge_y * (x[3] - x[1]);
-         folded = (side_0 > 0 && side_3 > 0) || (side_0 < 0 && side_3 < 0);
-      }
+   }
+   /* The second triangle is on top of the first with both on the same side of the edge they share. */
+   if (num_vertices == 4 && (GPU_HW_NEEDS_TWO_PASSES() || GPU_HW_IS_CHECKING_MASK()))
+   {
+      const int32_t edge_x = x[2] - x[1], edge_y = y[2] - y[1];
+      const int32_t side_0 = edge_x * (y[0] - y[1]) - edge_y * (x[0] - x[1]);
+      const int32_t side_3 = edge_x * (y[3] - y[1]) - edge_y * (x[3] - x[1]);
+      folded = (side_0 > 0 && side_3 > 0) || (side_0 < 0 && side_3 < 0);
    }
 
    /* A quad is two triangles, each of which is left out if it is too large. */
    for (first = 0; first + 3u <= num_vertices; first++)
    {
-      /* The order the console has the second one in counts for how long it takes. */
-      const uint32_t a     = first ? 2u : 0u;
-      const uint32_t b     = 1u;
-      const uint32_t c     = first ? 3u : 2u;
+      /* Of two corners that are both the leftmost it is the order that says which one the console starts from. */
+      const uint32_t a     = first;
+      const uint32_t b     = first + 1u;
+      const uint32_t c     = first + 2u;
       const int32_t  min_x = MIN_OF3(x[a], x[b], x[c]);
       const int32_t  max_x = MAX_OF3(x[a], x[b], x[c]);
       const int32_t  min_y = MIN_OF3(y[a], y[b], y[c]);
@@ -854,8 +865,14 @@ static void draw_polygon(uint32_t rc, uint32_t texpage, float depth)
       gpu_add_triangle_ticks(GPU_XY(x[a], y[a]), GPU_XY(x[b], y[b]), GPU_XY(x[c], y[c]), rc);
       if (first && folded)
       {
-         break_batch();
-         add_rect(&g_gpu_hw.two_pass_rect, &clip);
+         const float part_depth = next_part_depth();
+         for (i = 1; i < 4; i++)
+            vertices[i].z = part_depth;
+         if (GPU_HW_NEEDS_TWO_PASSES())
+         {
+            break_batch();
+            add_rect(&g_gpu_hw.two_pass_rect, &clip);
+         }
       }
       g_gpu_hw.next_vertex[0] = vertices[a];
       g_gpu_hw.next_vertex[1] = vertices[b];
@@ -1147,15 +1164,18 @@ static void draw_line_segment(int32_t x0, int32_t y0, uint32_t color0, int32_t x
    if (max_x - min_x >= MAX_PRIMITIVE_WIDTH || max_y - min_y >= MAX_PRIMITIVE_HEIGHT)
       return;
    gpu_clip_to_drawing_area(&clip, min_x, min_y, max_x, max_y);
-   add_dirty(&clip);
    gpu_add_line_ticks(clip.right - clip.left, clip.bottom - clip.top);
 
    /* Drawn larger, or with more samples, it has pixels the console's does not. */
    if (g_gpu_hw.resolution_scale == 1 && g_gpu_hw.multisamples == 1)
    {
+      add_dirty(&clip);
       draw_line_pixels(x0, y0, color0, x1, y1, color1, depth, &clip);
       return;
    }
+   /* A slanting one is in half of the pixel next to it at either end. */
+   gpu_clip_to_drawing_area(&clip, min_x - 1, min_y - 1, max_x + 1, max_y + 1);
+   add_dirty(&clip);
    need_vertices(6);
    v = g_gpu_hw.next_vertex;
 
@@ -1170,36 +1190,29 @@ static void draw_line_segment(int32_t x0, int32_t y0, uint32_t color0, int32_t x
       const float length_x = (float)fabs(dx);
       const float length_y = (float)fabs(dy);
 
-      /* The last pixel belongs to it, so the end that is right or below goes one step further. */
+      /* The last pixel belongs to it, so the end that is right or below goes one step further, and it goes through the
+       * middle of the pixels at both ends. */
       if (length_x > length_y)
       {
          const float slope = dy / length_x;
          fill_x = 0.0f;
          fill_y = 1.0f;
          if (dx > 0.0f)
-         {
             bx += 1.0f;
-            by += slope;
-         }
          else
-         {
             ax += 1.0f;
-            ay -= slope;
-         }
+         ay -= 0.5f * slope;
+         by += 0.5f * slope;
       }
       else
       {
          const float slope = dx / length_y;
          if (dy > 0.0f)
-         {
             by += 1.0f;
-            bx += slope;
-         }
          else
-         {
             ay += 1.0f;
-            ax -= slope;
-         }
+         ax -= 0.5f * slope;
+         bx += 0.5f * slope;
       }
    }
 
@@ -1251,6 +1264,8 @@ static void draw_line(uint32_t rc, float depth)
       const int32_t  end_x     = g_gpu.drawing_offset_x + GPU_VERTEX_X(position);
       const int32_t  end_y     = g_gpu.drawing_offset_y + GPU_VERTEX_Y(position);
 
+      if (i > 1)
+         depth = next_part_depth();
       draw_line_segment(x, y, color, end_x, end_y, end_color, depth);
       x     = end_x;
       y     = end_y;

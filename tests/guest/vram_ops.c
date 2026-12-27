@@ -41,7 +41,14 @@
  * their two triangles are on top of each other as well.
  *
  * Mode 10 draws triangles with edges of 45 degrees. A pixel's first texel is
- * within one at any resolution if the pixel is, but not all of its texels. */
+ * within one at any resolution if the pixel is, but not all of its texels.
+ *
+ * Mode 11 is of what is on top of itself: quads whose two triangles are, and
+ * lines of many points that cross themselves, with the mask bit set and
+ * checked, copies onto a part of where they are from, some of them in the
+ * page that is drawn from next at another depth, and quads with two corners
+ * that are both the leftmost. Some have the bit that says raw and no texture.
+ * RAM[4 + 4 * n] is the checksum after 16 of them. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -286,6 +293,96 @@ static void half_squares(void)
   }
 }
 
+static void on_top_of_itself(void)
+{
+  u32 op, i, k;
+
+  /* a page of noise, whose texels are never 0, and a palette in it */
+  GP0(0xA0000000u);
+  GP0(XY(512, 0));
+  GP0(XY(256, 256));
+  for (i = 0; i < 256u * 256u / 2u; i++)
+    GP0(((rng() << 16) ^ rng()) | 0x00010001u);
+
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    for (i = 0; i < 16u; i++)
+    {
+      const u32 kind = rng() & 3u;
+      const u32 x = rng() & 127u, y = rng() & 127u;
+      wait_status(0x04000000u);
+      GP0(0xE1000600u);
+      GP0(0xE6000000u | (rng() & 3u));
+      if (kind == 0)
+      {
+        /* a quad, its corners in any of three orders: as they should be, folded, and from right to left */
+        static const u32 orders[4] = {0x3210u, 0x2310u, 0x2301u, 0x2301u};
+        const u32 order = orders[rng() & 3u];
+        const u32 textured = rng() & 1u;
+        const u32 depth = rng() % 3u;
+        const u32 right = 40u + (rng() & 63u), down = 40u + (rng() & 63u);
+        const u32 aside = rng() & 15u;
+        GP0(0x38000000u | (textured << 26) | ((rng() & 1u) << 24) | (rng() & 0xFFFFFFu));
+        for (k = 0; k < 4u; k++)
+        {
+          const u32 corner = (order >> (k * 4u)) & 3u;
+          if (k)
+            GP0(rng() & 0xFFFFFFu);
+          GP0(XY(x + ((corner & 1u) ? right + ((corner & 2u) ? aside : 0u) : 0u), y + ((corner & 2u) ? down : 0u)));
+          if (textured)
+          {
+            u32 high = 0;
+            if (k == 0)
+              high = ((192u + (rng() & 63u)) << 6) | (512u / 16u);
+            else if (k == 1)
+              high = (depth << 7) | 8u;
+            GP0((high << 16) | (((corner & 1u) * 64u + ((corner & 2u) << 13)) + (rng() & 0x0F0Fu)));
+          }
+        }
+      }
+      else if (kind == 1)
+      {
+        GP0(0x48000000u | (rng() & 0xFFFFFFu));
+        for (k = 0; k < 5u; k++)
+        {
+          u32 n;
+          for (n = 0; n < 200u; n++)
+            (void)IO32(0x1814);
+          GP0(XY(x + (rng() & 63u), y + (rng() & 63u)));
+        }
+        GP0(0x55555555u);
+      }
+      else
+      {
+        /* In the page only what is above the palettes is copied. */
+        const u32 from = (rng() & 1u) ? 512u : 0u;
+        const u32 w = 20u + (rng() & 63u), h = 20u + (rng() & 31u);
+        GP0(0x80000000u);
+        GP0(XY(from + 20u + x, y >> 1));
+        GP0(XY(from + 20u + x + (rng() & 31u) - 16u, (y >> 1) + (rng() & 31u)));
+        GP0(XY(w, h));
+        if (kind == 3)
+        {
+          /* one of 4 bits a texel, and one of 16 from further right in the same page */
+          GP0(0xE1000408u);
+          GP0(0x65808080u);
+          GP0(XY(300u + x, y));
+          GP0((((192u + (rng() & 63u)) << 6 | (512u / 16u)) << 16) | (rng() & 0x7F3Fu));
+          GP0(XY(16u, 16u));
+          GP0(0xE1000508u);
+          GP0(0x65808080u);
+          GP0(XY(300u + x, 200u + y));
+          GP0(XY(20u + x, y >> 1));
+          GP0(XY(60u, 40u));
+        }
+      }
+    }
+    wait_status(0x04000000u);
+    GP0(0xE6000000u);
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 static void lines(void)
 {
   u32 op, i, k;
@@ -358,6 +455,8 @@ void test_main(void)
       blends();
     else if (param_mode == 10)
       half_squares();
+    else if (param_mode == 11)
+      on_top_of_itself();
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

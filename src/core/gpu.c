@@ -524,6 +524,9 @@ static void set_draw_mode(uint32_t mode)
       g_gpu.draw_mode.texture_page_y       = GPU_DRAW_MODE_PAGE_Y(mode);
       g_gpu.draw_mode.texture_page_changed = true;
    }
+   /* How deep its texels are says how wide it is, and whether it has a palette. */
+   if (GPU_DRAW_MODE_TEXTURE_MODE(mode) != GPU_DRAW_MODE_TEXTURE_MODE(old_mode))
+      g_gpu.draw_mode.texture_page_changed = true;
    g_gpu.draw_mode.mode = (uint16_t)mode;
 
    if ((g_gpu.stat ^ mode) & GPUSTAT_DRAW_TO_DISPLAYED_FIELD)
@@ -531,6 +534,24 @@ static void set_draw_mode(uint32_t mode)
 
    g_gpu.stat = (g_gpu.stat & ~(GPU_DRAW_MODE_GPUSTAT_MASK | GPUSTAT_TEXTURE_DISABLE)) |
       (mode & GPU_DRAW_MODE_GPUSTAT_MASK) | ((mode & GPU_DRAW_MODE_TEXTURE_DISABLE) ? GPUSTAT_TEXTURE_DISABLE : 0);
+}
+
+/* The console copies row after row, so where the destination is over the source and further down, rows are read that
+ * were written before. A hardware renderer reads all of it first: it copies as many rows at a time as are not. */
+static void copy_vram(uint32_t source, uint32_t destination, uint32_t width, uint32_t height)
+{
+   const uint32_t right = (GPU_XY_W(destination) - GPU_XY_W(source)) & VRAM_WIDTH_MASK;
+   const uint32_t down  = (GPU_XY_H(destination) - GPU_XY_H(source)) & VRAM_HEIGHT_MASK;
+   uint32_t       row   = 0;
+
+   if (g_gpu.renderer != &g_gpu_sw_renderer && down != 0 && (right < width || VRAM_WIDTH - right < width))
+   {
+      for (; height - row > down; row += down)
+         g_gpu.renderer->copy_vram(GPU_XY(GPU_XY_W(source), (GPU_XY_H(source) + row) & VRAM_HEIGHT_MASK),
+               GPU_XY(GPU_XY_W(destination), (GPU_XY_H(destination) + row) & VRAM_HEIGHT_MASK), GPU_XY(width, down));
+   }
+   g_gpu.renderer->copy_vram(GPU_XY(GPU_XY_W(source), (GPU_XY_H(source) + row) & VRAM_HEIGHT_MASK),
+         GPU_XY(GPU_XY_W(destination), (GPU_XY_H(destination) + row) & VRAM_HEIGHT_MASK), GPU_XY(width, height - row));
 }
 
 static void set_texture_palette(uint32_t palette)
@@ -843,7 +864,7 @@ static bool execute_command(void)
          if (source != destination || (g_gpu.stat & GPUSTAT_SET_MASK))
          {
             g_gpu.renderer->flush();
-            g_gpu.renderer->copy_vram(source, destination, GPU_XY(width, height));
+            copy_vram(source, destination, width, height);
          }
 
          ADD_COMMAND_TICKS(width * height * 2u);

@@ -609,7 +609,7 @@ void gpu_sw_draw_polygon(const gpu_polygon_command_t *command)
         draw_triangle_xd, draw_triangle_r,  draw_triangle_xtd,  draw_triangle_rt },
       { draw_triangle_g,  draw_triangle_g,  draw_triangle_gt,   draw_triangle_gt,
         draw_triangle_gx, draw_triangle_r,  draw_triangle_gxt,  draw_triangle_rt },
-      { draw_triangle_gd, draw_triangle_g,  draw_triangle_gtd,  draw_triangle_gt,
+      { draw_triangle_gd, draw_triangle_gd, draw_triangle_gtd,  draw_triangle_gtd,
         draw_triangle_gxd, draw_triangle_r, draw_triangle_gxtd, draw_triangle_rt }
    };
    const uint32_t rc       = command->draw.rc;
@@ -619,7 +619,7 @@ void gpu_sw_draw_polygon(const gpu_polygon_command_t *command)
 
    function(&command->draw, &command->vertices[0], &command->vertices[1], &command->vertices[2]);
    if (rc & GPU_RC_QUAD)
-      function(&command->draw, &command->vertices[2], &command->vertices[1], &command->vertices[3]);
+      function(&command->draw, &command->vertices[1], &command->vertices[2], &command->vertices[3]);
 }
 
 #define LINE_XY_FRACT_BITS  32
