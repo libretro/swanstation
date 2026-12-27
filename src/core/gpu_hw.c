@@ -137,8 +137,7 @@ static void update_software_renderer(bool copy_vram)
    if (copy_vram)
    {
       gpu_backend_set_drawing_area();
-      if (g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
-         gpu_backend_load_palette(g_gpu.loaded_palette);
+      gpu_load_loaded_palette();
    }
 }
 
@@ -352,10 +351,13 @@ static bool is_texture_in(const gpu_rect_t *rect)
    return RECTS_INTERSECT(&area, rect);
 }
 
+/* The one that was loaded last. What is left of another that had 256 colors, whose first 16 this has replaced, is not
+ * held: they are loaded again, all of them, if the game goes back to it. */
 static void hold_palette(void)
 {
-   const uint32_t palette = g_gpu.loaded_palette;
-   const uint32_t right   = GPU_PALETTE_X(palette) + GPU_LOADED_PALETTE_SIZE(palette);
+   const uint32_t palette = GPU_LOADED_PALETTE_FIRST(g_gpu.loaded_palette);
+   const uint32_t right   = GPU_PALETTE_X(palette) +
+      ((GPU_LOADED_PALETTE_REST(g_gpu.loaded_palette) == palette) ? 256u : 16u);
    g_gpu_hw.palette_rect.left   = GPU_PALETTE_X(palette);
    g_gpu_hw.palette_rect.top    = GPU_PALETTE_Y(palette);
    g_gpu_hw.palette_rect.right  = MIN_OF(right, VRAM_WIDTH);

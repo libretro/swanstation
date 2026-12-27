@@ -89,7 +89,7 @@ void gpu_backend_fill_vram(uint32_t position, uint32_t size, uint32_t color);
 /* Nothing to do for data that is g_vram already. */
 void gpu_backend_update_vram(uint32_t position, uint32_t size, const void *data, bool set_mask, bool check_mask);
 void gpu_backend_copy_vram(uint32_t source, uint32_t destination, uint32_t size);
-/* What primitives with a palette use from now on: GPU_LOADED_PALETTE_* */
+/* What primitives with a palette use from now on: GPU_LOAD_PALETTE_* */
 void gpu_backend_load_palette(uint32_t palette);
 
 /* All 256 colors it holds, for save states. */

@@ -52,10 +52,14 @@
  *
  * Mode 12 writes over the palette that is in use, by upload, copy, fill and
  * drawing, and draws on. The console has loaded it, and goes on with what it
- * has until a primitive has another, or one of as many colours, or the cache
- * is cleared. Primitives without a palette, from another page, leave it as it
- * is. RAM[4 + 4 * n] is the checksum after 32 times. (The hardware renderers
- * have no place for it once such a one is from the page that it is in.)
+ * has until a primitive has another, or the cache is cleared; the first 16
+ * colours are on their own, and one of 256 loads no more than those again if
+ * another of 16 was there in between. Primitives without a palette, from
+ * another page, leave it as it is. RAM[4 + 4 * n] is the checksum after 32
+ * times. (The hardware renderers have no place for it once such a one is from
+ * the page that it is in, nor for the rest of 256 colours beside another 16.)
+ * Mode 14 is the same for these: it clears the cache before it goes back to
+ * one of 256 after another of 16.
  *
  * Mode 13 draws over the texture that is read, 0 to 40 halfwords to the right
  * of it. Later consoles hold up to 32 pixels back, or 16 where VRAM is read
@@ -396,9 +400,10 @@ static void on_top_of_itself(void)
   }
 }
 
-static void held_palettes(void)
+static void held_palettes(u32 no_return)
 {
   u32 op, i, k;
+  u32 whole = 4, other = 0; /* which was loaded with 256 colours, 4 for none, and if another of 16 was since */
 
   /* a page of noise with four palettes in it, whose texels are never 0, and a piece of one below the picture */
   GP0(0xA0000000u);
@@ -449,10 +454,22 @@ static void held_palettes(void)
         GP0(XY(5, 1));
       }
       else if (kind == 4)
+      {
         GP0(0x01000000u);
+        whole = 4;
+      }
       wait_status(0x04000000u);
       /* 4 bits a texel mostly, else 8, or none */
       k = rng() & 7u;
+      if (no_return && k == 0 && whole == at && other)
+        GP0(0x01000000u);
+      if (k == 0)
+      {
+        whole = at;
+        other = 0;
+      }
+      else if (k != 1 && whole != at)
+        other = 1;
       GP0((k == 1) ? 0xE1000510u : (0xE1000408u | ((k == 0) ? 0x80u : 0u)));
       GP0(0x65808080u);
       GP0(to);
@@ -596,9 +613,11 @@ void test_main(void)
     else if (param_mode == 11)
       on_top_of_itself();
     else if (param_mode == 12)
-      held_palettes();
+      held_palettes(0);
     else if (param_mode == 13)
       own_texture();
+    else if (param_mode == 14)
+      held_palettes(1);
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

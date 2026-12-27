@@ -7,10 +7,10 @@ RETRO_BEGIN_DECLS
 
 /* Drawing to g_vram. */
 
-/* The palette that is loaded: the first 16 or all of them */
+/* The colors that are loaded, of one palette or the first 16 of another */
 extern uint16_t g_sw_palette[256];
 
-/* GPU_LOADED_PALETTE_* */
+/* GPU_LOAD_PALETTE_* */
 void gpu_sw_load_palette(uint32_t palette);
 
 void gpu_sw_set_drawing_area(const gpu_rect_t *area);

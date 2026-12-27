@@ -980,7 +980,7 @@ void gpu_sw_load_palette(uint32_t palette)
 {
    const uint16_t *line    = VRAM_LINE(GPU_PALETTE_Y(palette));
    const uint32_t  x       = GPU_PALETTE_X(palette);
-   const uint32_t  size    = GPU_LOADED_PALETTE_SIZE(palette);
+   const uint32_t  size    = GPU_LOAD_PALETTE_SIZE(palette);
    const uint32_t  to_edge = VRAM_WIDTH - x;
    const uint32_t  first   = MIN_OF(size, to_edge);
 

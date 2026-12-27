@@ -274,6 +274,7 @@ bool gpu_convert_screen_coordinates_to_beam(int32_t window_x, int32_t window_y, 
 float gpu_display_aspect_ratio(void);
 /* The size and shape of the next picture. */
 void gpu_set_display_parameters(void);
+void gpu_load_loaded_palette(void);
 
 /* The part of a primitive that is in the drawing area, right and bottom exclusive. */
 void gpu_clip_to_drawing_area(gpu_rect_t *clip, int32_t min_x, int32_t min_y, int32_t max_x, int32_t max_y);

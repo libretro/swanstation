@@ -595,20 +595,35 @@ static void set_texture_palette(uint32_t palette)
 /* For a textured primitive, once its page and palette are set. */
 static void load_palette(void)
 {
-   uint32_t palette;
+   uint32_t palette, rest;
 
    if (!GPU_DRAW_MODE_USES_PALETTE(g_gpu.draw_mode.mode))
       return;
    palette = g_gpu.draw_mode.palette;
-   if (GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode) == GPU_TEXTURE_MODE_PALETTE_8BIT)
-      palette |= GPU_LOADED_PALETTE_256;
-   if (g_gpu.loaded_palette == palette)
+   rest    = GPU_LOADED_PALETTE_REST(g_gpu.loaded_palette);
+   if (GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode) == GPU_TEXTURE_MODE_PALETTE_8BIT && rest != palette)
+   {
+      rest     = palette;
+      palette |= GPU_LOAD_PALETTE_256;
+   }
+   else if (GPU_LOADED_PALETTE_FIRST(g_gpu.loaded_palette) == palette)
       return;
 
-   g_gpu.loaded_palette           = palette;
+   g_gpu.loaded_palette           = (rest << 16) | (palette & GPU_PALETTE_MASK);
    g_gpu.draw_mode.palette_loaded = true;
    if (g_gpu.renderer == &g_gpu_sw_renderer || g_gpu.software_readbacks)
       gpu_backend_load_palette(palette);
+}
+
+/* All that is said to be loaded, from what is in VRAM now, for a software renderer that did not see it */
+void gpu_load_loaded_palette(void)
+{
+   const uint32_t first = GPU_LOADED_PALETTE_FIRST(g_gpu.loaded_palette);
+   const uint32_t rest  = GPU_LOADED_PALETTE_REST(g_gpu.loaded_palette);
+   if (rest != 0xFFFFu)
+      gpu_backend_load_palette(rest | GPU_LOAD_PALETTE_256);
+   if (first != rest)
+      gpu_backend_load_palette(first);
 }
 
 static void set_texture_window(uint32_t value)
@@ -1745,16 +1760,27 @@ static void do_state_palette(state_wrapper_t *sw)
    const bool software = has_colors;
 
    STATE_DO_EX(sw, g_gpu.loaded_palette, 58, GPU_LOADED_PALETTE_NONE);
-   if (g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
-      g_gpu.loaded_palette &= GPU_LOADED_PALETTE_MASK;
    if (sw->version < 58)
       return;
+   if (sw->reading)
+   {
+      uint32_t first = GPU_LOADED_PALETTE_FIRST(g_gpu.loaded_palette);
+      uint32_t rest  = GPU_LOADED_PALETTE_REST(g_gpu.loaded_palette);
+      /* one palette with a bit for 256 colors, until version 59 */
+      if (sw->version == 58 && g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
+         rest = (g_gpu.loaded_palette & GPU_LOAD_PALETTE_256) ? first : 0xFFFFu;
+      if (first != 0xFFFFu)
+         first &= GPU_PALETTE_MASK;
+      if (rest != 0xFFFFu)
+         rest &= GPU_PALETTE_MASK;
+      g_gpu.loaded_palette = (rest << 16) | first;
+   }
 
    state_do_bool(sw, &has_colors);
    if (!has_colors)
    {
-      if (sw->reading && software && g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
-         gpu_backend_load_palette(g_gpu.loaded_palette);
+      if (sw->reading && software)
+         gpu_load_loaded_palette();
       return;
    }
    if (!sw->reading)

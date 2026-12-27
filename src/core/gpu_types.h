@@ -116,11 +116,15 @@ typedef enum
 #define GPU_PALETTE_MASK       0x7FFFu
 #define GPU_PALETTE_X(palette) (((uint32_t)(palette) & 0x3Fu) * 16u)
 #define GPU_PALETTE_Y(palette) (((uint32_t)(palette) >> 6) & 0x1FFu)
-/* The one the console has loaded: where it is, and whether it has 256 colors and not 16; or none. */
-#define GPU_LOADED_PALETTE_256        0x10000u
-#define GPU_LOADED_PALETTE_MASK       (GPU_LOADED_PALETTE_256 | GPU_PALETTE_MASK)
+/* One to load: where it is, and whether it is 256 colors and not 16 */
+#define GPU_LOAD_PALETTE_256          0x10000u
+#define GPU_LOAD_PALETTE_SIZE(palette) (((palette) & GPU_LOAD_PALETTE_256) ? 256u : 16u)
+/* What the console has loaded: which palette the first 16 colors are of and, in the upper half, which the others are
+ * of, 0xFFFF for none. A primitive with 16 colors loads no more than those, and one with 256 what is not of its own
+ * (nugget, tests/gpu/cache-flush). */
 #define GPU_LOADED_PALETTE_NONE       0xFFFFFFFFu
-#define GPU_LOADED_PALETTE_SIZE(palette) (((palette) & GPU_LOADED_PALETTE_256) ? 256u : 16u)
+#define GPU_LOADED_PALETTE_FIRST(loaded) ((loaded) & 0xFFFFu)
+#define GPU_LOADED_PALETTE_REST(loaded)  ((loaded) >> 16)
 
 /* What GP0(E2h) comes to: a texture coordinate is ANDed with the first two and ORed with the others. */
 typedef struct
