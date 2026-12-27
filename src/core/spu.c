@@ -22,6 +22,8 @@
 #define SYSCLK_TICKS_PER_SPU_TICK  (PSX_MASTER_CLOCK / AUDIO_STREAM_SAMPLE_RATE) /* 0x300 */
 #define CAPTURE_BUFFER_SIZE        0x400 /* bytes, for each of the four */
 
+/* In samples, from when KON is taken to the first step of the envelope. */
+#define KEY_ON_DELAY                  3
 #define ADPCM_BLOCK_SIZE           16
 #define NUM_SAMPLES_PER_BLOCK      28
 #define NUM_SAMPLES_FROM_LAST      3
@@ -63,6 +65,7 @@
 
 /* Both volume registers: bit 15 clear is a volume divided by 2, set a sweep. */
 #define VOLUME_SWEEP_RATE(b)          ((uint8_t)((b) & 0x7Fu))
+#define VOLUME_SWEEP_NEGATIVE         (1u << 12)
 #define VOLUME_SWEEP_DECREASE         (1u << 13)
 #define VOLUME_SWEEP_EXPONENTIAL      (1u << 14)
 #define VOLUME_SWEEP_MODE             (1u << 15)
@@ -133,7 +136,7 @@ typedef struct voice
    int16_t samples[NUM_SAMPLES_FROM_LAST + NUM_SAMPLES_PER_BLOCK];
    uint8_t block_flags;
    uint8_t adsr_phase;
-   bool is_first_block;
+   uint8_t key_on_delay;
    bool has_samples;
    bool ignore_loop_address;
 } voice_t;
@@ -321,6 +324,9 @@ static bool s_overclock_active;
 static uint32_t s_transfer_address;
 static uint32_t s_key_on_register;
 static uint32_t s_key_off_register;
+/* What was written last, which is what they read as. */
+static uint32_t s_key_on_written;
+static uint32_t s_key_off_written;
 static uint32_t s_endx_register;
 static uint32_t s_pitch_modulation_enable_register;
 static uint32_t s_noise_mode_register;
@@ -385,39 +391,46 @@ static void envelope_reset(volume_envelope_t *envelope, uint8_t rate, bool decre
    envelope->counter     = s_envelope_steps[decreasing ? 1 : 0][rate].ticks;
 }
 
+/* Whether it is time for a step, and how long it then is until the next one. */
+static INLINE bool envelope_is_due(volume_envelope_t *envelope)
+{
+   if (--envelope->counter > 0)
+      return false;
+   envelope->counter = s_envelope_steps[0][envelope->rate].ticks;
+   return true;
+}
+
+/* An exponential rise goes at a quarter of the speed from 0x6000 on: rates up to 39 have smaller steps, rates from 44 on
+ * wait longer after a step that ends there, and the ones between do half of each. */
+static INLINE int32_t envelope_rise_step(const volume_envelope_t *envelope, int32_t step, int32_t magnitude)
+{
+   if (magnitude < 0x6000 || envelope->rate >= 44)
+      return step;
+   return (envelope->rate < 40) ? (step >> 2) : (step >> 1);
+}
+
+static INLINE void envelope_rise_wait(volume_envelope_t *envelope, int32_t magnitude)
+{
+   if (magnitude >= 0x6000 && envelope->rate >= 40)
+      envelope->counter <<= (envelope->rate < 44) ? 1 : 2;
+}
+
 static INLINE int16_t envelope_tick(volume_envelope_t *envelope, int16_t current_level)
 {
-   const envelope_step_t *entry;
    int32_t step, level;
 
-   if (--envelope->counter > 0)
+   if (!envelope_is_due(envelope))
       return current_level;
 
-   entry             = &s_envelope_steps[envelope->decreasing ? 1 : 0][envelope->rate];
-   step              = entry->step;
-   envelope->counter = entry->ticks;
-
+   step = s_envelope_steps[envelope->decreasing ? 1 : 0][envelope->rate].step;
    if (envelope->exponential)
-   {
-      if (envelope->decreasing)
-         step = (step * current_level) >> 15;
-      else if (current_level >= 0x6000)
-      {
-         /* It rises at a quarter of the speed from here. */
-         if (envelope->rate < 40)
-            step >>= 2;
-         else if (envelope->rate >= 44)
-            envelope->counter >>= 2;
-         else
-         {
-            step             >>= 1;
-            envelope->counter >>= 1;
-         }
-      }
-   }
+      step = envelope->decreasing ? ((step * current_level) >> 15) : envelope_rise_step(envelope, step, current_level);
 
    level = current_level + step;
-   return (int16_t)CLAMP(level, 0, ENVELOPE_MAX_VOLUME);
+   level = CLAMP(level, 0, ENVELOPE_MAX_VOLUME);
+   if (envelope->exponential && !envelope->decreasing)
+      envelope_rise_wait(envelope, level);
+   return (int16_t)level;
 }
 
 /* Raw bytes from a save state: a bool must be 0 or 1, the rate must index
@@ -454,14 +467,56 @@ static void sweep_reset(volume_sweep_t *sweep, uint16_t reg)
    sweep->envelope_active = true;
 }
 
-static INLINE void sweep_tick(volume_sweep_t *sweep)
+/* reg is what set it up. With the phase bit the volume rises towards -0x8000 and falls to 0 from there. As Mednafen has it,
+ * and what a console does (nugget, tests/spu/volsweep). */
+static void sweep_step(volume_sweep_t *sweep, uint16_t reg)
 {
-   if (!sweep->envelope_active)
-      return;
+   volume_envelope_t *envelope = &sweep->envelope;
+   const bool negative         = (reg & VOLUME_SWEEP_NEGATIVE) != 0;
+   const int32_t current       = sweep->current_level;
+   int32_t level;
 
-   sweep->current_level   = envelope_tick(&sweep->envelope, sweep->current_level);
-   sweep->envelope_active = sweep->envelope.decreasing ? (sweep->current_level > 0)
-                                                       : (sweep->current_level < ENVELOPE_MAX_VOLUME);
+   if (envelope->decreasing)
+   {
+      if (negative && envelope->exponential)
+         level = current + ((s_envelope_steps[1][envelope->rate].step * current) >> 15);
+      else
+      {
+         /* It is over once there, and at once from the other side. */
+         if (negative ? (current >= 0) : (current <= 0))
+         {
+            sweep->current_level   = 0;
+            sweep->envelope_active = false;
+            return;
+         }
+         if (negative)
+            level = current + s_envelope_steps[0][envelope->rate].step;
+         else if (envelope->exponential)
+            level = current + ((s_envelope_steps[1][envelope->rate].step * current) >> 15);
+         else
+            level = current + s_envelope_steps[1][envelope->rate].step;
+         if (negative ? (level > 0) : (level < 0))
+            level = 0;
+      }
+   }
+   else
+   {
+      int32_t step = s_envelope_steps[negative ? 1 : 0][envelope->rate].step;
+      if (envelope->exponential)
+         step = envelope_rise_step(envelope, step, (negative ? ~current : current) & 0x7FFF);
+      level = CLAMP16(current + step);
+      if (envelope->exponential)
+         envelope_rise_wait(envelope, (negative ? ~level : level) & 0x7FFF);
+      sweep->envelope_active = (level != (negative ? -0x8000 : 0x7FFF));
+   }
+
+   sweep->current_level = (int16_t)level;
+}
+
+static INLINE void sweep_tick(volume_sweep_t *sweep, uint16_t reg)
+{
+   if (sweep->envelope_active && envelope_is_due(&sweep->envelope))
+      sweep_step(sweep, reg);
 }
 
 /*
@@ -513,25 +568,23 @@ static void voice_update_adsr_envelope(voice_t *v)
 static void voice_key_on(voice_t *v)
 {
    v->current_address         = v->regs[VOICE_START_ADDRESS] & 0xFFFEu;
-   v->counter                 = 0;
+   v->counter                 = NUM_SAMPLES_FROM_LAST << 12; /* its first four samples are heard at first */
    v->regs[VOICE_ADSR_VOLUME] = 0;
    v->adpcm_last_samples[0]   = 0;
    v->adpcm_last_samples[1]   = 0;
 
-   /* The first samples are interpolated with silence, not with what the
-    * voice played before. */
-   memset(&v->samples[NUM_SAMPLES_PER_BLOCK], 0, NUM_SAMPLES_FROM_LAST * sizeof(int16_t));
-
    v->has_samples         = false;
-   v->is_first_block      = true;
+   v->key_on_delay        = KEY_ON_DELAY;
    v->ignore_loop_address = false;
    v->adsr_phase          = ADSR_PHASE_ATTACK;
    voice_update_adsr_envelope(v);
 }
 
+/* A voice that has yet to start does not take it: Dragon Ball GT Final Bout
+ * would miss notes, going by Mednafen. */
 static void voice_key_off(voice_t *v)
 {
-   if (v->adsr_phase == ADSR_PHASE_OFF || v->adsr_phase == ADSR_PHASE_RELEASE)
+   if (v->adsr_phase == ADSR_PHASE_OFF || v->adsr_phase == ADSR_PHASE_RELEASE || v->key_on_delay != 0)
       return;
 
    v->adsr_phase = ADSR_PHASE_RELEASE;
@@ -556,24 +609,32 @@ static INLINE void voice_tick_adsr(voice_t *v)
    if (v->adsr_phase == ADSR_PHASE_SUSTAIN)
       return;
 
-   if (v->adsr_envelope.decreasing ? (level <= v->adsr_target) : (level >= v->adsr_target))
+   /* A decay goes on until it is below the sustain level (nugget, tests/spu/spu). */
+   if (v->adsr_phase == ADSR_PHASE_DECAY)
    {
-      v->adsr_phase = (v->adsr_phase == ADSR_PHASE_ATTACK || v->adsr_phase == ADSR_PHASE_DECAY)
-                         ? (uint8_t)(v->adsr_phase + 1) : ADSR_PHASE_OFF;
-      voice_update_adsr_envelope(v);
+      if (level >= v->adsr_target)
+         return;
    }
+   else if (v->adsr_envelope.decreasing ? (level > v->adsr_target) : (level < v->adsr_target))
+      return;
+
+   v->adsr_phase = (v->adsr_phase == ADSR_PHASE_ATTACK || v->adsr_phase == ADSR_PHASE_DECAY)
+                      ? (uint8_t)(v->adsr_phase + 1) : ADSR_PHASE_OFF;
+   voice_update_adsr_envelope(v);
 }
 
 static void voice_decode_block(voice_t *v, const uint8_t *block)
 {
-   static const int32_t filter_table_pos[5] = {0, 60, 115, 98, 122};
-   static const int32_t filter_table_neg[5] = {0, 0, -52, -55, -60};
+   /* Filters of 5 to 15 are reserved, and add nothing. */
+   static const int32_t filter_table_pos[16] = {0, 60, 115, 98, 122};
+   static const int32_t filter_table_neg[16] = {0, 0, -52, -55, -60};
 
-   /* Shifts of 13 to 15 are reserved, and work as 9. */
-   const uint32_t shift        = ((block[0] & 0x0Fu) > 12) ? 9 : (block[0] & 0x0Fu);
-   const uint32_t filter_index = (block[0] >> 4) & 7u;
-   const int32_t filter_pos    = filter_table_pos[(filter_index < 4) ? filter_index : 4];
-   const int32_t filter_neg    = filter_table_neg[(filter_index < 4) ? filter_index : 4];
+   /* Shifts of 13 to 15 are reserved, and leave the sign: -128 or 0. */
+   const bool sign_only     = (block[0] & 0x0Fu) > 12;
+   const uint32_t shift     = sign_only ? 8 : (block[0] & 0x0Fu);
+   const uint32_t mask      = sign_only ? 0x88u : 0xFFu;
+   const int32_t filter_pos = filter_table_pos[block[0] >> 4];
+   const int32_t filter_neg = filter_table_neg[block[0] >> 4];
    int32_t last0               = v->adpcm_last_samples[0];
    int32_t last1               = v->adpcm_last_samples[1];
    int16_t *out                = &v->samples[NUM_SAMPLES_FROM_LAST];
@@ -583,16 +644,18 @@ static void voice_decode_block(voice_t *v, const uint8_t *block)
 
    for (i = 0; i < NUM_SAMPLES_PER_BLOCK / 2; i++)
    {
-      const uint32_t data = block[2 + i];
+      const uint32_t data = block[2 + i] & mask;
       int32_t sample;
 
-      sample = ((int16_t)(uint16_t)(data << 12) >> shift) + ((last0 * filter_pos) >> 6) + ((last1 * filter_neg) >> 6);
+      /* What the filter adds has a bit more until it is summed (nugget, tests/spu/adpcm-decode). */
+      sample = ((int16_t)(uint16_t)(data << 12) >> shift)
+               + ((((last0 * filter_pos) >> 5) + ((last1 * filter_neg) >> 5)) >> 1);
       last1  = last0;
       last0  = CLAMP16(sample);
       out[0] = (int16_t)last0;
 
-      sample = ((int16_t)(uint16_t)((data & 0xF0u) << 8) >> shift) + ((last0 * filter_pos) >> 6)
-               + ((last1 * filter_neg) >> 6);
+      sample = ((int16_t)(uint16_t)((data & 0xF0u) << 8) >> shift)
+               + ((((last0 * filter_pos) >> 5) + ((last1 * filter_neg) >> 5)) >> 1);
       last1  = last0;
       last0  = CLAMP16(sample);
       out[1] = (int16_t)last0;
@@ -604,13 +667,14 @@ static void voice_decode_block(voice_t *v, const uint8_t *block)
    v->block_flags           = block[1];
 }
 
+/* Each product is rounded down to one bit more than the result (nugget, tests/spu/adpcm-decode). */
 static INLINE int32_t voice_interpolate(const voice_t *v)
 {
    const uint32_t i = COUNTER_INTERPOLATION_INDEX(v->counter);
    const int16_t *s = &v->samples[COUNTER_SAMPLE_INDEX(v->counter)];
 
-   return (s_gauss[0x0FF - i] * s[0] + s_gauss[0x1FF - i] * s[1] + s_gauss[0x100 + i] * s[2] + s_gauss[i] * s[3])
-          >> 15;
+   return (((s_gauss[0x0FF - i] * s[0]) >> 14) + ((s_gauss[0x1FF - i] * s[1]) >> 14)
+           + ((s_gauss[0x100 + i] * s[2]) >> 14) + ((s_gauss[i] * s[3]) >> 14)) >> 1;
 }
 
 /* Decodes the block the voice is at, out of RAM. */
@@ -651,6 +715,20 @@ static INLINE void sample_voice(uint32_t voice_index, int32_t *left, int32_t *ri
          v->regs[VOICE_REPEAT_ADDRESS] = v->current_address;
    }
 
+   /* The header is read once more for each sample that it still waits. */
+   if (v->key_on_delay != 0)
+   {
+      v->key_on_delay--;
+      if (v->block_flags & BLOCK_LOOP_START)
+         v->regs[VOICE_REPEAT_ADDRESS] = v->current_address;
+      v->last_volume = 0;
+      *left          = 0;
+      *right         = 0;
+      sweep_tick(&v->left_volume, v->regs[VOICE_VOLUME_LEFT]);
+      sweep_tick(&v->right_volume, v->regs[VOICE_VOLUME_RIGHT]);
+      return;
+   }
+
    if (v->regs[VOICE_ADSR_VOLUME] != 0)
    {
       const int32_t sample = ((s_noise_mode_register >> voice_index) & 1u) ? (int16_t)(uint16_t)s_noise_level
@@ -679,7 +757,6 @@ static INLINE void sample_voice(uint32_t voice_index, int32_t *left, int32_t *ri
    {
       v->counter        -= NUM_SAMPLES_PER_BLOCK << 12;
       v->has_samples     = false;
-      v->is_first_block  = false;
       v->current_address = (uint16_t)(v->current_address + 2);
 
       if (v->block_flags & BLOCK_LOOP_END)
@@ -694,8 +771,8 @@ static INLINE void sample_voice(uint32_t voice_index, int32_t *left, int32_t *ri
 
    *left  = APPLY_VOLUME(volume, v->left_volume.current_level);
    *right = APPLY_VOLUME(volume, v->right_volume.current_level);
-   sweep_tick(&v->left_volume);
-   sweep_tick(&v->right_volume);
+   sweep_tick(&v->left_volume, v->regs[VOICE_VOLUME_LEFT]);
+   sweep_tick(&v->right_volume, v->regs[VOICE_VOLUME_RIGHT]);
 }
 
 /* Dr Hell's noise waveform, as pcsx-r has it. */
@@ -1111,8 +1188,8 @@ static INLINE void make_frame(int16_t *output)
 
    output[0] = (int16_t)APPLY_VOLUME(CLAMP16(left_sum), s_main_volume_left.current_level);
    output[1] = (int16_t)APPLY_VOLUME(CLAMP16(right_sum), s_main_volume_right.current_level);
-   sweep_tick(&s_main_volume_left);
-   sweep_tick(&s_main_volume_right);
+   sweep_tick(&s_main_volume_left, s_main_volume_left_reg);
+   sweep_tick(&s_main_volume_right, s_main_volume_right_reg);
 
    write_capture_buffer(0, cd_audio[0]);
    write_capture_buffer(1, cd_audio[1]);
@@ -1259,6 +1336,8 @@ void spu_reset(void)
    s_external_volume_right            = 0;
    s_key_on_register                  = 0;
    s_key_off_register                 = 0;
+   s_key_on_written                   = 0;
+   s_key_off_written                  = 0;
    s_endx_register                    = 0;
    s_pitch_modulation_enable_register = 0;
    s_noise_mode_register              = 0;
@@ -1286,7 +1365,7 @@ void spu_reset(void)
       memset(v->regs, 0, sizeof(v->regs));
       v->counter        = 0;
       v->block_flags    = 0;
-      v->is_first_block = false;
+      v->key_on_delay = 0;
       memset(v->samples, 0, sizeof(v->samples));
       v->adpcm_last_samples[0] = 0;
       v->adpcm_last_samples[1] = 0;
@@ -1305,6 +1384,7 @@ void spu_reset(void)
 
 bool spu_do_state(state_wrapper_t *sw)
 {
+   bool first_block = false;
    uint32_t i;
 
    STATE_DO(sw, s_ticks_carry);
@@ -1325,6 +1405,8 @@ bool spu_do_state(state_wrapper_t *sw)
    STATE_DO(sw, s_external_volume_right);
    STATE_DO(sw, s_key_on_register);
    STATE_DO(sw, s_key_off_register);
+   STATE_DO_EX(sw, s_key_on_written, 60, 0);
+   STATE_DO_EX(sw, s_key_off_written, 60, 0);
    STATE_DO(sw, s_endx_register);
    STATE_DO(sw, s_pitch_modulation_enable_register);
    STATE_DO(sw, s_noise_mode_register);
@@ -1352,7 +1434,8 @@ bool spu_do_state(state_wrapper_t *sw)
       STATE_DO(sw, v->regs);
       STATE_DO(sw, v->counter);
       STATE_DO(sw, v->block_flags);
-      STATE_DO_BOOL_EX(sw, v->is_first_block, 47, false);
+      STATE_DO_BOOL_EX(sw, first_block, 47, false); /* no longer needed */
+      STATE_DO_EX(sw, v->key_on_delay, 60, 0);
       STATE_DO_ARRAY(sw, &v->samples[NUM_SAMPLES_FROM_LAST], NUM_SAMPLES_PER_BLOCK);
       STATE_DO_ARRAY(sw, &v->samples[0], NUM_SAMPLES_FROM_LAST);
       STATE_DO(sw, v->adpcm_last_samples);
@@ -1385,7 +1468,8 @@ bool spu_do_state(state_wrapper_t *sw)
       for (i = 0; i < NUM_VOICES; i++)
       {
          const voice_t *v = &s_voices[i];
-         if (COUNTER_SAMPLE_INDEX(v->counter) >= NUM_SAMPLES_PER_BLOCK || !sweep_is_valid(&v->left_volume)
+         if (COUNTER_SAMPLE_INDEX(v->counter) >= NUM_SAMPLES_PER_BLOCK || v->key_on_delay > KEY_ON_DELAY
+               || !sweep_is_valid(&v->left_volume)
                || !sweep_is_valid(&v->right_volume) || !envelope_is_valid(&v->adsr_envelope))
             return false;
       }
@@ -1439,9 +1523,9 @@ static void write_voice_register(uint32_t offset, uint16_t value)
             voice_update_adsr_envelope(v);
          break;
       case VOICE_REPEAT_ADDRESS:
-         /* Until the first block is over, the loop start flag of a block
-          * still replaces it. */
-         if (IS_VOICE_ON(v) && !v->is_first_block)
+         /* Until the voice has started, the loop start flag of a block
+          * still replaces it (nugget, tests/spu/konlatch). */
+         if (IS_VOICE_ON(v) && v->key_on_delay == 0)
             v->ignore_loop_address = true;
          break;
       default:
@@ -1523,18 +1607,22 @@ uint16_t spu_read_register(uint32_t offset)
       case 0x182: return s_main_volume_right_reg;
       case 0x184: return (uint16_t)s_reverb_vLOUT;
       case 0x186: return (uint16_t)s_reverb_vROUT;
-      case 0x188: return LOW_HALF(s_key_on_register);
-      case 0x18A: return HIGH_HALF(s_key_on_register);
-      case 0x18C: return LOW_HALF(s_key_off_register);
-      case 0x18E: return HIGH_HALF(s_key_off_register);
+      case 0x188: return LOW_HALF(s_key_on_written);
+      case 0x18A: return HIGH_HALF(s_key_on_written);
+      case 0x18C: return LOW_HALF(s_key_off_written);
+      case 0x18E: return HIGH_HALF(s_key_off_written);
       case 0x190: return LOW_HALF(s_pitch_modulation_enable_register);
       case 0x192: return HIGH_HALF(s_pitch_modulation_enable_register);
       case 0x194: return LOW_HALF(s_noise_mode_register);
       case 0x196: return HIGH_HALF(s_noise_mode_register);
       case 0x198: return LOW_HALF(s_reverb_on_register);
       case 0x19A: return HIGH_HALF(s_reverb_on_register);
-      case 0x19C: return LOW_HALF(s_endx_register);
-      case 0x19E: return HIGH_HALF(s_endx_register);
+      case 0x19C:
+         spu_generate_pending_samples();
+         return LOW_HALF(s_endx_register);
+      case 0x19E:
+         spu_generate_pending_samples();
+         return HIGH_HALF(s_endx_register);
       case 0x1A2: return s_reverb_mBASE;
       case 0x1A4: return s_irq_address;
       case 0x1A6: return s_transfer_address_reg;
@@ -1567,7 +1655,7 @@ uint16_t spu_read_register(uint32_t offset)
    {
       const voice_t *v = &s_voices[(offset - 0x200) / 4];
       spu_generate_pending_samples();
-      return (uint16_t)((offset & 0x02) ? v->left_volume.current_level : v->right_volume.current_level);
+      return (uint16_t)((offset & 0x02) ? v->right_volume.current_level : v->left_volume.current_level);
    }
 
    return 0xFFFF;
@@ -1654,10 +1742,22 @@ void spu_write_register(uint32_t offset, uint16_t value)
          break;
       case 0x184: s_reverb_vLOUT = (int16_t)value; break;
       case 0x186: s_reverb_vROUT = (int16_t)value; break;
-      case 0x188: SET_LOW_HALF(s_key_on_register, value); break;
-      case 0x18A: SET_HIGH_HALF(s_key_on_register, value); break;
-      case 0x18C: SET_LOW_HALF(s_key_off_register, value); break;
-      case 0x18E: SET_HIGH_HALF(s_key_off_register, value); break;
+      case 0x188:
+         SET_LOW_HALF(s_key_on_register, value);
+         SET_LOW_HALF(s_key_on_written, value);
+         break;
+      case 0x18A:
+         SET_HIGH_HALF(s_key_on_register, value);
+         SET_HIGH_HALF(s_key_on_written, value);
+         break;
+      case 0x18C:
+         SET_LOW_HALF(s_key_off_register, value);
+         SET_LOW_HALF(s_key_off_written, value);
+         break;
+      case 0x18E:
+         SET_HIGH_HALF(s_key_off_register, value);
+         SET_HIGH_HALF(s_key_off_written, value);
+         break;
       case 0x190: SET_LOW_HALF(s_pitch_modulation_enable_register, value); break;
       case 0x192: SET_HIGH_HALF(s_pitch_modulation_enable_register, value); break;
       case 0x194: SET_LOW_HALF(s_noise_mode_register, value); break;

@@ -636,6 +636,7 @@ case "$SUITE" in
 
   spu)
     run_golden spu_transfer 60 160 5
+    run_golden spu_voice 300 160 12
     ;;
 
   controllers)
