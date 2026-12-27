@@ -300,7 +300,7 @@ volume('libcrypt.bin', b'SLES_012.26', 45000)
 volume('marked.bin', b'SLES_012.26', 45000)
 volume('short.bin', b'SLES_012.26', 40000)
 volume('dated.bin', b'SCES_028.35', 45000, b'0000102410135900')
-volume('unprotected.bin', b'SLES_000.00', 45000)
+volume('unprotected.bin', b'SLES_029.92', 45000)
 # A sector that is not marked by the key.
 put('marked.sbi', b'SBI\x00' + bytes((0x03, 0x08, 0x05, 1)) + bytes((0x41, 0x01, 0x01, 0x03, 0x06, 0x05, 0x00, 0x03, 0x08, 0x04)))
 
