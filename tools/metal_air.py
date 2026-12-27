@@ -69,9 +69,9 @@ FUNCTION_ATTRS = (
 
 TEXTURE = "%struct._texture_2d_t addrspace(1)*"
 SAMPLER = "%struct._sampler_t addrspace(2)*"
-# texture, sampler, where, whether an offset follows, the offset, whether
-# the last is a level and not a bias, the level or the bias, and what AIR 2.0
-# has behind it
+# texture, sampler, where, a flag Apple's compiler always sets, the offset,
+# whether the last is a level and not a bias, the level or the bias, and what
+# AIR 2.0 has behind it
 SAMPLE  = ("<4 x float> @air.sample_texture_2d.v4f32(%s nocapture readonly%s, "
            "%s nocapture readonly%s, <2 x float>%s, i1%s, <2 x i32>%s, i1%s, "
            "float%s%s)")
@@ -601,7 +601,7 @@ class Shader:
                         "" if old else ", i32") + " #2"
         self.result(w, self.value("call " + SAMPLE % (
             TEXTURE, " %%arg%d" % ident, SAMPLER, " %%samp%d" % ident,
-            " " + self.text(w[3]), " false", " zeroinitializer",
+            " " + self.text(w[3]), " true", " zeroinitializer",
             " true" if level else " false", " " + (level or floatstr(0.0)),
             "" if old else ", i32 0")
             + " #2"))

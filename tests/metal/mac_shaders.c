@@ -7,7 +7,8 @@
  * asks for a library, its function and a pipeline state of every one of them,
  * and says why Metal refuses those it does: the reason, and the shaders it was
  * given for. Then it makes a small picture's levels as adaptive downsampling
- * does, a step at a time, and holds each to what the shaders' formulas give.
+ * does, a step at a time, and holds each to what the shaders' formulas give; the
+ * last step also with the ways there are to ask for a level (sample_forms.py).
  * Exits 77 when there is no Metal device. */
 #include <dirent.h>
 #include <math.h>
@@ -17,6 +18,8 @@
 
 #include <objc/message.h>
 #include <objc/runtime.h>
+
+#include "sample_forms.h"
 
 extern id MTLCreateSystemDefaultDevice(void);
 /* Of libdispatch, whose header has it only where the compiler has blocks */
@@ -121,6 +124,50 @@ typedef struct { double r, g, b, a; } ms_color_t;
 /* How the steps are run: in one command buffer, as the core does it; each in
  * one of its own, waited for; and in that with a texture for each level */
 enum { AD_TOGETHER = 0, AD_APART, AD_TEXTURES, AD_WAYS };
+
+/* The last step's shader, for Metal's own compiler */
+static const char ad_source[] =
+   "#include <metal_stdlib>\n"
+   "using namespace metal;\n"
+   "struct ubo_t { float2 offset; float2 rcp_size; float max_level; };\n"
+   "fragment float4 adaptive_composite_fs(float4 at [[position]], constant ubo_t &ubo [[buffer(0)]],\n"
+   "      texture2d<float> samp0 [[texture(0)]], texture2d<float> samp1 [[texture(1)]],\n"
+   "      sampler s0 [[sampler(0)]], sampler s1 [[sampler(1)]]) {\n"
+   "   float2 uv  = (at.xy + ubo.offset) * ubo.rcp_size;\n"
+   "   float  mip = ubo.max_level * samp1.sample(s1, uv, level(0.0)).r;\n"
+   "   return float4(samp0.sample(s0, uv, level(mip)).rgb, 1.0);\n"
+   "}\n";
+
+static id ms_string(const char *text)
+{
+   return ((id (*)(id, SEL, const char*))ms_message)((id)objc_getClass("NSString"), MS_SEL("stringWithUTF8String:"), text);
+}
+
+/* The last step of a library of its bytes, or of Metal's compiler without */
+static id ad_form_pipeline(id device, const char *directory, const char *name, const void *bytes, size_t size)
+{
+   id error = NULL, library, function, state, desc = MS_SEND((id)objc_getClass("MTLRenderPipelineDescriptor"), "new");
+   if (bytes)
+      library = ((id (*)(id, SEL, id, id*))ms_message)(device, MS_SEL("newLibraryWithData:error:"),
+            dispatch_data_create(bytes, size, NULL, NULL), &error);
+   else
+      library = ((id (*)(id, SEL, id, id, id*))ms_message)(device, MS_SEL("newLibraryWithSource:options:error:"),
+            ms_string(ad_source), NULL, &error);
+   function = library ? MS_SEND_ID(library, "newFunctionWithName:", ms_string("adaptive_composite_fs")) : NULL;
+   if (function)
+   {
+      MS_SET_ID(desc, "setVertexFunction:", ms_function(device, directory, "screen_quad_vs"));
+      MS_SET_ID(desc, "setFragmentFunction:", function);
+      MS_SET(MS_SEND_UINT(MS_SEND(desc, "colorAttachments"), "objectAtIndexedSubscript:", 0), "setPixelFormat:", 70);
+      error = NULL;
+      state = ((id (*)(id, SEL, id, id*))ms_message)(device, MS_SEL("newRenderPipelineStateWithDescriptor:error:"), desc, &error);
+      if (state)
+         return state;
+   }
+   printf("level, %s: refused, %.300s\n", name,
+         error ? (const char*)MS_SEND(MS_SEND(error, "localizedDescription"), "UTF8String") : "no reason given");
+   return NULL;
+}
 
 static id ad_pipeline(id device, const char *directory, const char *shader, ms_uint format)
 {
@@ -264,9 +311,13 @@ static void ad_expected_composite(ad_picture_t *want)
          l     = level >= 2 ? 1 : (unsigned)level;
          part  = level - (float)l;
          for (k = 0; k < 3; k++)
+         {
+            want[5].v[y][x][k] = ad_sample(&want[3], AD_SIDE >> 2, 2, x, y, 0);
             want[4].v[y][x][k] = ad_sample(&want[l], AD_SIDE >> l, l, x, y, k) * (1 - part)
                + ad_sample(&want[l + 1], AD_SIDE >> (l + 1), l + 1, x, y, k) * part;
+         }
          want[4].v[y][x][3] = 1;
+         want[5].v[y][x][3] = 1;
       }
 }
 
@@ -300,7 +351,7 @@ static int ad_compare(const char *way, const char *what, const unsigned char *go
 static int ad_check(id device, const char *directory)
 {
    static const char *const ways[AD_WAYS] = { "together", "apart", "textures of their own" };
-   static ad_picture_t      want[5];
+   static ad_picture_t      want[6];
    id       first, mip, blur, composite, sampler, desc, queue, buffers[5], ubos[2], weights, target;
    unsigned way, x, y, k, i, bad = 0;
 
@@ -417,6 +468,26 @@ static int ad_check(id device, const char *directory)
          bad += (unsigned)ad_compare(ways[way], steps[i], ((unsigned char *(*)(id, SEL))ms_message)(buffers[i],
                   MS_SEL("contents")), &want[i], i == 4 ? AD_SIDE : AD_SIDE >> (i > 2 ? 2 : i), i == 3 ? 1 : 4,
                i == 4 ? 10.0f : 4.0f);
+      }
+      /* None of these is a failure: they are to read, where the last step's
+       * picture is another than it should be. */
+      for (i = 0; way == AD_TOGETHER && i <= sizeof(sample_forms) / sizeof(sample_forms[0]); i++)
+      {
+         const int   last  = i == sizeof(sample_forms) / sizeof(sample_forms[0]);
+         const char *name  = last ? "Metal's own compiler" : sample_forms[i].name;
+         const int   level = !strcmp(name, "the level");
+         id          state = ad_form_pipeline(device, directory, name, last ? NULL : sample_forms[i].bytes,
+               last ? 0 : sample_forms[i].size);
+         if (!state)
+            continue;
+         commands = MS_SEND(queue, "commandBuffer");
+         ad_draw(commands, target, state, levels, weights, sampler, ubos[1]);
+         ad_copy(commands, target, 0, AD_SIDE, buffers[4], 0);
+         MS_SEND(commands, "commit");
+         MS_SEND(commands, "waitUntilCompleted");
+         commands = NULL;
+         ad_compare("level", name, ((unsigned char *(*)(id, SEL))ms_message)(buffers[4], MS_SEL("contents")),
+               &want[level ? 5 : 4], AD_SIDE, 4, 10.0f);
       }
    }
    return bad != 0;

@@ -71,4 +71,6 @@ while IFS='|' read -r name guest mode frames vulkan software options; do
   [ -n "${KEEP:-}" ] && mkdir -p "$KEEP" && cp "$work/$name-$((frames - 1)).ppm" "$KEEP/$name.ppm"
 done < "$tests/metal/pictures.txt"
 [ -n "${refused:-}" ] && printf '%s\n' "$refused"
+# and which ways to ask for a level a Mac takes, where the one the shaders have is not
+grep "^adaptive.*DIFFERENT" "$work/shaders.log" > /dev/null && grep "^adaptive, level\|^level" "$work/shaders.log" | cut -d'(' -f1
 exit $failed

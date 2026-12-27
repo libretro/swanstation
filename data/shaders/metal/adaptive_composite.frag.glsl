@@ -17,5 +17,9 @@ void main()
 {
   vec2  uv  = (gl_FragCoord.xy + u_offset) * u_rcp_size;
   float mip = u_max_level * textureLod(samp1, uv, 0.0).r;
+#ifdef SHOW_LEVEL /* tests/metal/sample_forms.py */
+  o_col0 = vec4(vec3(mip / 3.0), 1.0);
+#else
   o_col0 = vec4(textureLod(samp0, uv, mip).rgb, 1.0);
+#endif
 }
