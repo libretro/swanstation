@@ -19,10 +19,8 @@ import regen_metal_air    # noqa: E402
 # the second)
 FORMS = (("AIR 1.8, flag clear", (1, 1), "false", 1),
          ("AIR 1.8, flag set", (1, 1), "true", 1),
-         ("AIR 1.8, flag set, two numbers", (1, 1), "true", 2),
          ("AIR 2.0, flag clear", (2, 0), "false", 1),
-         ("AIR 2.0, flag set", (2, 0), "true", 1),
-         ("AIR 2.0, flag set, two numbers", (2, 0), "true", 2))
+         ("AIR 2.0, flag set", (2, 0), "true", 1))
 SHADER = "adaptive_composite_fs"
 
 

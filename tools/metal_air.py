@@ -1008,7 +1008,7 @@ for _code, _how, _name in (
 # ---- LLVM ----------------------------------------------------------------
 
 PASSES = ("-sroa", "-instcombine", "-simplifycfg", "-gvn", "-instcombine",
-          "-simplifycfg", "-dce", "-strip")
+          "-simplifycfg", "-dce")
 
 
 def conversions(text):
@@ -1041,6 +1041,27 @@ def conversions(text):
     return text + "\n" + "\n".join(sorted(declares.values())) + "\n"
 
 
+def strip(opt, text):
+    """Without the names of values, which are a third of what there is. LLVM's
+    -strip takes those of types too, and they are given back: it is by its
+    type's, struct._sampler_t, that Metal knows a sampler. One without is
+    taken for a sampler with nothing set, nearest and of level 0."""
+    define = re.compile(r"^%(\S+) = type (.*)$", re.M)
+    named  = define.findall(text)
+    text   = opt(text, "-S", "-strip").decode()
+    bare   = define.findall(text)
+    if [n for n, _ in bare] != [str(i) for i in range(len(named))] \
+            or [re.sub(r"%[\w.]+", "%", b) for _, b in named] \
+            != [re.sub(r"%[\w.]+", "%", b) for _, b in bare]:
+        fail("other types without their names\n" + text)
+    names = [n for n, _ in named]
+    text  = define.sub(lambda m: "%%%s = type %s" % (names[int(m.group(1))],
+                                                    m.group(2)), text)
+    # (a type is what a pointer is made of, and no value is)
+    return re.sub(r"%(\d+)(?= addrspace\(\d\)\*|\*)",
+                  lambda m: "%" + names[int(m.group(1))], text)
+
+
 def compile_module(text):
     """Bitcode and the text of what is in it"""
     def opt(source, *options):
@@ -1049,8 +1070,10 @@ def compile_module(text):
         if done.returncode:
             fail("LLVM does not take\n" + source)
         return done.stdout
-    printed = conversions(opt(text, "-S", *PASSES).decode())
+    printed = conversions(strip(opt, opt(text, "-S", *PASSES).decode()))
     code    = opt(printed)
+    if "air.sampler" in printed and "%struct._sampler_t = type opaque" not in printed:
+        fail("a sampler Metal does not know for one\n" + printed)
     if "@llvm." in printed or "alloca" in printed:
         fail("something LLVM's own is left\n" + printed)
     # For Apple's systems LLVM puts it in a wrapper of 16 byte units
