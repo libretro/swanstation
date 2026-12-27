@@ -21,9 +21,11 @@
 #define NTSC_TICKS_PER_LINE 3413
 #define NTSC_HSYNC_TICKS    200
 #define NTSC_TOTAL_LINES    263
+#define NTSC_FIELD_LINES    262 /* the shorter of the two when interlaced; the other has one more */
 #define PAL_TICKS_PER_LINE  3406
 #define PAL_HSYNC_TICKS     200 /* actually one more on odd lines */
 #define PAL_TOTAL_LINES     314
+#define PAL_FIELD_LINES     312
 
 /* Save states hold these as a byte. */
 #define BLITTER_IDLE             0
@@ -241,6 +243,16 @@ static void update_crtc_display_parameters(void)
    crtc->display_vram_height = (uint16_t)MIN_OF(vram_height, height - start);
 }
 
+/* The lines of the field on screen. Interlaced ones are longer and shorter in turns, the longer with the bit for the
+ * field set in GPUSTAT: 263 and 262, or 313 and 312 in PAL. */
+static uint32_t lines_of_field(void)
+{
+   const bool pal = (g_gpu.stat & GPUSTAT_PAL) != 0 && !g_gpu.force_ntsc_timings;
+   if (!(g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE))
+      return pal ? PAL_TOTAL_LINES : NTSC_TOTAL_LINES;
+   return (pal ? PAL_FIELD_LINES : NTSC_FIELD_LINES) + (g_gpu.crtc.interlaced_field ^ 1u);
+}
+
 static void update_crtc_config(void)
 {
    static const uint8_t dot_clock_dividers[8] = { 10, 8, 5, 4, 7, 7, 7, 7 };
@@ -254,6 +266,7 @@ static void update_crtc_config(void)
    uint32_t       top     = crtc->vertical_display_range & 0x3FFu;
    uint32_t       bottom  = (crtc->vertical_display_range >> 10) & 0x3FFu;
    TickCount      fractional_ticks = 0;
+   double         field_lines;
 
    crtc->horizontal_sync_start     = pal ? PAL_HSYNC_TICKS : NTSC_HSYNC_TICKS;
    crtc->current_scanline         %= lines;
@@ -278,15 +291,24 @@ static void update_crtc_config(void)
       crtc->current_tick_in_scanline %= NTSC_TICKS_PER_LINE;
    }
 
+   field_lines                    = lines;
    crtc->vertical_display_start   = (uint16_t)top;
    crtc->vertical_display_end     = (uint16_t)bottom;
-   crtc->vertical_total           = (uint16_t)lines;
+   crtc->vertical_total           = (uint16_t)lines_of_field();
+   if (g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE)
+   {
+      /* On a console the shorter field may not get to the end of its display; here every field has one. */
+      const uint32_t shorter = (lines == PAL_TOTAL_LINES) ? PAL_FIELD_LINES : NTSC_FIELD_LINES;
+      crtc->vertical_display_end = (uint16_t)MIN_OF(bottom, shorter);
+      crtc->current_scanline    %= crtc->vertical_total;
+      field_lines                = shorter + 0.5;
+   }
    crtc->horizontal_display_start = (uint16_t)system_scale_ticks_to_overclock((TickCount)left);
    crtc->horizontal_display_end   = (uint16_t)system_scale_ticks_to_overclock((TickCount)right);
    crtc->horizontal_total         = (uint16_t)system_scale_ticks_to_overclock((TickCount)ticks);
 
    g_system.vertical_frequency = (float)((double)system_to_crtc_ticks(g_system.ticks_per_second, &fractional_ticks) /
-         (double)(crtc->horizontal_total * crtc->vertical_total));
+         ((double)crtc->horizontal_total * field_lines));
 
    update_crtc_display_parameters();
    update_crtc_tick_event();
@@ -398,8 +420,7 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
          if (g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE)
          {
             crtc->interlaced_field ^= 1u;
-            g_gpu.stat = (g_gpu.stat & ~GPUSTAT_INTERLACED_FIELD) |
-               (crtc->interlaced_field ? 0 : GPUSTAT_INTERLACED_FIELD);
+            crtc->vertical_total    = (uint16_t)lines_of_field();
          }
          else
             crtc->interlaced_field = 0; /* and the bit in GPUSTAT stays what it is, which is set after a reset */
@@ -418,7 +439,13 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
    else
    {
       crtc->active_line_lsb = 0;
-      g_gpu.stat           |= (start_y + crtc->current_scanline) << 31;
+      g_gpu.stat           |= (start_y + (crtc->in_vblank ? 0u : crtc->current_scanline)) << 31;
+   }
+   /* It is the next field's from the last line of this one. */
+   if (g_gpu.stat & GPUSTAT_VERTICAL_INTERLACE)
+   {
+      const uint32_t field = crtc->interlaced_field ^ (uint32_t)(crtc->current_scanline + 1u == crtc->vertical_total);
+      g_gpu.stat = (g_gpu.stat & ~GPUSTAT_INTERLACED_FIELD) | (field ? 0 : GPUSTAT_INTERLACED_FIELD);
    }
 
    update_crtc_tick_event();
@@ -1400,6 +1427,8 @@ static void write_gp1(uint32_t value)
             timing_event_invoke_early(&g_gpu.command_tick_event, false);
             gpu_synchronize_crtc();
             /* Both of them can change other bits. */
+            if ((mode & ~g_gpu.stat) & GPUSTAT_VERTICAL_INTERLACE)
+               g_gpu.crtc.interlaced_field = (g_gpu.stat & GPUSTAT_INTERLACED_FIELD) ? 0 : 1;
             g_gpu.stat = (g_gpu.stat & ~mask) | mode;
             update_crtc_config();
          }

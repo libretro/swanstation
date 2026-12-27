@@ -102,6 +102,8 @@
 #                                     rendering it; needs the directory of deko3d.h in DEKO3D_INCLUDE
 #   display                           pictures with borders that move about, drawn into the core's own
 #                                     buffer and into one the frontend lends: both must show the same
+#   fields                            the lines of each field with and without interlacing, compared with
+#                                     tests/field_lines.expected
 #   display24                         a 24-bit picture shown from places where its lines run over the edge of
 #                                     VRAM: it must look the same from all of them
 #   vramwrite                         images written over pixels that the mask bit protects
@@ -991,6 +993,10 @@ EOF
       fi
     done
     echo "display: $own"
+    ;;
+
+  fields)
+    run_golden field_lines 240 137 9
     ;;
 
   display24)
