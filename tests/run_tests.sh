@@ -722,10 +722,10 @@ case "$SUITE" in
     # The recompiler leaves out breakpoints, and what is written right ahead.
     for m in Interpreter:12 CachedInterpreter:12 Recompiler:10; do
       echo "cpu: ${m%%:*}"
-      FE_CPU=${m%%:*} run_golden cpu_ops 1200 200 "${m#*:}"
+      FE_CPU=${m%%:*} run_golden cpu_ops 2400 200 "${m#*:}"
     done
     echo "cpu: changing modes"
-    FE_CPU_SWITCH=7 run_golden cpu_ops 1200 200 10
+    FE_CPU_SWITCH=7 run_golden cpu_ops 2400 200 10
     ;;
 
   cheats)
@@ -942,16 +942,10 @@ J|boot\t=\tcdrom:\\DIR\\TEST_123.45|'TEST-12345' NTSC
 E||'HASH-F0C4F9BE7888FC38' PAL
 U|-|'HASH-F0C4F9BE7888FC38' NTSC
 EOF
-    # This one is protected by its sub-channel: it only runs without one if the player says so.
+    # This one is protected by its sub-channel, which the core has the marks of.
     python3 "$TESTS/make_iso.py" "$WORK" iso E 'BOOT = cdrom:\\SLES_012.26;1'
-    if run_rom gpu_polyline 1 0 3 "$WORK/iso.cue" > /dev/null || ! grep -q "^load failed" "$WORK/run.log" ||
-      grep -qE "runtime error|Sanitizer" "$WORK/run.log"; then
-      cat "$WORK/run.log"
-      echo "gamecode: a disc without its SBI file was expected not to load"
-      exit 1
-    fi
-    if ! FE_OPTIONS="CDROM_AllowBootingWithoutSBIFile=true" run_rom gpu_polyline 1 0 3 "$WORK/iso.cue"; then
-      echo "gamecode: a disc without its SBI file did not load when told to"
+    if ! run_rom gpu_polyline 1 0 3 "$WORK/iso.cue"; then
+      echo "gamecode: a disc without its SBI file did not load"
       exit 1
     fi
     echo "gamecode: passed"
