@@ -198,9 +198,21 @@ uint32_t gpu_hw_update_settings(void)
 {
    const gpu_hw_state_t old   = g_gpu_hw;
    const uint32_t       scale = wanted_resolution_scale();
+   const uint32_t       samples = wanted_multisamples();
    uint32_t             changed = 0;
 
-   apply_settings(scale, wanted_multisamples());
+   /* What is to go on is read while its scale is still the one everything goes by. */
+   if (scale != old.resolution_scale || samples != old.multisamples ||
+         gpu_hw_downsample_mode(scale) != old.downsample_mode ||
+         g_gpu.software_readbacks != g_settings.gpu_use_software_renderer_for_readbacks)
+   {
+      g_gpu.renderer->restore_api_state();
+      update_software_renderer(true);
+      g_gpu.renderer->read_vram(0, GPU_XY(VRAM_WIDTH, VRAM_HEIGHT));
+      g_gpu.renderer->reset_api_state();
+   }
+
+   apply_settings(scale, samples);
    set_setting_uniforms();
 
    if (g_gpu_hw.resolution_scale != old.resolution_scale)
@@ -234,7 +246,6 @@ uint32_t gpu_hw_update_settings(void)
          g_gpu_hw.driver->clear_depth_buffer();
    }
 
-   update_software_renderer(true);
    return changed;
 }
 

@@ -1079,9 +1079,6 @@ static void update_settings(void)
 
    if (framebuffer)
    {
-      restore_api_state();
-      read_vram(0, whole);
-      reset_api_state();
       host_display_clear_texture(g_gpu.display);
       create_framebuffer();
    }

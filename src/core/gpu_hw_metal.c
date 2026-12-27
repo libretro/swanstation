@@ -487,8 +487,7 @@ static void update_settings(void)
 
    /* With several samples it is read from the copy, at the scale from before. */
    gpu_hw_update_read_texture();
-   if (gpu_hw_update_settings() & GPU_HW_CHANGED_FRAMEBUFFER)
-      read_vram(0, whole);
+   gpu_hw_update_settings();
 
    host_display_clear_texture(g_gpu.display);
    if (!configure(&new_framebuffer))

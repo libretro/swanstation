@@ -448,8 +448,6 @@ static void update_settings(void)
    if (!(gpu_hw_update_settings() & GPU_HW_CHANGED_FRAMEBUFFER) && FRAME_SCALE() == old_frame_scale)
       return;
 
-   restore_api_state();
-   read_vram(0, whole);
    host_display_clear_texture(g_gpu.display);
    if (!create_framebuffer())
       return;

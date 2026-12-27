@@ -996,12 +996,6 @@ static void update_settings(void)
    changed = gpu_hw_update_settings();
    scale   = g_gpu_hw.resolution_scale;
 
-   /* With the textures and shaders from before, which are at the old scale. */
-   if (changed & GPU_HW_CHANGED_FRAMEBUFFER)
-   {
-      restore_api_state();
-      read_vram(0, whole);
-   }
    if (changed & (GPU_HW_CHANGED_FRAMEBUFFER | GPU_HW_CHANGED_DOWNSAMPLING))
       host_display_clear_texture(g_gpu.display);
 
