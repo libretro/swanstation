@@ -173,6 +173,88 @@ FORCE_INLINE void shade_pixel(const shade_params_t *sp, uint16_t *dst, const uin
    *dst = (uint16_t)(color | sp->mask_or);
 }
 
+/* Drawing over the texture that is read
+ *
+ * Later consoles hold what they draw back, until there are 32 pixels to write, or 16 where VRAM is read for each of
+ * them, and have the next line of the texture cache read ahead (nugget, tests/gpu/texture-feedback). So a primitive
+ * does not see all that it has drawn itself, which is worked out for those that take texels from where they go. How
+ * it goes on from one line to the next was not measured: here all of a line is written by its end. */
+
+typedef struct held_pixels
+{
+   uint16_t *vram;
+   int32_t   count;
+   int32_t   written;
+   int32_t   next;  /* the pixel that is the first to see more of them */
+   int32_t   step;
+   int32_t   ahead;
+   uint16_t  line[VRAM_WIDTH];
+} held_pixels_t;
+
+static void hold_pixels(held_pixels_t *held, const shade_params_t *sp, bool transparent, uint16_t *vram, int32_t count)
+{
+   held->vram    = vram;
+   held->count   = count;
+   held->written = 0;
+   held->step    = (transparent || sp->mask_and) ? 16 : 32;
+   held->ahead   = (int32_t)GPU_TEXTURE_CACHE_LINE_MASK(sp->texture_mode) + 1;
+   held->next    = held->step + held->ahead;
+   memcpy(held->line, vram, (size_t)count * sizeof(*vram));
+}
+
+static void write_held_pixels(held_pixels_t *held, int32_t end)
+{
+   memcpy(held->vram + held->written, held->line + held->written, (size_t)(end - held->written) * sizeof(*held->vram));
+   held->written = end;
+}
+
+/* Where to draw pixel i, once all that it is to see is in VRAM. */
+static uint16_t *held_pixel(held_pixels_t *held, int32_t i)
+{
+   if (i == held->next)
+   {
+      write_held_pixels(held, i - held->ahead);
+      held->next += held->step;
+   }
+   return &held->line[i];
+}
+
+/* If a primitive that covers no more than from left, top to right, bottom, with these texture coordinates, may read
+ * what it draws. */
+static bool reads_itself(const gpu_draw_command_t *command, int32_t left, int32_t top, int32_t right, int32_t bottom,
+      uint32_t first_u, uint32_t first_v, uint32_t last_u, uint32_t last_v)
+{
+   const uint32_t mode  = GPU_DRAW_MODE_TEXTURE_MODE(command->draw_mode);
+   const uint32_t shift = (mode == GPU_TEXTURE_MODE_PALETTE_4BIT) ? 2u : (mode == GPU_TEXTURE_MODE_PALETTE_8BIT) ? 1u : 0u;
+   const int32_t  page_y = (int32_t)GPU_DRAW_MODE_PAGE_Y(command->draw_mode);
+   int32_t        x;
+
+   left   = MAX_OF(left, (int32_t)s_area.left);
+   top    = MAX_OF(top, (int32_t)s_area.top);
+   right  = MIN_OF(right, (int32_t)s_area.right);
+   bottom = MIN_OF(bottom, (int32_t)s_area.bottom);
+   if (left > right || top > bottom)
+      return false;
+
+   if (last_u > 0xFFu || command->window.and_x != 0xFFu || command->window.or_x)
+   {
+      first_u = 0;
+      last_u  = 0xFFu;
+   }
+   if (last_v > 0xFFu || command->window.and_y != 0xFFu || command->window.or_y)
+   {
+      first_v = 0;
+      last_v  = 0xFFu;
+   }
+   if (page_y + (int32_t)first_v > bottom || page_y + (int32_t)last_v < top)
+      return false;
+
+   /* It goes on at the left of VRAM. */
+   x = (int32_t)(GPU_DRAW_MODE_PAGE_X(command->draw_mode) + (first_u >> shift));
+   last_u = (last_u >> shift) - (first_u >> shift);
+   return (x <= right && x + (int32_t)last_u >= left) || x + (int32_t)last_u - (int32_t)VRAM_WIDTH >= left;
+}
+
 /* Rectangles */
 
 void gpu_odd_start_columns(uint8_t *columns, uint32_t mode, const GPUTextureWindow *window, uint32_t first_u,
@@ -190,8 +272,9 @@ void gpu_odd_start_columns(uint8_t *columns, uint32_t mode, const GPUTextureWind
    }
 }
 
+/* held: its texels may be where it goes */
 FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const bool textured, const bool raw,
-      const bool transparent)
+      const bool transparent, const bool held)
 {
    const int32_t  origin_x     = GPU_XY_X(command->position);
    const int32_t  origin_y     = GPU_XY_Y(command->position);
@@ -224,7 +307,8 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
 
    if (textured && !flip_x && (first_u & 1u) && first_x < end_x)
    {
-      uint8_t columns[VRAM_WIDTH];
+      uint8_t       columns[VRAM_WIDTH];
+      held_pixels_t pixels;
       gpu_odd_start_columns(columns, sp.texture_mode, &command->draw.window, first_u, first_x, end_x);
       sp.window_and_x = 0xFFu;
       sp.window_or_x  = 0;
@@ -238,6 +322,15 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
             continue;
 
          dst = &g_vram[line * VRAM_WIDTH + (uint32_t)(origin_x + first_x)];
+         if (held)
+         {
+            hold_pixels(&pixels, &sp, transparent, dst, end_x - first_x);
+            for (x = 0; x < pixels.count; x++)
+               shade_pixel(&sp, held_pixel(&pixels, x), NOT_DITHERED, r, g, b, columns[x], v, textured, raw,
+                     transparent, true);
+            write_held_pixels(&pixels, pixels.count);
+            continue;
+         }
          for (x = first_x; x < end_x; x++)
             shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, columns[x - first_x], v, textured, raw, transparent, true);
       }
@@ -254,7 +347,16 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
          continue;
 
       dst = &g_vram[line * VRAM_WIDTH + (uint32_t)(origin_x + first_x)];
-      if (sp.mask_and)
+      if (held)
+      {
+         held_pixels_t pixels;
+         hold_pixels(&pixels, &sp, transparent, dst, end_x - first_x);
+         for (x = first_x; x < end_x; x++)
+            shade_pixel(&sp, held_pixel(&pixels, x - first_x), NOT_DITHERED, r, g, b,
+                  (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw, transparent, true);
+         write_held_pixels(&pixels, pixels.count);
+      }
+      else if (sp.mask_and)
       {
          for (x = first_x; x < end_x; x++)
             shade_pixel(&sp, dst++, NOT_DITHERED, r, g, b, (first_u + (uint32_t)x * step_x) & 0xFFu, v, textured, raw,
@@ -272,7 +374,7 @@ FORCE_INLINE void draw_rectangle(const gpu_rectangle_command_t *command, const b
 #define RECTANGLE_FUNCTION(name, textured, raw, transparent) \
    static void name(const gpu_rectangle_command_t *command) \
    { \
-      draw_rectangle(command, textured, raw, transparent); \
+      draw_rectangle(command, textured, raw, transparent, false); \
    }
 RECTANGLE_FUNCTION(draw_rectangle_flat,                false, false, false)
 RECTANGLE_FUNCTION(draw_rectangle_flat_transparent,    false, false, true)
@@ -280,6 +382,22 @@ RECTANGLE_FUNCTION(draw_rectangle_texture,             true,  false, false)
 RECTANGLE_FUNCTION(draw_rectangle_texture_transparent, true,  false, true)
 RECTANGLE_FUNCTION(draw_rectangle_raw,                 true,  true,  false)
 RECTANGLE_FUNCTION(draw_rectangle_raw_transparent,     true,  true,  true)
+
+static bool rectangle_reads_itself(const gpu_rectangle_command_t *command)
+{
+   const int32_t  x      = GPU_XY_X(command->position);
+   const int32_t  y      = GPU_XY_Y(command->position);
+   const uint32_t width  = GPU_XY_W(command->size);
+   const uint32_t height = GPU_XY_H(command->size);
+   const uint32_t u      = command->texcoord & 0xFFu;
+   const uint32_t v      = (command->texcoord >> 8) & 0xFFu;
+   const bool     flip_x = (command->draw.draw_mode & GPU_DRAW_MODE_FLIP_X) != 0;
+   const bool     flip_y = (command->draw.draw_mode & GPU_DRAW_MODE_FLIP_Y) != 0;
+   /* The other way round, or starting at an odd texel, it is easier to take all of them. */
+   const bool     whole_u = flip_x || (u & 1u);
+   return reads_itself(&command->draw, x, y, x + (int32_t)width - 1, y + (int32_t)height - 1, whole_u ? 0 : u,
+         flip_y ? 0 : v, whole_u ? 0xFFu : (u + width - 1u), flip_y ? 0xFFu : (v + height - 1u));
+}
 
 void gpu_sw_draw_rectangle(const gpu_rectangle_command_t *command)
 {
@@ -291,7 +409,11 @@ void gpu_sw_draw_rectangle(const gpu_rectangle_command_t *command)
       draw_rectangle_texture, draw_rectangle_raw,     draw_rectangle_texture_transparent,
       draw_rectangle_raw_transparent
    };
-   draw[(command->draw.rc >> 24) & 7u](command);
+   const uint32_t rc = command->draw.rc;
+   if ((rc & GPU_RC_TEXTURED) && rectangle_reads_itself(command))
+      draw_rectangle(command, true, (rc & GPU_RC_RAW_TEXTURE) != 0, (rc & GPU_RC_TRANSPARENT) != 0, true);
+   else
+      draw[(rc >> 24) & 7u](command);
 }
 
 /* Polygons and lines, ported from Mednafen */
@@ -387,8 +509,24 @@ FORCE_INLINE bool calculate_deltas(deltas_t *deltas, const vertex_t *a, const ve
 
 FORCE_INLINE void shade_span(const shade_params_t *sp, uint16_t *dst, uint32_t x, int32_t width,
       const uint8_t *dither, gradients_t ig, const deltas_t *deltas, const bool shaded, const bool textured,
-      const bool raw, const bool transparent, const bool dithered, const bool masked)
+      const bool raw, const bool transparent, const bool dithered, const bool masked, const bool held)
 {
+   if (held)
+   {
+      held_pixels_t pixels;
+      int32_t       i;
+      hold_pixels(&pixels, sp, transparent, dst, width);
+      for (i = 0; i < width; i++, x++)
+      {
+         shade_pixel(sp, held_pixel(&pixels, i), dithered ? (s_to_5_bits + dither[x & 3u]) : NOT_DITHERED,
+               ig.r >> COORD_SHIFT, ig.g >> COORD_SHIFT, ig.b >> COORD_SHIFT, ig.u >> COORD_SHIFT,
+               ig.v >> COORD_SHIFT, textured, raw, transparent, masked);
+         ADD_DELTAS(ig, deltas, dx, 1);
+      }
+      write_held_pixels(&pixels, width);
+      return;
+   }
+
    do
    {
       shade_pixel(sp, dst, dithered ? (s_to_5_bits + dither[x & 3u]) : NOT_DITHERED, ig.r >> COORD_SHIFT,
@@ -403,7 +541,7 @@ FORCE_INLINE void shade_span(const shade_params_t *sp, uint16_t *dst, uint32_t x
 /* The pixels of line y from x_start up to x_bound. */
 FORCE_INLINE void draw_span(const shade_params_t *sp, uint32_t params, int32_t y, int32_t x_start, int32_t x_bound,
       const gradients_t *start, const deltas_t *deltas, const bool shaded, const bool textured, const bool raw,
-      const bool transparent, const bool dithered)
+      const bool transparent, const bool dithered, const bool held)
 {
    const int32_t  left  = (int32_t)s_area.left;
    const int32_t  right = (int32_t)s_area.right + 1;
@@ -434,10 +572,12 @@ FORCE_INLINE void draw_span(const shade_params_t *sp, uint32_t params, int32_t y
    /* y has more bits than there are lines. */
    dst    = VRAM_LINE(y) + x;
    dither = s_dither_start[(uint32_t)y & 3u];
-   if (sp->mask_and)
-      shade_span(sp, dst, (uint32_t)x, width, dither, ig, deltas, shaded, textured, raw, transparent, dithered, true);
+   if (held || sp->mask_and)
+      shade_span(sp, dst, (uint32_t)x, width, dither, ig, deltas, shaded, textured, raw, transparent, dithered, true,
+            held);
    else
-      shade_span(sp, dst, (uint32_t)x, width, dither, ig, deltas, shaded, textured, raw, transparent, dithered, false);
+      shade_span(sp, dst, (uint32_t)x, width, dither, ig, deltas, shaded, textured, raw, transparent, dithered, false,
+            false);
 }
 
 static void load_vertex(vertex_t *vertex, const gpu_vertex_t *from)
@@ -453,7 +593,7 @@ static void load_vertex(vertex_t *vertex, const gpu_vertex_t *from)
 
 FORCE_INLINE void draw_triangle(const gpu_draw_command_t *command, const gpu_vertex_t *p0, const gpu_vertex_t *p1,
       const gpu_vertex_t *p2, const bool shaded, const bool textured, const bool raw, const bool transparent,
-      const bool dithered)
+      const bool dithered, const bool held)
 {
    /* The upper and the lower part. One of them, or none, goes from the bottom to the top: it starts at the core
     * vertex, the one that is exact. */
@@ -595,7 +735,7 @@ FORCE_INLINE void draw_triangle(const gpu_draw_command_t *command, const gpu_ver
             break;
          if (upwards ? (y <= bottom) : (y >= top))
             draw_span(&sp, params, line, POLYGON_XFP_INT(left), POLYGON_XFP_INT(right), &ig, &deltas, shaded, textured,
-                  raw, transparent, dithered);
+                  raw, transparent, dithered, held);
 
          if (!upwards)
          {
@@ -611,7 +751,7 @@ FORCE_INLINE void draw_triangle(const gpu_draw_command_t *command, const gpu_ver
    static void name(const gpu_draw_command_t *command, const gpu_vertex_t *p0, const gpu_vertex_t *p1, \
          const gpu_vertex_t *p2) \
    { \
-      draw_triangle(command, p0, p1, p2, shaded, textured, raw, transparent, dithered); \
+      draw_triangle(command, p0, p1, p2, shaded, textured, raw, transparent, dithered, false); \
    }
 /* Raw texels are the same with a colour, flat colours are not dithered. */
 TRIANGLE_FUNCTION(draw_triangle_f,    false, false, false, false, false)
@@ -630,6 +770,44 @@ TRIANGLE_FUNCTION(draw_triangle_gxd,  true,  true,  false, false, true)
 TRIANGLE_FUNCTION(draw_triangle_gxtd, true,  true,  false, true,  true)
 TRIANGLE_FUNCTION(draw_triangle_r,    false, true,  true,  false, false)
 TRIANGLE_FUNCTION(draw_triangle_rt,   false, true,  true,  true,  false)
+
+/* Of textured ones that may read what they draw */
+static void draw_held_triangle(const gpu_draw_command_t *command, const gpu_vertex_t *p0, const gpu_vertex_t *p1,
+      const gpu_vertex_t *p2)
+{
+   const uint32_t rc       = command->rc;
+   const bool     raw      = (rc & GPU_RC_RAW_TEXTURE) != 0;
+   const bool     dithered = !raw && GPU_RC_CAN_DITHER(rc) && (command->draw_mode & GPU_DRAW_MODE_DITHER) != 0;
+   draw_triangle(command, p0, p1, p2, !raw && (rc & GPU_RC_SHADED), true, raw, (rc & GPU_RC_TRANSPARENT) != 0,
+         dithered, true);
+}
+
+static bool polygon_reads_itself(const gpu_polygon_command_t *command)
+{
+   const unsigned count = (command->draw.rc & GPU_RC_QUAD) ? 4 : 3;
+   int32_t        left  = GPU_XY_X(command->vertices[0].position), right  = left;
+   int32_t        top   = GPU_XY_Y(command->vertices[0].position), bottom = top;
+   uint32_t       min_u = command->vertices[0].texcoord & 0xFFu, max_u = min_u;
+   uint32_t       min_v = (command->vertices[0].texcoord >> 8) & 0xFFu, max_v = min_v;
+   unsigned       i;
+   for (i = 1; i < count; i++)
+   {
+      const gpu_vertex_t *vertex = &command->vertices[i];
+      const int32_t       x      = GPU_XY_X(vertex->position);
+      const int32_t       y      = GPU_XY_Y(vertex->position);
+      const uint32_t      u      = vertex->texcoord & 0xFFu;
+      const uint32_t      v      = (vertex->texcoord >> 8) & 0xFFu;
+      left   = MIN_OF(left, x);
+      right  = MAX_OF(right, x);
+      top    = MIN_OF(top, y);
+      bottom = MAX_OF(bottom, y);
+      min_u  = MIN_OF(min_u, u);
+      max_u  = MAX_OF(max_u, u);
+      min_v  = MIN_OF(min_v, v);
+      max_v  = MAX_OF(max_v, v);
+   }
+   return reads_itself(&command->draw, left, top, right, bottom, min_u, min_v, max_u, max_v);
+}
 
 void gpu_sw_draw_polygon(const gpu_polygon_command_t *command)
 {
@@ -650,7 +828,8 @@ void gpu_sw_draw_polygon(const gpu_polygon_command_t *command)
    const uint32_t rc       = command->draw.rc;
    const unsigned shaded   = (rc & GPU_RC_SHADED) != 0;
    const unsigned dithered = GPU_RC_CAN_DITHER(rc) && (command->draw.draw_mode & GPU_DRAW_MODE_DITHER) != 0;
-   const draw_t   function = draw[shaded * 2u + dithered][(rc >> 24) & 7u];
+   const draw_t   function = ((rc & GPU_RC_TEXTURED) && polygon_reads_itself(command)) ? draw_held_triangle
+      : draw[shaded * 2u + dithered][(rc >> 24) & 7u];
 
    function(&command->draw, &command->vertices[0], &command->vertices[1], &command->vertices[2]);
    if (rc & GPU_RC_QUAD)

@@ -55,7 +55,13 @@
  * has until a primitive has another, or one of as many colours, or the cache
  * is cleared. Primitives without a palette, from another page, leave it as it
  * is. RAM[4 + 4 * n] is the checksum after 32 times. (The hardware renderers
- * have no place for it once such a one is from the page that it is in.) */
+ * have no place for it once such a one is from the page that it is in.)
+ *
+ * Mode 13 draws over the texture that is read, 0 to 40 halfwords to the right
+ * of it. Later consoles hold up to 32 pixels back, or 16 where VRAM is read
+ * for each, and read ahead, so what a primitive finds of itself depends on how
+ * far it goes. RAM[4 + 4 * n] is the checksum after 8 of them. (The hardware
+ * renderers read VRAM as it was before.) */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -496,6 +502,63 @@ static void lines(void)
   }
 }
 
+static void own_texture(void)
+{
+  u32 op, i, k;
+
+  /* A palette, one entry of which is transparent. */
+  GP0(0xA0000000u);
+  GP0(XY(0, 490));
+  GP0(XY(256, 1));
+  for (k = 0; k < 128u; k++)
+    GP0(k ? ((rng() << 16) ^ rng()) : 0u);
+
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    const u32 depth = op % 3u;
+    for (i = 0; i < 8u; i++)
+    {
+      const u32 y = 16u + i * 16u;
+      const u32 semi = rng() & 1u, raw = rng() & 1u, shape = rng() % 3u;
+      const u32 to = 640u + (rng() % 11u) * 4u;
+      const u32 page = 0x400u | (depth << 7) | ((rng() & 3u) << 5) | 10u;
+      const u32 width = 1u + (rng() & 127u);
+
+      wait_status(0x04000000u);
+      GP0(0xE6000000u);
+      GP0(0xA0000000u);
+      GP0(XY(640, y));
+      GP0(XY(176, 8));
+      for (k = 0; k < 176u * 8u / 2u; k++)
+        GP0((rng() << 16) ^ rng());
+      wait_status(0x04000000u);
+      GP0(0xE1000000u | page);
+      GP0(0xE6000000u | ((rng() & 1u) << 1));
+      GP0(0x01000000u);
+      GP0(((shape == 0) ? 0x64000000u : (shape == 1) ? 0x24000000u : 0x2C000000u) | (semi << 25) | (raw << 24) |
+        (rng() & 0xFFFFFFu));
+      GP0(XY(to, y));
+      GP0((490u << 22) | (y << 8));
+      if (shape == 0)
+        GP0(XY(width, 8));
+      else
+      {
+        GP0(XY(to + width, y));
+        GP0((page << 16) | (y << 8) | width);
+        GP0(XY(to, y + 8u));
+        GP0((y + 8u) << 8);
+        if (shape == 2)
+        {
+          GP0(XY(to + width, y + 8u));
+          GP0(((y + 8u) << 8) | width);
+        }
+      }
+    }
+    wait_status(0x04000000u);
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 void test_main(void)
 {
   u32 op, i;
@@ -534,6 +597,8 @@ void test_main(void)
       on_top_of_itself();
     else if (param_mode == 12)
       held_palettes();
+    else if (param_mode == 13)
+      own_texture();
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

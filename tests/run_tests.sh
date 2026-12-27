@@ -10,7 +10,8 @@
 #                                     shading, semi-transparency, dithering, mask and clipping
 #                                     combination, compared with tests/gpu_polygon.expected,
 #                                     and ones on top of themselves, with tests/vram_overlaps.expected,
-#                                     and with their palette changed, with tests/vram_palettes.expected
+#                                     and with their palette changed, with tests/vram_palettes.expected,
+#                                     and over their own texture, with tests/vram_feedback.expected
 #   regfuzz [first] [last] [frames]   register fuzzer, one run per seed (default 1 20 120)
 #   statefuzz [first] [last] [iters]  corrupted save states loaded into a fuzzed system (default 1 3 150)
 #   mdecstate                         MDEC states with table commands short of parameters, unknown
@@ -442,9 +443,9 @@ case "$SUITE" in
   polygon)
     run_golden gpu_polygon 2400 152 24
     # What is on top of itself, or starts from either of two corners, and palettes that change while they are in use;
-    # Beetle PSX's software renderer comes to the same.
+    # Beetle PSX's software renderer comes to the same, but for the last, which it draws at once.
     build_rom vram_ops
-    for case in "11 vram_overlaps" "12 vram_palettes"; do
+    for case in "11 vram_overlaps" "12 vram_palettes" "13 vram_feedback"; do
       set -- $case
       if ! RAMDUMP=0:25 run_rom vram_ops 1 "$1" 260 || ! grep "^0000" "$WORK/run.log" | cmp - "$TESTS/$2.expected"; then
         cat "$WORK/run.log"
