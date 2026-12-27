@@ -25,7 +25,6 @@
 #include "host_display.h"
 #include "host_interface.h"
 #include "interrupt_controller.h"
-#include "libcrypt_game_codes.h"
 #include "libretro/libretro_audio_stream.h"
 #include "libretro/libretro_options.h"
 #include "mdec.h"
@@ -453,31 +452,6 @@ static cd_image_t *open_cd_image(const char *path, char *error, bool check_for_p
 
 #define SHOULD_LOAD_IMAGE_PATCHES() libretro_option_bool("CDROM", "LoadImagePatches", false)
 
-/* False if the game needs its disc's sub-channel, there is none, and the player did not say to go on. */
-static bool check_for_sbi_file(const cd_image_t *image)
-{
-   const char *code  = g_running_game.code;
-   const char *title = g_running_game.title;
-
-   if (code[0] == '\0' || !libcrypt_is_game_code(code) || !image || cd_image_has_non_standard_subchannel(image))
-      return true;
-
-   Log_Writef(s_channel, s_channel, LOGLEVEL_WARNING, "SBI file missing but required for %s (%s)", code, title);
-
-   if (libretro_option_bool("CDROM", "AllowBootingWithoutSBIFile", false))
-   {
-      host_osd_message(30.0f,
-            "WARNING: Running libcrypt-protected game %s (%s) without an SBI file. The game will likely not "
-            "run correctly. See the README for how to add an SBI file.", code, title);
-      return true;
-   }
-
-   host_report_error("You are attempting to run a libcrypt protected game without an SBI file:\n\n%s: %s\n\n"
-         "Your dump is incomplete, you must add the SBI file to run this game. \n\n"
-         "The name of the SBI file must match the name of the disc image.", code, title);
-   return false;
-}
-
 /* Starts with the entry asked for if it is still in the playlist, and with the first one otherwise. */
 static void select_playlist_entry(cd_image_t *media, const system_boot_parameters_t *params, char *error)
 {
@@ -625,8 +599,6 @@ static bool boot_content(const system_boot_parameters_t *params, cd_image_t **me
    has_bios = host_load_bios_image(g_system.region, g_bios);
 
    update_running_game(*media ? (*media)->filename : filename, *media);
-   if (!check_for_sbi_file(*media))
-      return false;
    if (*media)
       select_playlist_entry(*media, params, error);
 

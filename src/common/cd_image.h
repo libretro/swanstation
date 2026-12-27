@@ -121,7 +121,7 @@ typedef struct cd_index
    bool               is_pregap;
 } cd_index_t;
 
-/* Sub-channel Q replacements from an SBI file, ordered by LBA. */
+/* Sub-channel Q replacements, from an SBI file or for a known LibCrypt disc, ordered by LBA. */
 typedef struct cd_sbi
 {
    cd_lba_t          *lbas;
@@ -138,7 +138,6 @@ typedef struct cd_image_vtable
    void     (*destroy)(cd_image_t *image);
    bool     (*read_sector_from_index)(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index);
    bool     (*read_subchannel_q)(cd_image_t *image, cd_subchannel_q_t *subq, const cd_index_t *index, cd_lba_t lba_in_index);
-   bool     (*has_non_standard_subchannel)(const cd_image_t *image);
    size_t   (*get_metadata)(const cd_image_t *image, const char *type, char *out, size_t out_size);
    /* Formats that can hold several discs (m3u, PBP) have all four of these. */
    uint32_t (*get_sub_image_count)(const cd_image_t *image);
@@ -196,8 +195,6 @@ uint32_t cd_image_read(cd_image_t *image, enum cd_read_mode read_mode, uint32_t 
 /* One raw sector and its sub-channel Q; either may be NULL. */
 bool     cd_image_read_raw_sector(cd_image_t *image, void *buffer, cd_subchannel_q_t *subq);
 
-bool     cd_image_has_non_standard_subchannel(const cd_image_t *image);
-
 /* "title" for every format. Returns the length written, 0 when there is none. */
 size_t   cd_image_get_metadata(const cd_image_t *image, const char *type, char *out, size_t out_size);
 
@@ -224,8 +221,9 @@ bool        cd_image_add_index(cd_image_t *image, const cd_index_t *index);
 bool        cd_image_add_lead_out_index(cd_image_t *image);
 void        cd_image_clear_toc(cd_image_t *image);
 bool        cd_image_copy_toc(cd_image_t *image, const cd_image_t *source);
-/* Loads "<image path less extension>.sbi" when there is one. */
-void        cd_image_load_sbi(cd_image_t *image, const char *image_path);
+/* Loads "<image path less extension>.sbi" when there is one, and otherwise marks the sectors of a
+ * disc LibCrypt is known to be on. For when the tracks are there; the position is not kept. */
+void        cd_image_load_subchannel(cd_image_t *image, const char *image_path);
 /* The sub-channel Q every format gives when it has nothing of its own. */
 bool        cd_image_default_read_subchannel_q(cd_image_t *image, cd_subchannel_q_t *subq, const cd_index_t *index, cd_lba_t lba_in_index);
 size_t      cd_image_default_get_metadata(const cd_image_t *image, const char *type, char *out, size_t out_size);

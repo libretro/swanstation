@@ -48,8 +48,6 @@ add_library(core
     host_interface.h
     interrupt_controller.c
     interrupt_controller.h
-    libcrypt_game_codes.c
-    libcrypt_game_codes.h
     mdec.c
     mdec.h
     memory_card.c

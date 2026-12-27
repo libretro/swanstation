@@ -25,6 +25,8 @@ add_library(common
   iso_reader.h
   jit_code_buffer.c
   jit_code_buffer.h
+  libcrypt.c
+  libcrypt.h
   log.c
   log.h
   memory_arena.c

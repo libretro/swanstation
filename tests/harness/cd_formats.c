@@ -125,6 +125,76 @@ static void check_two_track_toc(const char *what, const cd_image_t *image, uint3
          && image->indices[image->num_indices - 1].start_lba_on_disc == image->lba_count, "%s: lead-out", what);
 }
 
+/* The sectors of the image whose Q has a wrong CRC have to be those of the list, which ends with 0. */
+static void check_marks(const char *what, cd_image_t *image, const cd_lba_t *expected)
+{
+   cd_lba_t lba;
+   cd_lba_t end = image ? (150 + image->lba_count) : 0;
+
+   check(image != NULL, "%s: opens", what);
+   for (lba = 150; lba < end; lba++)
+   {
+      cd_subchannel_q_t subq;
+
+      if (!cd_image_seek(image, lba) || !cd_image_read_raw_sector(image, NULL, &subq))
+      {
+         check(0, "%s: Q of %u", what, lba);
+         return;
+      }
+      if (*expected == lba)
+      {
+         check(!CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq), "%s: %u is marked", what, lba);
+         expected++;
+      }
+      else if (!CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq))
+         check(0, "%s: %u is not marked", what, lba);
+   }
+   check(*expected == 0, "%s: ends before %u", what, *expected);
+}
+
+/* A disc protected with LibCrypt has the sectors of its key marked without an SBI file. */
+static void check_libcrypt(void)
+{
+   static const cd_lba_t marks[] = {
+      15056, 15061, 15130, 15135, 15242, 15247, 15312, 15317, 15378, 15383, 16031, 16036, 16101, 16106, 16167, 16172,
+      43012, 43017, 43177, 43182, 43289, 43294, 43354, 43359, 43408, 43413, 44054, 44059, 44159, 44164, 44312, 44317, 0
+   };
+   static const cd_lba_t dated_marks[] = {
+      14105, 14110, 14231, 14236, 14579, 14584, 14649, 14654, 14899, 14904, 15130, 15135, 15628, 15633, 16167, 16172,
+      42045, 42050, 42166, 42171, 42580, 42585, 42671, 42676, 42813, 42818, 43177, 43182, 43634, 43639, 44312, 44317, 0
+   };
+   cd_lba_t    short_marks[17];
+   cd_lba_t    file_marks[2];
+   cd_image_t *image = cd_image_open(path_of("libcrypt.bin"), 0, NULL);
+   cd_image_t *memory;
+
+   check_marks("libcrypt", image, marks);
+   memory = image ? cd_image_create_memory_image(image, NULL, NULL) : NULL;
+   check_marks("libcrypt in memory", memory, marks);
+   cd_image_destroy(memory);
+   cd_image_destroy(image);
+
+   file_marks[0] = 14105;
+   file_marks[1] = 0;
+   image         = cd_image_open(path_of("marked.bin"), 0, NULL);
+   check_marks("libcrypt with an SBI file", image, file_marks);
+   cd_image_destroy(image);
+
+   memcpy(short_marks, marks, 16 * sizeof(marks[0]));
+   short_marks[16] = 0;
+   image           = cd_image_open(path_of("short.bin"), 0, NULL);
+   check_marks("libcrypt, short", image, short_marks);
+   cd_image_destroy(image);
+
+   image = cd_image_open(path_of("dated.bin"), 0, NULL);
+   check_marks("libcrypt, dated", image, dated_marks);
+   cd_image_destroy(image);
+
+   image = cd_image_open(path_of("unprotected.bin"), 0, NULL);
+   check_marks("no libcrypt", image, &file_marks[1]);
+   cd_image_destroy(image);
+}
+
 int main(int argc, char **argv)
 {
    char               error[CD_IMAGE_ERROR_SIZE];
@@ -178,7 +248,7 @@ int main(int argc, char **argv)
          && subq.relative_second_bcd == 0 && subq.relative_frame_bcd == 0 && CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq),
          "cue: Q at the start of track 2");
    /* The replacement from the SBI file carries a CRC that is wrong on purpose. */
-   check(cd_image_has_non_standard_subchannel(image), "cue: SBI loaded");
+   check(image->sbi.count == 1, "cue: SBI loaded");
    check(cd_image_seek(image, 160) && cd_image_read_raw_sector(image, NULL, &subq) && subq.data[9] == 0x11
          && !CD_SUBCHANNEL_Q_IS_CRC_VALID(&subq), "cue: replaced Q at 160");
    check(cd_image_seek(image, 161) && cd_image_read_raw_sector(image, NULL, &subq)
@@ -207,7 +277,7 @@ int main(int argc, char **argv)
       check_two_track_toc("memory", memory, data, pregap, audio);
       check_sectors("memory", memory, 150, total, disc);
       check(s_progress_calls >= 2, "memory: progress reported %u times", s_progress_calls);
-      check(cd_image_has_non_standard_subchannel(memory), "memory: SBI loaded");
+      check(memory->sbi.count == 1, "memory: SBI loaded");
       cd_image_destroy(memory);
    }
 
@@ -302,6 +372,8 @@ int main(int argc, char **argv)
             "m3u: an entry that is not there");
       cd_image_destroy(image);
    }
+
+   check_libcrypt();
 
    check(!cd_image_open(path_of("missing.cue"), 0, error) && error[0], "a file that is not there");
    check(!cd_image_open(path_of("expect.txt"), 0, error), "an extension that is not an image");

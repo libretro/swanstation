@@ -322,6 +322,7 @@ SOURCES_C += \
    $(COMMON_DIR)/cd_xa.c \
    $(COMMON_DIR)/file_view.c \
    $(COMMON_DIR)/iso_reader.c \
+   $(COMMON_DIR)/libcrypt.c \
    $(COMMON_DIR)/log.c \
    $(COMMON_DIR)/memory_arena.c \
    $(COMMON_DIR)/page_fault_handler.c \
@@ -358,7 +359,6 @@ SOURCES_C += \
    $(CORE_SRC_DIR)/host_display_opengl.c \
    $(CORE_SRC_DIR)/host_display_vulkan.c \
    $(CORE_SRC_DIR)/interrupt_controller.c \
-   $(CORE_SRC_DIR)/libcrypt_game_codes.c \
    $(CORE_SRC_DIR)/mdec.c \
    $(CORE_SRC_DIR)/memory_card.c \
    $(CORE_SRC_DIR)/pad.c \

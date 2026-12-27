@@ -310,7 +310,7 @@ static bool cd_image_ecm_read_sector(cd_image_t *image, void *buffer, const cd_i
 }
 
 static const cd_image_vtable_t s_ecm_vtable = {
-   cd_image_ecm_destroy, cd_image_ecm_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_ecm_destroy, cd_image_ecm_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
 };
 
 /* Builds the map of chunks from the headers that sit between them. */
@@ -484,7 +484,7 @@ cd_image_t *cd_image_open_ecm(const char *filename, uint8_t open_flags, char *er
          || !cd_image_set_filename(image, filename))
       goto fail;
 
-   cd_image_load_sbi(image, filename);
+   cd_image_load_subchannel(image, filename);
    if (cd_image_seek_track(image, 1, 0))
       return image;
 

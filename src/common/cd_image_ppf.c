@@ -305,11 +305,6 @@ static bool cd_image_ppf_read_subchannel_q(cd_image_t *image, cd_subchannel_q_t 
    return cd_image_default_read_subchannel_q(parent, subq, index, lba_in_index);
 }
 
-static bool cd_image_ppf_has_non_standard_subchannel(const cd_image_t *image)
-{
-   return cd_image_has_non_standard_subchannel(((const cd_image_ppf_t*)image)->parent);
-}
-
 static size_t cd_image_ppf_get_metadata(const cd_image_t *image, const char *type, char *out, size_t out_size)
 {
    return cd_image_get_metadata(((const cd_image_ppf_t*)image)->parent, type, out, out_size);
@@ -326,8 +321,7 @@ static size_t cd_image_ppf_get_sub_image_metadata(const cd_image_t *image, uint3
 
 static const cd_image_vtable_t s_ppf_vtable = {
    cd_image_ppf_destroy, cd_image_ppf_read_sector, cd_image_ppf_read_subchannel_q,
-   cd_image_ppf_has_non_standard_subchannel, cd_image_ppf_get_metadata, NULL, NULL, NULL,
-   cd_image_ppf_get_sub_image_metadata
+   cd_image_ppf_get_metadata, NULL, NULL, NULL, cd_image_ppf_get_sub_image_metadata
 };
 
 cd_image_t *cd_image_overlay_ppf_patch(const char *filename, cd_image_t *parent)

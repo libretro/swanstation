@@ -13,6 +13,12 @@ of 100 sectors behind a pregap of 150 that is in the file.
   disc.m3u             disc.cue and disc.ecm
   patch1.ppf, patch2.ppf, patch3.ppf   versions 1 to 3, the same edits
   disc.sbi             one replaced sub-channel Q
+  libcrypt.bin         ten minutes with nothing but a volume whose program has
+                       the serial of a disc that is protected with LibCrypt
+  marked.bin, .sbi     the same with one replaced sub-channel Q
+  short.bin            the same, over before the ninth minute
+  dated.bin            a serial that has two keys, with the date of the second
+  unprotected.bin      a serial without a key
   expect.txt           what the harness is to find"""
 import os
 import struct
@@ -259,6 +265,31 @@ put('patched.bin', bytes(patched))
 
 # One replaced Q, for disc LBA 160 (00:02:10).
 put('disc.sbi', b'SBI\x00' + bytes((0x00, 0x02, 0x10, 1)) + bytes((0x41, 0x01, 0x01, 0x00, 0x00, 0x10, 0x00, 0x00, 0x02, 0x11)))
+
+
+def volume(name, serial, sectors, created=b'0' * 16):
+    """A disc that is a hole in its file but for the volume."""
+    cnf = b'BOOT = cdrom:\\' + serial + b';1\r\n'
+    pvd = bytearray(2048)
+    pvd[0:7] = b'\x01CD001\x01'
+    pvd[156:190] = dir_record(b'\x00', 18, 2048, 2)
+    pvd[813:829] = created
+    records = dir_record(b'\x00', 18, 2048, 2) + dir_record(b'\x01', 18, 2048, 2) + \
+        dir_record('SYSTEM.CNF;1', 20, len(cnf), 0)
+    with open(os.path.join(work, name), 'wb') as f:
+        for lba, payload in ((16, bytes(pvd)), (18, records), (20, cnf)):
+            f.seek(lba * SECTOR)
+            f.write(mode2_form1(lba, payload.ljust(2048, b'\x00')))
+        f.truncate(sectors * SECTOR)
+
+
+volume('libcrypt.bin', b'SLES_012.26', 45000)
+volume('marked.bin', b'SLES_012.26', 45000)
+volume('short.bin', b'SLES_012.26', 40000)
+volume('dated.bin', b'SCES_028.35', 45000, b'0000102410135900')
+volume('unprotected.bin', b'SLES_000.00', 45000)
+# A sector that is not marked by the key.
+put('marked.sbi', b'SBI\x00' + bytes((0x03, 0x08, 0x05, 1)) + bytes((0x41, 0x01, 0x01, 0x03, 0x06, 0x05, 0x00, 0x03, 0x08, 0x04)))
 
 put('expect.txt', ('%d %d %d\n' % (DATA, PREGAP, AUDIO)).encode() + cnf + b'\n')
 put('exe.bin', exe)

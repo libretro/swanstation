@@ -259,7 +259,7 @@ static bool cd_image_chd_read_sector(cd_image_t *image, void *buffer, const cd_i
 }
 
 static const cd_image_vtable_t s_chd_vtable = {
-   cd_image_chd_destroy, cd_image_chd_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_chd_destroy, cd_image_chd_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
 };
 
 static bool cd_image_chd_open(cd_image_chd_t *chd, const char *filename, char *error)
@@ -454,7 +454,7 @@ static bool cd_image_chd_open(cd_image_chd_t *chd, const char *filename, char *e
    if (!cd_image_add_lead_out_index(image) || !cd_image_set_filename(image, filename))
       return false;
 
-   cd_image_load_sbi(image, filename);
+   cd_image_load_subchannel(image, filename);
    return cd_image_seek_track(image, 1, 0);
 }
 

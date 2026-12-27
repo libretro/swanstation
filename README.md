@@ -41,11 +41,9 @@ Mismatching the disc and console regions with the check disabled is supported, b
 
 ### LibCrypt protection and SBI files
 
-A number of PAL region games use LibCrypt protection, requiring additional CD subchannel information to run properly. libcrypt not functioning usually manifests as hanging or crashing, but can sometimes affect gameplay too, depending on how the game implemented it.
+A number of PAL region games use LibCrypt protection, which keeps a key in the CD's subchannel. Most disc images do not have the subchannel. SwanStation knows the keys of the discs that are protected and needs no other file for them.
 
-For these games, make sure that the CD image and its corresponding SBI (.sbi) file have the same name and are placed in the same directory. SwanStation will automatically load the SBI file when it is found next to the CD image.
-
-For example, if your disc image was named `Spyro3.cue`, you would place the SBI file in the same directory, and name it `Spyro3.sbi`.
+When there is an SBI (.sbi) file with the same name as the CD image in the same directory, for example `Spyro3.sbi` for `Spyro3.cue`, it is used instead. Only a protected disc whose key SwanStation does not know needs one; the log says so when such a disc is loaded.
 
 ## Tests
  - Passes amidog's CPU and GTE tests in both interpreter and recompiler modes, partial passing of CPX tests

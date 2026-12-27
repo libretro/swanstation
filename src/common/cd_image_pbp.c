@@ -403,12 +403,12 @@ static bool pbp_open_disc(cd_image_pbp_t *pbp, uint32_t disc, char *error)
       {
          memcpy(path, image->filename, stem);
          sprintf(path + stem, "_%u.sbi", disc + 1);
-         cd_image_load_sbi(image, path);
+         cd_image_load_subchannel(image, path);
          free(path);
       }
    }
    else
-      cd_image_load_sbi(image, image->filename);
+      cd_image_load_subchannel(image, image->filename);
 
    pbp->current_disc = disc;
    return cd_image_seek_track(image, 1, 0);
@@ -527,7 +527,7 @@ static size_t cd_image_pbp_get_sub_image_metadata(const cd_image_t *image, uint3
 }
 
 static const cd_image_vtable_t s_pbp_vtable = {
-   cd_image_pbp_destroy, cd_image_pbp_read_sector, NULL, NULL, cd_image_pbp_get_metadata,
+   cd_image_pbp_destroy, cd_image_pbp_read_sector, NULL, cd_image_pbp_get_metadata,
    cd_image_pbp_get_sub_image_count, cd_image_pbp_get_current_sub_image, cd_image_pbp_switch_sub_image,
    cd_image_pbp_get_sub_image_metadata
 };

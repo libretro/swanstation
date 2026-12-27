@@ -872,7 +872,7 @@ case "$SUITE" in
     for mmap in -DHAVE_MMAP -UHAVE_MMAP; do
       "$CC" -O1 -g ${FRONTEND_CFLAGS:-} $mmap -D__LIBRETRO__ -I"$lrc/include" "$TESTS/harness/cd_formats.c" \
         "$common/cd_image.c" "$common/cd_image_ecm.c" "$common/cd_image_pbp.c" "$common/cd_image_ppf.c" \
-        "$common/iso_reader.c" "$common/log.c" "$lrc/streams/file_stream.c" "$lrc/vfs/vfs_implementation.c" \
+        "$common/iso_reader.c" "$common/libcrypt.c" "$common/log.c" "$lrc/streams/file_stream.c" "$lrc/vfs/vfs_implementation.c" \
         "$lrc/formats/data_transfer.c" "$lrc/encodings/encoding_deflate.c" "$lrc/encodings/encoding_crc32.c" \
         "$lrc/encodings/encoding_utf.c" "$lrc/features/features_cpu.c" "$lrc/file/file_path.c" \
         "$lrc/file/file_path_io.c" "$lrc/memmap/memmap.c" "$lrc/compat/compat_strl.c" "$lrc/compat/fopen_utf8.c" \
