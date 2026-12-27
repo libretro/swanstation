@@ -35,7 +35,6 @@ typedef struct gpu_draw_command
    gpu_command_t    header;
    uint16_t         draw_mode;    /* GPU_DRAW_MODE_* */
    uint32_t         rc;           /* GPU_RC_* */
-   uint16_t         palette;      /* GPU_PALETTE_* */
    uint16_t         num_vertices;
    GPUTextureWindow window;
 } gpu_draw_command_t;
@@ -90,6 +89,12 @@ void gpu_backend_fill_vram(uint32_t position, uint32_t size, uint32_t color);
 /* Nothing to do for data that is g_vram already. */
 void gpu_backend_update_vram(uint32_t position, uint32_t size, const void *data, bool set_mask, bool check_mask);
 void gpu_backend_copy_vram(uint32_t source, uint32_t destination, uint32_t size);
+/* What primitives with a palette use from now on: GPU_LOADED_PALETTE_* */
+void gpu_backend_load_palette(uint32_t palette);
+
+/* All 256 colors it holds, for save states. */
+void gpu_backend_get_palette(uint16_t *colors);
+void gpu_backend_set_palette(const uint16_t *colors);
 
 /* Room for a primitive with its drawing state filled in. It is drawn once
  * it is pushed; if it is not, the next command takes its place. */

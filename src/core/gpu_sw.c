@@ -415,11 +415,7 @@ static void draw_rectangle(uint32_t rc)
    gpu_rect_t               clip;
 
    if (rc & GPU_RC_TEXTURED)
-   {
-      const uint32_t word   = GPU_FIFO_POP();
-      command->draw.palette = (uint16_t)(word >> 16);
-      texcoord              = word & 0xFFFFu;
-   }
+      texcoord = GPU_FIFO_POP() & 0xFFFFu;
 
    switch (GPU_RC_RECTANGLE_SIZE(rc))
    {

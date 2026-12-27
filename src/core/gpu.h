@@ -60,6 +60,7 @@ typedef struct gpu_draw_mode
    /* For the renderer, which clears them. */
    bool     texture_page_changed;
    bool     texture_window_changed;
+   bool     palette_loaded;
 } gpu_draw_mode_t;
 
 typedef struct gpu_crtc
@@ -154,6 +155,9 @@ typedef struct gpu_state
    uint32_t        stat; /* GPUSTAT_* */
    uint32_t        render_command; /* GPU_RC_* */
    gpu_draw_mode_t draw_mode;
+   /* The console holds on to the palette it loaded, whatever is written where it is from, until a primitive has
+    * another or the game clears the cache: GPU_LOADED_PALETTE_*. */
+   uint32_t        loaded_palette;
    /* All four edges belong to it. */
    gpu_rect_t      drawing_area;
    int32_t         drawing_offset_x;

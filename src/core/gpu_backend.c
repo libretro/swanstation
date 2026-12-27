@@ -33,6 +33,7 @@
 #define COMMAND_DRAW_POLYGON     6
 #define COMMAND_DRAW_RECTANGLE   7
 #define COMMAND_DRAW_LINES       8
+#define COMMAND_LOAD_PALETTE     9
 
 typedef struct sync_command
 {
@@ -63,6 +64,12 @@ typedef struct copy_vram_command
    uint32_t      destination;
    uint32_t      size;
 } copy_vram_command_t;
+
+typedef struct load_palette_command
+{
+   gpu_command_t header;
+   uint32_t      palette;
+} load_palette_command_t;
 
 typedef struct drawing_area_command
 {
@@ -113,6 +120,10 @@ static void handle_command(const gpu_command_t *command)
          gpu_sw_copy_vram(copy->source, copy->destination, copy->size, command->params);
          break;
       }
+
+      case COMMAND_LOAD_PALETTE:
+         gpu_sw_load_palette(((const load_palette_command_t*)command)->palette);
+         break;
 
       case COMMAND_SET_DRAWING_AREA:
          gpu_sw_set_drawing_area(&((const drawing_area_command_t*)command)->area);
@@ -474,12 +485,36 @@ void gpu_backend_copy_vram(uint32_t source, uint32_t destination, uint32_t size)
    }
 }
 
+void gpu_backend_load_palette(uint32_t palette)
+{
+   if (!s_thread)
+      gpu_sw_load_palette(palette);
+   else
+   {
+      load_palette_command_t *command = (load_palette_command_t*)new_command(COMMAND_LOAD_PALETTE,
+            sizeof(load_palette_command_t), 0);
+      command->palette = palette;
+      push_command(&command->header);
+   }
+}
+
+void gpu_backend_get_palette(uint16_t *colors)
+{
+   gpu_backend_sync(false);
+   memcpy(colors, g_sw_palette, sizeof(g_sw_palette));
+}
+
+void gpu_backend_set_palette(const uint16_t *colors)
+{
+   gpu_backend_sync(false);
+   memcpy(g_sw_palette, colors, sizeof(g_sw_palette));
+}
+
 static void *new_draw_command(uint32_t type, size_t size, uint32_t rc, uint32_t num_vertices)
 {
    gpu_draw_command_t *command = (gpu_draw_command_t*)new_command(type, size, current_params());
    command->draw_mode    = g_gpu.draw_mode.mode;
    command->rc           = rc;
-   command->palette      = g_gpu.draw_mode.palette;
    command->num_vertices = (uint16_t)num_vertices;
    command->window       = g_gpu.draw_mode.texture_window;
    return command;

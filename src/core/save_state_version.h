@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define SAVE_STATE_MAGIC           0x43435544u
-#define SAVE_STATE_VERSION         57u
+#define SAVE_STATE_VERSION         58u
 #define SAVE_STATE_MINIMUM_VERSION 42u
 
 #define SAVE_STATE_MAX_TITLE_LENGTH     128

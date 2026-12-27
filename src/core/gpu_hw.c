@@ -133,7 +133,11 @@ static void update_software_renderer(bool copy_vram)
       return;
    g_gpu.software_readbacks = true;
    if (copy_vram)
+   {
       gpu_backend_set_drawing_area();
+      if (g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
+         gpu_backend_load_palette(g_gpu.loaded_palette);
+   }
 }
 
 static void clear_batch(void)
@@ -234,15 +238,6 @@ uint32_t gpu_hw_update_settings(void)
 
 /* What was drawn over */
 
-void gpu_hw_set_all_dirty(void)
-{
-   g_gpu_hw.dirty_rect.left             = 0;
-   g_gpu_hw.dirty_rect.top              = 0;
-   g_gpu_hw.dirty_rect.right            = VRAM_WIDTH;
-   g_gpu_hw.dirty_rect.bottom           = VRAM_HEIGHT;
-   g_gpu.draw_mode.texture_page_changed = true;
-}
-
 static void add_rect(gpu_rect_t *to, const gpu_rect_t *rect)
 {
    to->left   = MIN_OF(to->left, rect->left);
@@ -256,18 +251,77 @@ static void add_dirty(const gpu_rect_t *rect)
    add_rect(&g_gpu_hw.dirty_rect, rect);
 }
 
-void gpu_hw_update_read_texture(void)
+/* What is in VRAM now is the palette from the next primitive on. */
+static void let_go_of_palette(void)
 {
-   if (g_gpu_hw.dirty_rect.right == 0)
+   if (g_gpu_hw.palette_stale)
+      add_dirty(&g_gpu_hw.palette_rect);
+   g_gpu_hw.palette_stale         = false;
+   g_gpu_hw.palette_held          = false;
+   g_gpu.draw_mode.palette_loaded = true;
+}
+
+void gpu_hw_set_all_dirty(void)
+{
+   g_gpu_hw.dirty_rect.left             = 0;
+   g_gpu_hw.dirty_rect.top              = 0;
+   g_gpu_hw.dirty_rect.right            = VRAM_WIDTH;
+   g_gpu_hw.dirty_rect.bottom           = VRAM_HEIGHT;
+   g_gpu.draw_mode.texture_page_changed = true;
+   g_gpu_hw.palette_stale               = false;
+   let_go_of_palette();
+}
+
+/* Whether that copy does not have what VRAM has where the palette that is held is from */
+static bool is_palette_behind(void)
+{
+   return g_gpu_hw.palette_held &&
+      (g_gpu_hw.palette_stale || RECTS_INTERSECT(&g_gpu_hw.palette_rect, &g_gpu_hw.dirty_rect));
+}
+
+static void update_read_texture_in(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom)
+{
+   if (left >= right || top >= bottom)
       return;
+   g_gpu_hw.dirty_rect.left   = left;
+   g_gpu_hw.dirty_rect.top    = top;
+   g_gpu_hw.dirty_rect.right  = right;
+   g_gpu_hw.dirty_rect.bottom = bottom;
    g_gpu_hw.driver->update_vram_read_texture();
+}
+
+/* With all of what was drawn since but the palette that is held */
+static void update_read_texture(void)
+{
+   const gpu_rect_t dirty = g_gpu_hw.dirty_rect;
+   if (dirty.right == 0)
+      return;
+
+   if (!g_gpu_hw.palette_held || !RECTS_INTERSECT(&g_gpu_hw.palette_rect, &dirty))
+      g_gpu_hw.driver->update_vram_read_texture();
+   else
+   {
+      const gpu_rect_t *palette = &g_gpu_hw.palette_rect;
+      update_read_texture_in(dirty.left, dirty.top, dirty.right, palette->top);
+      update_read_texture_in(dirty.left, palette->top, MIN_OF(palette->left, dirty.right), palette->bottom);
+      update_read_texture_in(MAX_OF(palette->right, dirty.left), palette->top, dirty.right, palette->bottom);
+      update_read_texture_in(dirty.left, palette->bottom, dirty.right, dirty.bottom);
+      g_gpu_hw.palette_stale = true;
+   }
    g_gpu_hw.dirty_rect.left   = 0xFFFFFFFFu;
    g_gpu_hw.dirty_rect.top    = 0xFFFFFFFFu;
    g_gpu_hw.dirty_rect.right  = 0;
    g_gpu_hw.dirty_rect.bottom = 0;
 }
 
-/* Whether the texture page, or the palette if there is one, overlaps with rect. */
+void gpu_hw_update_read_texture(void)
+{
+   if (is_palette_behind())
+      let_go_of_palette();
+   update_read_texture();
+}
+
+/* Whether the texture page overlaps with rect. */
 static bool is_texture_in(const gpu_rect_t *rect)
 {
    static const uint16_t  page_widths[4] =
@@ -282,16 +336,53 @@ static bool is_texture_in(const gpu_rect_t *rect)
    area.top    = GPU_DRAW_MODE_PAGE_Y(draw_mode->mode);
    area.right  = area.left + page_widths[texture_mode];
    area.bottom = area.top + TEXTURE_PAGE_HEIGHT;
-   if (RECTS_INTERSECT(&area, rect))
-      return true;
-   if (!GPU_DRAW_MODE_USES_PALETTE(draw_mode->mode))
-      return false;
-
-   area.left   = draw_mode->texture_palette_x;
-   area.top    = draw_mode->texture_palette_y;
-   area.right  = area.left + (texture_mode ? 256u : 16u);
-   area.bottom = area.top + 1u;
    return RECTS_INTERSECT(&area, rect);
+}
+
+static void hold_palette(void)
+{
+   const uint32_t palette = g_gpu.loaded_palette;
+   const uint32_t right   = GPU_PALETTE_X(palette) + GPU_LOADED_PALETTE_SIZE(palette);
+   g_gpu_hw.palette_rect.left   = GPU_PALETTE_X(palette);
+   g_gpu_hw.palette_rect.top    = GPU_PALETTE_Y(palette);
+   g_gpu_hw.palette_rect.right  = MIN_OF(right, VRAM_WIDTH);
+   g_gpu_hw.palette_rect.bottom = g_gpu_hw.palette_rect.top + 1u;
+   g_gpu_hw.palette_held        = true;
+}
+
+/* The copy that textures come from has what this primitive's come from. */
+static void update_textures(void)
+{
+   gpu_draw_mode_t *draw_mode = &g_gpu.draw_mode;
+   const bool       paletted  = GPU_DRAW_MODE_USES_PALETTE(draw_mode->mode);
+   const bool       loads     = paletted && draw_mode->palette_loaded;
+   bool             behind    = false;
+
+   if (loads)
+   {
+      let_go_of_palette();
+      draw_mode->palette_loaded = false;
+      hold_palette();
+      behind                = RECTS_INTERSECT(&g_gpu_hw.palette_rect, &g_gpu_hw.dirty_rect);
+      g_gpu_hw.palette_held = false;
+   }
+   if (draw_mode->texture_page_changed)
+   {
+      draw_mode->texture_page_changed = false;
+      /* Without a palette, all that is in the page is texels. There is one place for these and for what the palette
+       * was, so if the game goes back to it without loading it again it is not the console's. */
+      if (!paletted && is_palette_behind() && is_texture_in(&g_gpu_hw.palette_rect))
+         let_go_of_palette();
+      behind = behind || is_texture_in(&g_gpu_hw.dirty_rect);
+   }
+   if (behind)
+   {
+      if (g_gpu_hw.next_vertex != g_gpu_hw.vertices)
+         gpu_hw_flush();
+      update_read_texture();
+   }
+   if (loads)
+      g_gpu_hw.palette_held = true;
 }
 
 /* The same for something other than a primitive: the game may go on with the texture page it has. */
@@ -333,6 +424,12 @@ void gpu_hw_state_loaded(void)
 {
    g_gpu_hw.next_vertex = g_gpu_hw.vertices;
    gpu_hw_set_all_dirty();
+   if (g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
+   {
+      update_read_texture();
+      hold_palette();
+      g_gpu.draw_mode.palette_loaded = false;
+   }
    reset_depth();
 }
 
@@ -396,8 +493,13 @@ bool gpu_hw_begin_copy(uint32_t source, uint32_t destination, uint32_t size, boo
    needs_shader = needs_shader || (g_gpu.stat & (GPUSTAT_SET_MASK | GPUSTAT_CHECK_MASK)) != 0 ||
       GPU_HW_IS_WRAPPED(source, size) || GPU_HW_IS_WRAPPED(destination, size) || RECTS_INTERSECT(&from, &to);
 
-   if ((needs_shader || from_read_texture) && RECTS_INTERSECT(&g_gpu_hw.dirty_rect, &from))
-      gpu_hw_update_read_texture();
+   if (needs_shader || from_read_texture)
+   {
+      if (is_palette_behind() && RECTS_INTERSECT(&g_gpu_hw.palette_rect, &from))
+         let_go_of_palette();
+      if (RECTS_INTERSECT(&g_gpu_hw.dirty_rect, &from))
+         update_read_texture();
+   }
    add_dirty_transfer(&to);
    if (GPU_HW_IS_CHECKING_MASK())
       next_depth();
@@ -1305,16 +1407,7 @@ void gpu_hw_draw(void)
 
    if (GPU_RC_IS_TEXTURED(rc))
    {
-      if (g_gpu.draw_mode.texture_page_changed)
-      {
-         g_gpu.draw_mode.texture_page_changed = false;
-         if (is_texture_in(&g_gpu_hw.dirty_rect))
-         {
-            if (g_gpu_hw.next_vertex != g_gpu_hw.vertices)
-               gpu_hw_flush();
-            gpu_hw_update_read_texture();
-         }
-      }
+      update_textures();
       texture_mode = (GPUTextureMode)(GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode) |
             ((rc & GPU_RC_RAW_TEXTURE) ? GPU_TEXTURE_MODE_RAW_BIT : 0));
    }

@@ -49,14 +49,14 @@ static const uint8_t s_dither_start[DITHER_MATRIX_SIZE][DITHER_MATRIX_SIZE] =
 };
 #define NOT_DITHERED (s_to_5_bits + 4)
 
+uint16_t g_sw_palette[256];
+
 /* What every pixel of a primitive shares. It is read from the command once
  * into a local, which no store to VRAM can alias. */
 typedef struct shade_params
 {
    uint32_t page_x;
    uint32_t page_y;
-   uint32_t palette_x;
-   const uint16_t *palette_line;
    uint32_t texture_mode;
    uint32_t transparency_mode;
    uint32_t mask_and;
@@ -71,8 +71,6 @@ FORCE_INLINE void load_shade_params(shade_params_t *sp, const gpu_draw_command_t
 {
    sp->page_x            = GPU_DRAW_MODE_PAGE_X(command->draw_mode);
    sp->page_y            = GPU_DRAW_MODE_PAGE_Y(command->draw_mode);
-   sp->palette_x         = GPU_PALETTE_X(command->palette);
-   sp->palette_line      = VRAM_LINE(GPU_PALETTE_Y(command->palette));
    sp->texture_mode      = GPU_DRAW_MODE_TEXTURE_MODE(command->draw_mode);
    sp->transparency_mode = GPU_DRAW_MODE_TRANSPARENCY(command->draw_mode);
    sp->mask_and          = GPU_PARAM_MASK_AND(command->header.params);
@@ -104,12 +102,12 @@ FORCE_INLINE void shade_pixel(const shade_params_t *sp, uint16_t *dst, const uin
       {
          case GPU_TEXTURE_MODE_PALETTE_4BIT:
             texel = texels[(sp->page_x + (u >> 2)) & VRAM_WIDTH_MASK];
-            texel = sp->palette_line[(sp->palette_x + ((texel >> ((u & 3u) * 4u)) & 0xFu)) & VRAM_WIDTH_MASK];
+            texel = g_sw_palette[(texel >> ((u & 3u) * 4u)) & 0xFu];
             break;
 
          case GPU_TEXTURE_MODE_PALETTE_8BIT:
             texel = texels[(sp->page_x + (u >> 1)) & VRAM_WIDTH_MASK];
-            texel = sp->palette_line[(sp->palette_x + ((texel >> ((u & 1u) * 8u)) & 0xFFu)) & VRAM_WIDTH_MASK];
+            texel = g_sw_palette[(texel >> ((u & 1u) * 8u)) & 0xFFu];
             break;
 
          default:
@@ -761,6 +759,18 @@ void gpu_sw_draw_lines(const gpu_line_command_t *command)
 }
 
 /* Areas */
+
+void gpu_sw_load_palette(uint32_t palette)
+{
+   const uint16_t *line    = VRAM_LINE(GPU_PALETTE_Y(palette));
+   const uint32_t  x       = GPU_PALETTE_X(palette);
+   const uint32_t  size    = GPU_LOADED_PALETTE_SIZE(palette);
+   const uint32_t  to_edge = VRAM_WIDTH - x;
+   const uint32_t  first   = MIN_OF(size, to_edge);
+
+   memcpy(g_sw_palette, line + x, first * sizeof(uint16_t));
+   memcpy(g_sw_palette + first, line, (size - first) * sizeof(uint16_t));
+}
 
 void gpu_sw_fill_vram(uint32_t position, uint32_t size, uint32_t color, uint32_t params)
 {

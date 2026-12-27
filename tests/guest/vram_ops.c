@@ -48,7 +48,14 @@
  * checked, copies onto a part of where they are from, some of them in the
  * page that is drawn from next at another depth, and quads with two corners
  * that are both the leftmost. Some have the bit that says raw and no texture.
- * RAM[4 + 4 * n] is the checksum after 16 of them. */
+ * RAM[4 + 4 * n] is the checksum after 16 of them.
+ *
+ * Mode 12 writes over the palette that is in use, by upload, copy, fill and
+ * drawing, and draws on. The console has loaded it, and goes on with what it
+ * has until a primitive has another, or one of as many colours, or the cache
+ * is cleared. Primitives without a palette, from another page, leave it as it
+ * is. RAM[4 + 4 * n] is the checksum after 32 times. (The hardware renderers
+ * have no place for it once such a one is from the page that it is in.) */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -383,6 +390,74 @@ static void on_top_of_itself(void)
   }
 }
 
+static void held_palettes(void)
+{
+  u32 op, i, k;
+
+  /* a page of noise with four palettes in it, whose texels are never 0, and a piece of one below the picture */
+  GP0(0xA0000000u);
+  GP0(XY(512, 0));
+  GP0(XY(256, 256));
+  for (i = 0; i < 256u * 256u / 2u; i++)
+    GP0((((rng() << 16) ^ rng()) & 0x7FFF7FFFu) | 0x00010001u);
+  GP0(0xA0000000u);
+  GP0(XY(0, 256));
+  GP0(XY(32, 16));
+  for (i = 0; i < 32u * 16u / 2u; i++)
+    GP0((((rng() << 16) ^ rng()) & 0x7FFF7FFFu) | 0x00010001u);
+
+  for (op = 0; op < NUM_OPS; op++)
+  {
+    for (i = 0; i < 32u; i++)
+    {
+      const u32 kind = rng() & 7u;
+      const u32 at = rng() & 3u; /* which of the palettes */
+      const u32 x = 512u + (at & 1u) * 16u, y = 250u + (at & 2u);
+      const u32 to = XY((i & 7u) * 40u, (i >> 3) * 40u);
+      wait_status(0x04000000u);
+      if (kind == 0)
+      {
+        GP0(0xA0000000u);
+        GP0(XY(x, y));
+        GP0(XY(16, 1));
+        for (k = 0; k < 8u; k++)
+          GP0((((rng() << 16) ^ rng()) & 0x7FFF7FFFu) | 0x00010001u);
+      }
+      else if (kind == 1)
+      {
+        GP0(0x80000000u);
+        GP0(XY(520u + (rng() & 127u), rng() & 127u));
+        GP0(XY(x, y));
+        GP0(XY(16, 1));
+      }
+      else if (kind == 2)
+      {
+        GP0(0x02000000u | (rng() & 0xFFFFFFu) | 0x080808u);
+        GP0(XY(x, y));
+        GP0(XY(16, 1));
+      }
+      else if (kind == 3)
+      {
+        GP0(0x60000000u | (rng() & 0xFFFFFFu) | 0x080808u);
+        GP0(XY(x + (rng() & 7u), y));
+        GP0(XY(5, 1));
+      }
+      else if (kind == 4)
+        GP0(0x01000000u);
+      wait_status(0x04000000u);
+      /* 4 bits a texel mostly, else 8, or none */
+      k = rng() & 7u;
+      GP0((k == 1) ? 0xE1000510u : (0xE1000408u | ((k == 0) ? 0x80u : 0u)));
+      GP0(0x65808080u);
+      GP0(to);
+      GP0(((((250u + (at & 2u)) << 6) | ((512u + (at & 1u) * 16u) / 16u)) << 16) |
+          ((k == 1) ? 0u : (rng() & 0x7F3Fu)));
+      GP0((k == 1) ? XY(32, 16) : XY(36, 36));
+    }
+    RAM32(4u + op * 4u) = checksum();
+  }
+}
+
 static void lines(void)
 {
   u32 op, i, k;
@@ -457,6 +532,8 @@ void test_main(void)
       half_squares();
     else if (param_mode == 11)
       on_top_of_itself();
+    else if (param_mode == 12)
+      held_palettes();
     else
       shaded_polygons(param_mode == 8);
     RAM32(0) = 0xC0FFEEu;

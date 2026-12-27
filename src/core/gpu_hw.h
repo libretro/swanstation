@@ -208,6 +208,11 @@ typedef struct gpu_hw_state
    /* What was drawn since the copy for textures was last up to date, right and bottom exclusive. If that is
     * nothing, they are 0, and left and top the largest there is. */
    gpu_rect_t dirty_rect;
+   /* Where the palette in use is from. While it is held that copy keeps what was there when it was loaded, and is
+    * behind there if stale, which dirty_rect does not say. */
+   gpu_rect_t palette_rect;
+   bool       palette_held;
+   bool       palette_stale;
 
    /* Where the vertices are that wait to be drawn, if that takes two passes; nothing is as above. */
    gpu_rect_t two_pass_rect;
@@ -297,6 +302,7 @@ void gpu_hw_scissor(gpu_rect_t *scissor);
 /* All of VRAM is another one. */
 void gpu_hw_set_all_dirty(void);
 /* Brings the copy for textures up to date. */
+/* Of all of VRAM: a palette that is held but has been written over since is lost for it. */
 void gpu_hw_update_read_texture(void);
 
 /* What is on screen next, as host_display.h has it, in RGBA8. */

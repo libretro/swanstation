@@ -9,7 +9,8 @@
 #   polygon                           random triangles, quads and rectangles in every texture,
 #                                     shading, semi-transparency, dithering, mask and clipping
 #                                     combination, compared with tests/gpu_polygon.expected,
-#                                     and ones on top of themselves, with tests/vram_overlaps.expected
+#                                     and ones on top of themselves, with tests/vram_overlaps.expected,
+#                                     and with their palette changed, with tests/vram_palettes.expected
 #   regfuzz [first] [last] [frames]   register fuzzer, one run per seed (default 1 20 120)
 #   statefuzz [first] [last] [iters]  corrupted save states loaded into a fuzzed system (default 1 3 150)
 #   mdecstate                         MDEC states with table commands short of parameters, unknown
@@ -278,7 +279,7 @@ run_hardware() {
 
   # What is in VRAM after fills, copies and writes is what the software renderer has there.
   build_rom vram_ops
-  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4" "1 11 1" "2 11 1"; do
+  for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "1 2 2" "3 3 1" "4 3 2" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4" "1 11 1" "2 11 1" "1 12 1" "2 12 2"; do
     set -- $case
     want=$(RAMDUMP=0:26 run_rom vram_ops "$1" "$2" 260 "$WORK/disc.cue" && grep "^0000" "$WORK/run.log")
     python3 "$TESTS/guest/mkrom.py" "$WORK/vram_ops.rom" "$dir/bios.bin" "$1" "$2"
@@ -438,13 +439,17 @@ case "$SUITE" in
 
   polygon)
     run_golden gpu_polygon 2400 152 24
-    # What is on top of itself, or starts from either of two corners; Beetle PSX's software renderer comes to the same.
+    # What is on top of itself, or starts from either of two corners, and palettes that change while they are in use;
+    # Beetle PSX's software renderer comes to the same.
     build_rom vram_ops
-    if ! RAMDUMP=0:25 run_rom vram_ops 1 11 260 || ! grep "^0000" "$WORK/run.log" | cmp - "$TESTS/vram_overlaps.expected"; then
-      cat "$WORK/run.log"
-      echo "polygon: VRAM is not what it was"
-      exit 1
-    fi
+    for case in "11 vram_overlaps" "12 vram_palettes"; do
+      set -- $case
+      if ! RAMDUMP=0:25 run_rom vram_ops 1 "$1" 260 || ! grep "^0000" "$WORK/run.log" | cmp - "$TESTS/$2.expected"; then
+        cat "$WORK/run.log"
+        echo "polygon: VRAM is not what it was"
+        exit 1
+      fi
+    done
     ;;
 
   regfuzz)
@@ -1216,7 +1221,7 @@ EOF
     [ $failed = 0 ] || exit 1
 
     # What is in VRAM after fills, copies and writes is what the software renderer has there.
-    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4" "1 11 1" "2 11 1"; do
+    for case in "1 0 1" "2 0 2" "3 0 3" "1 1 1" "3 3 1" "1 4 1" "2 4 2" "1 5 1" "2 5 1" "1 6 1" "2 6 1" "1 7 1" "2 7 1" "3 7 1" "1 8 1" "2 8 1" "1 9 1" "2 9 1" "1 10 2" "2 10 3" "3 10 4" "1 11 1" "2 11 1" "1 12 1" "2 12 2"; do
       set -- $case
       [ "$WORK/vram_ops.rom" -nt "$TESTS/guest/vram_ops.c" ] || build_rom vram_ops
       mkdir -p "$WORK/bios-hw"

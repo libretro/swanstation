@@ -6,6 +6,7 @@
 #include "bus.h"
 #include "cpu_core.h"
 #include "dma.h"
+#include "gpu_backend.h"
 #include "interrupt_controller.h"
 #include "settings.h"
 #include "system.h"
@@ -563,7 +564,25 @@ static void set_texture_palette(uint32_t palette)
    g_gpu.draw_mode.texture_palette_x    = GPU_PALETTE_X(palette);
    g_gpu.draw_mode.texture_palette_y    = GPU_PALETTE_Y(palette);
    g_gpu.draw_mode.palette              = (uint16_t)palette;
-   g_gpu.draw_mode.texture_page_changed = true;
+}
+
+/* For a textured primitive, once its page and palette are set. */
+static void load_palette(void)
+{
+   uint32_t palette;
+
+   if (!GPU_DRAW_MODE_USES_PALETTE(g_gpu.draw_mode.mode))
+      return;
+   palette = g_gpu.draw_mode.palette;
+   if (GPU_DRAW_MODE_TEXTURE_MODE(g_gpu.draw_mode.mode) == GPU_TEXTURE_MODE_PALETTE_8BIT)
+      palette |= GPU_LOADED_PALETTE_256;
+   if (g_gpu.loaded_palette == palette)
+      return;
+
+   g_gpu.loaded_palette           = palette;
+   g_gpu.draw_mode.palette_loaded = true;
+   if (g_gpu.renderer == &g_gpu_sw_renderer || g_gpu.software_readbacks)
+      gpu_backend_load_palette(palette);
 }
 
 static void set_texture_window(uint32_t value)
@@ -758,6 +777,7 @@ static bool execute_command(void)
          switch (word >> 24)
          {
             case 0x01: /* clear cache */
+               g_gpu.loaded_palette = GPU_LOADED_PALETTE_NONE;
                ADD_COMMAND_TICKS(1);
                break;
 
@@ -812,6 +832,7 @@ static bool execute_command(void)
             const uint32_t mode = GPU_FIFO_PEEK(4u + shaded) >> 16;
             set_draw_mode((mode & GPU_DRAW_MODE_POLYGON_MASK) | (g_gpu.draw_mode.mode & ~GPU_DRAW_MODE_POLYGON_MASK));
             set_texture_palette(GPU_FIFO_PEEK(2) >> 16);
+            load_palette();
          }
          draw_primitive(word);
          return true;
@@ -843,7 +864,10 @@ static bool execute_command(void)
                (GPU_RC_RECTANGLE_SIZE(word) == GPU_RECTANGLE_SIZE_VARIABLE));
          SYNCHRONIZE_FIELD();
          if (word & GPU_RC_TEXTURED)
+         {
             set_texture_palette(GPU_FIFO_PEEK(2) >> 16);
+            load_palette();
+         }
          ADD_COMMAND_TICKS(16);
          draw_primitive(word);
          return true;
@@ -1272,6 +1296,7 @@ static void soft_reset(void)
    g_gpu.blit_size                      = 0;
    g_gpu.blit_remaining_words           = 0;
    g_gpu.draw_mode.texture_window_value = 0xFFFFFFFFu;
+   g_gpu.loaded_palette                 = GPU_LOADED_PALETTE_NONE;
    set_draw_mode(0);
    set_texture_palette(0);
    set_texture_window(0);
@@ -1673,6 +1698,34 @@ static bool validate_loaded_state(void)
    }
 }
 
+/* The palette that is loaded, with its colors if the software renderer has them: a hardware one goes by what is in
+ * VRAM where it is from. */
+static void do_state_palette(state_wrapper_t *sw)
+{
+   uint16_t colors[256];
+   bool     has_colors = g_gpu.renderer == &g_gpu_sw_renderer || g_gpu.software_readbacks;
+   const bool software = has_colors;
+
+   STATE_DO_EX(sw, g_gpu.loaded_palette, 58, GPU_LOADED_PALETTE_NONE);
+   if (g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
+      g_gpu.loaded_palette &= GPU_LOADED_PALETTE_MASK;
+   if (sw->version < 58)
+      return;
+
+   state_do_bool(sw, &has_colors);
+   if (!has_colors)
+   {
+      if (sw->reading && software && g_gpu.loaded_palette != GPU_LOADED_PALETTE_NONE)
+         gpu_backend_load_palette(g_gpu.loaded_palette);
+      return;
+   }
+   if (!sw->reading)
+      gpu_backend_get_palette(colors);
+   state_do_bytes(sw, colors, sizeof(colors));
+   if (sw->reading && !sw->error && software)
+      gpu_backend_set_palette(colors);
+}
+
 bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bool update_display)
 {
    gpu_draw_mode_t *mode = &g_gpu.draw_mode;
@@ -1812,6 +1865,8 @@ bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bo
          state_do_bytes(sw, g_vram, sizeof(g_vram));
       }
    }
+
+   do_state_palette(sw);
 
    if (sw->reading)
    {
