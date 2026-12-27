@@ -104,7 +104,8 @@
 #   display                           pictures with borders that move about, drawn into the core's own
 #                                     buffer and into one the frontend lends: both must show the same
 #   fields                            the lines of each field with and without interlacing, compared with
-#                                     tests/field_lines.expected
+#                                     tests/field_lines.expected, and which lines drawing leaves out
+#                                     with tests/field_skip.expected
 #   display24                         a 24-bit picture shown from places where its lines run over the edge of
 #                                     VRAM: it must look the same from all of them
 #   vramwrite                         images written over pixels that the mask bit protects
@@ -375,7 +376,7 @@ run_hardware() {
 
   # Interlaced, a picture that is drawn larger and brought down again is where a native one is.
   build_rom gpu_readback
-  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 0
+  python3 "$TESTS/guest/mkrom.py" "$WORK/gpu_readback.rom" "$dir/bios.bin" 1 2
   want=
   for scale in 1 2; do
     GLR_BOX=1 GLR_API=$api GLR_DIR="$dir" timeout "$TIMEOUT" "$WORK/gl_run" "$CORE" "$WORK/disc.cue" 91 \
@@ -998,6 +999,7 @@ EOF
 
   fields)
     run_golden field_lines 240 137 9
+    FE_OPTIONS="GPU_DisableInterlacing=false" run_golden field_skip 150 137 6
     ;;
 
   display24)

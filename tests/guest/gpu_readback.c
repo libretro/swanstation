@@ -6,7 +6,10 @@
  * ones drawn. RAM[0] is 0xC0FFEE once it stays as it is.
  *
  * Mode 1 goes on to read a square back every frame and to write it one
- * brighter, so that it says how many frames there were. */
+ * brighter, so that it says how many frames there were.
+ *
+ * Mode 2 draws every line. The others leave out those of the field that is on
+ * screen at the time, and which one that is depends on when they get there. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -37,7 +40,7 @@ void test_main(void)
   GP1(0x06000000u | ((608u + 2560u) << 12) | 608u);
   GP1(0x07000000u | (256u << 10) | 16u);
   GP1(0x03000000u);
-  GP0(0xE1000000u);
+  GP0(0xE1000000u | ((param_mode == 2u) ? 0x400u : 0u));
   GP0(0xE3000000u);
   GP0(0xE4000000u | (511u << 10) | 1023u);
   GP0(0xE5000000u);
@@ -75,7 +78,7 @@ void test_main(void)
   RAM32(0) = 0xC0FFEEu;
   for (;;)
   {
-    if (!param_mode)
+    if (param_mode != 1u)
       continue;
     IO32(0x1070) = 0;
     while (!(IO32(0x1070) & 1u))

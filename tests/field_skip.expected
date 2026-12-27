@@ -1,0 +1,7 @@
+# case, checksum, flags (see tests/guest/field_skip.c)
+0 0000aaaa 0
+1 aaaa0000 0
+2 aaaaaaaa 0
+3 aaaaaaaa 0
+4 0000ffff 0
+5 0000ffff 0

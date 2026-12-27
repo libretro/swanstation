@@ -433,8 +433,9 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
    if ((g_gpu.stat & (GPUSTAT_VERTICAL_RESOLUTION | GPUSTAT_VERTICAL_INTERLACE)) ==
          (GPUSTAT_VERTICAL_RESOLUTION | GPUSTAT_VERTICAL_INTERLACE))
    {
-      crtc->active_line_lsb = (uint8_t)((start_y + crtc->interlaced_display_field) & 1u);
-      g_gpu.stat           |= (start_y + (crtc->in_vblank ? 0u : (crtc->interlaced_display_field & 1u))) << 31;
+      /* The lines that are not drawn go by the bit, also during vblank (nugget, tests/gpu/dfe-480i). */
+      crtc->active_line_lsb = (uint8_t)((start_y + (crtc->in_vblank ? 0u : crtc->interlaced_display_field)) & 1u);
+      g_gpu.stat           |= (uint32_t)crtc->active_line_lsb << 31;
    }
    else
    {
