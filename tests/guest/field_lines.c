@@ -8,7 +8,10 @@
  * half and those without it in the lower, 0 for none, and
  * RAM[0x200 + n * 4] what was not the same each time: 1 the lines, 2 the bit,
  * that is whether it changed when it should not have or the other way round,
- * 4 the line in bit 31, which is 0 all through vblank. */
+ * 4 the line in bit 31, which is 0 all through vblank.
+ *
+ * RAM[0x124 + n * 4] has the dots that timer 0 counts in a line for each width:
+ * whole ones, of 256, 320, 512, 640 and 368 pixels, in NTSC and then in PAL. */
 typedef unsigned int u32;
 
 __attribute__((section(".params"))) const volatile u32 param_seed = 1;
@@ -77,6 +80,25 @@ void test_main(void)
     }
     RAM32(0x100u + n * 4u) = (seen[1] << 16) | seen[0];
     RAM32(0x200u + n * 4u) = flags;
+  }
+
+  IO32(0x1104) = 0x0100u; /* dots */
+  for (n = 0; n < 10u; n++)
+  {
+    static const unsigned char widths[] = {0x00u, 0x01u, 0x02u, 0x03u, 0x40u};
+    u32 line, dots;
+    GP1(0x08000000u | widths[(n < 5u) ? n : (n - 5u)] | ((n < 5u) ? 0u : 8u));
+    line = IO32(0x1110);
+    while (IO32(0x1110) == line)
+    {
+    }
+    dots = IO32(0x1100);
+    line = IO32(0x1110);
+    while (((IO32(0x1110) - line) & 0xFFFFu) < 64u)
+    {
+    }
+    dots = (IO32(0x1100) - dots) & 0xFFFFu;
+    RAM32(0x124u + n * 4u) = (dots + 32u) / 64u;
   }
   RAM32(0) = 0xC0FFEEu;
   for (;;)

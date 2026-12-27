@@ -66,6 +66,10 @@ static void finish_vram_write(void);
 #define CRTC_CLOCK_MULTIPLIER() (g_gpu.console_is_pal ? 709379u : 715909u)
 #define CRTC_CLOCK_DIVIDER      451584u
 
+/* Without what overclocking the CPU does to the lines */
+#define CONSOLE_TICKS_PER_LINE() \
+   (((g_gpu.stat & GPUSTAT_PAL) && !g_gpu.force_ntsc_timings) ? PAL_TICKS_PER_LINE : NTSC_TICKS_PER_LINE)
+
 /* Rounds up: overshooting is better than undershooting. */
 static TickCount crtc_to_system_ticks(TickCount crtc_ticks, TickCount fractional_ticks)
 {
@@ -82,6 +86,26 @@ static TickCount system_to_crtc_ticks(TickCount ticks, TickCount *fractional_tic
 }
 
 /* Display timing */
+
+/* The dot clock counts the whole dots of a line, and starts again with the next (nugget, tests/gpu/gpustat-mirror). A
+ * line has the console's number of them with the CPU overclocked, too. */
+static uint32_t dots_until(uint32_t tick)
+{
+   const gpu_crtc_t *crtc = &g_gpu.crtc;
+   return (uint32_t)(((uint64_t)tick * CONSOLE_TICKS_PER_LINE()) /
+         ((uint32_t)crtc->horizontal_total * crtc->dot_clock_divider));
+}
+
+/* How long it is until so many more dots */
+static int64_t ticks_until_dots(TickCount dots)
+{
+   const gpu_crtc_t *crtc     = &g_gpu.crtc;
+   const uint32_t    of_line  = CONSOLE_TICKS_PER_LINE() / crtc->dot_clock_divider;
+   const uint64_t    last     = (uint64_t)dots_until((uint32_t)crtc->current_tick_in_scanline) + (uint32_t)dots - 1u;
+   const uint64_t    clocks   = (last % of_line + 1u) * crtc->dot_clock_divider * crtc->horizontal_total;
+   return (int64_t)((last / of_line) * crtc->horizontal_total) +
+      (int64_t)((clocks + CONSOLE_TICKS_PER_LINE() - 1u) / CONSOLE_TICKS_PER_LINE()) - crtc->current_tick_in_scanline;
+}
 
 static void update_crtc_tick_event(void)
 {
@@ -105,8 +129,7 @@ static void update_crtc_tick_event(void)
    if (TIMERS_IS_EXTERNAL_IRQ_ENABLED(DOT_TIMER))
    {
       /* This is INT_MAX dots when the timer never fires, more than fit once they are ticks. */
-      const int64_t ticks_until_irq = ((int64_t)timers_ticks_until_irq(DOT_TIMER) * crtc->dot_clock_divider) -
-         crtc->fractional_dot_ticks;
+      const int64_t ticks_until_irq = ticks_until_dots(timers_ticks_until_irq(DOT_TIMER));
       if (ticks_until_irq < ticks)
          ticks = (TickCount)MAX_OF(ticks_until_irq, 0);
    }
@@ -350,11 +373,12 @@ static void crtc_tick_event(void *param, TickCount ticks, TickCount ticks_late)
 
       if (TIMERS_IS_USING_EXTERNAL_CLOCK(DOT_TIMER))
       {
-         const TickCount dot_ticks = crtc->fractional_dot_ticks + gpu_ticks;
-         const TickCount dots      = dot_ticks / crtc->dot_clock_divider;
-         crtc->fractional_dot_ticks = dot_ticks % crtc->dot_clock_divider;
+         const uint32_t now    = (uint32_t)crtc->current_tick_in_scanline;
+         const uint32_t before = dots_until(now - (uint32_t)gpu_ticks);
+         const uint32_t dots   = (now / crtc->horizontal_total) * dots_until(crtc->horizontal_total) +
+            dots_until(now % crtc->horizontal_total) - before;
          if (dots > 0)
-            timers_add_ticks(DOT_TIMER, dots);
+            timers_add_ticks(DOT_TIMER, (TickCount)dots);
       }
    }
 
@@ -1682,7 +1706,6 @@ static void reset(bool clear_vram)
    g_gpu.texture_disable_allowed  = false;
    g_gpu.gpuread_latch            = 0;
    crtc->fractional_ticks         = 0;
-   crtc->fractional_dot_ticks     = 0;
    crtc->current_tick_in_scanline = 0;
    crtc->current_scanline         = 0;
    crtc->in_hblank                = false;
@@ -1720,7 +1743,7 @@ static bool validate_loaded_state(void)
    g_gpu.drawing_area.right  &= VRAM_WIDTH_MASK;
    g_gpu.drawing_area.bottom &= VRAM_HEIGHT_MASK;
 
-   if (crtc->current_tick_in_scanline < 0 || crtc->fractional_ticks < 0 || crtc->fractional_dot_ticks < 0 ||
+   if (crtc->current_tick_in_scanline < 0 || crtc->fractional_ticks < 0 ||
          g_gpu.drawing_offset_x != GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_x) ||
          g_gpu.drawing_offset_y != GPU_TRUNCATE_POSITION(g_gpu.drawing_offset_y))
       return false;
@@ -1793,6 +1816,7 @@ static void do_state_palette(state_wrapper_t *sw)
 
 bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bool update_display)
 {
+   TickCount dot_ticks = 0;
    gpu_draw_mode_t *mode = &g_gpu.draw_mode;
    gpu_crtc_t      *crtc = &g_gpu.crtc;
 
@@ -1855,7 +1879,7 @@ bool gpu_do_state(state_wrapper_t *sw, host_display_texture_t **vram_texture, bo
    STATE_DO(sw, crtc->fractional_ticks);
    STATE_DO(sw, crtc->current_tick_in_scanline);
    STATE_DO(sw, crtc->current_scanline);
-   STATE_DO_EX(sw, crtc->fractional_dot_ticks, 46, 0);
+   STATE_DO_EX(sw, dot_ticks, 46, 0); /* it was kept from one line to the next */
    state_do_bool(sw, &crtc->in_hblank);
    state_do_bool(sw, &crtc->in_vblank);
    STATE_DO(sw, crtc->interlaced_field);

@@ -104,7 +104,6 @@ typedef struct gpu_crtc
    TickCount fractional_ticks;
    TickCount current_tick_in_scanline;
    uint32_t  current_scanline;
-   TickCount fractional_dot_ticks; /* only with the dot clock timer */
 
    bool in_hblank;
    bool in_vblank;
