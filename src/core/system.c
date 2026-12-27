@@ -301,10 +301,11 @@ static DiscRegion disc_region_from_system_area(cd_image_t *image)
    static const char ntsc_u[] = "          Licensed  by          Sony Computer Entertainment Amer  ica ";
    static const char ntsc_j[] = "          Licensed  by          Sony Computer Entertainment Inc.";
    static const char pal[]    = "          Licensed  by          Sony Computer Entertainment Euro pe";
-   uint8_t           sector[CD_DATA_SECTOR_SIZE];
+   uint8_t           raw_sector[CD_RAW_SECTOR_SIZE];
+   const uint8_t    *sector;
 
    /* The license is on sector 4 of the disc. */
-   if (!cd_image_seek_track(image, 1, 4) || cd_image_read(image, CD_READ_DATA_ONLY, 1, sector) != 1)
+   if (!cd_image_seek_track(image, 1, 4) || !(sector = cd_image_lend_data(image, raw_sector)))
       return DISC_REGION_OTHER;
 
    if (!memcmp(sector, ntsc_u, sizeof(ntsc_u) - 1))

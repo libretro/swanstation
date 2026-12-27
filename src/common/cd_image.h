@@ -33,13 +33,6 @@ typedef uint32_t cd_lba_t;
 #define CD_BINARY_TO_BCD(v)           ((uint8_t)((((v) / 10) << 4) + ((v) % 10)))
 #define CD_BCD_TO_BINARY(v)           ((uint8_t)((((v) >> 4) * 10) + ((v) & 0x0F)))
 
-enum cd_read_mode
-{
-   CD_READ_DATA_ONLY = 0, /* 2048 bytes per sector */
-   CD_READ_RAW_SECTOR,    /* 2352 bytes per sector */
-   CD_READ_RAW_NO_SYNC    /* 2340 bytes per sector */
-};
-
 enum cd_track_mode
 {
    CD_TRACK_AUDIO = 0,       /* 2352 bytes per sector */
@@ -144,6 +137,11 @@ typedef struct cd_image_vtable
    uint32_t (*get_current_sub_image)(const cd_image_t *image);
    bool     (*switch_sub_image)(cd_image_t *image, uint32_t index, char *error);
    size_t   (*get_sub_image_metadata)(const cd_image_t *image, uint32_t index, const char *type, char *out, size_t out_size);
+   /* The Q the image has recorded for a sector of its first track, 12 bytes. False when it has none. */
+   bool     (*read_recorded_q)(cd_image_t *image, uint8_t *q, const cd_index_t *index, cd_lba_t lba_in_index);
+   /* The raw sector where the image already has it, until the next one is read or lent. NULL when it
+    * has to be read, which says whether it can be. */
+   const uint8_t *(*lend_sector)(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index);
 } cd_image_vtable_t;
 
 struct cd_image
@@ -190,8 +188,11 @@ bool     cd_image_seek(cd_image_t *image, cd_lba_t lba);
 /* To an LBA inside a track. */
 bool     cd_image_seek_track(cd_image_t *image, uint32_t track_number, cd_lba_t lba);
 
-/* Reads from the current position; returns the number of sectors read. */
-uint32_t cd_image_read(cd_image_t *image, enum cd_read_mode read_mode, uint32_t sector_count, void *buffer);
+/* The 2048 bytes of user data of the sector at the current position, which moves on: where the image
+ * has them, or else in raw_sector, of CD_RAW_SECTOR_SIZE bytes. Until the next read; NULL if it fails. */
+const uint8_t *cd_image_lend_data(cd_image_t *image, uint8_t *raw_sector);
+/* The user data of sector_count sectors; returns the number of sectors read. */
+uint32_t cd_image_read_data(cd_image_t *image, uint32_t sector_count, void *buffer);
 /* One raw sector and its sub-channel Q; either may be NULL. */
 bool     cd_image_read_raw_sector(cd_image_t *image, void *buffer, cd_subchannel_q_t *subq);
 
@@ -221,9 +222,11 @@ bool        cd_image_add_index(cd_image_t *image, const cd_index_t *index);
 bool        cd_image_add_lead_out_index(cd_image_t *image);
 void        cd_image_clear_toc(cd_image_t *image);
 bool        cd_image_copy_toc(cd_image_t *image, const cd_image_t *source);
-/* Loads "<image path less extension>.sbi" when there is one, and otherwise marks the sectors of a
- * disc LibCrypt is known to be on. For when the tracks are there; the position is not kept. */
+/* Loads "<image path less extension>.sbi" when there is one, and otherwise takes the sectors LibCrypt
+ * has marked from the sub-channel of the image, or from the key that is known for the disc. For when the tracks are there; the position is not kept. */
 void        cd_image_load_subchannel(cd_image_t *image, const char *image_path);
+/* Takes the Q out of the 96 bytes of sub-channel as they come off a disc, a bit of it in each. */
+void        cd_image_deinterleave_q(const uint8_t *subchannel, uint8_t *q);
 /* The sub-channel Q every format gives when it has nothing of its own. */
 bool        cd_image_default_read_subchannel_q(cd_image_t *image, cd_subchannel_q_t *subq, const cd_index_t *index, cd_lba_t lba_in_index);
 size_t      cd_image_default_get_metadata(const cd_image_t *image, const char *type, char *out, size_t out_size);
@@ -249,6 +252,8 @@ bool    cd_image_file_open(cd_image_file_t *file, const char *filename);
 void    cd_image_file_close(cd_image_file_t *file);
 int64_t cd_image_file_size(cd_image_file_t *file);
 bool    cd_image_file_read(cd_image_file_t *file, uint64_t position, void *buffer, uint32_t size);
+/* The same bytes in the mapping; NULL without one. */
+const uint8_t *cd_image_file_lend(const cd_image_file_t *file, uint64_t position, uint32_t size);
 
 cd_image_t *cd_image_open_chd(const char *filename, uint8_t open_flags, char *error);
 cd_image_t *cd_image_open_ecm(const char *filename, uint8_t open_flags, char *error);

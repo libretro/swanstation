@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """make_cd_formats.py dir: writes one disc into dir in every format the core
-reads other than CHD. The disc has a Mode 2 Form 1 data track of 200 sectors
+reads, CHD only for sub-channels. The disc has a Mode 2 Form 1 data track of 200 sectors
 holding an ISO 9660 volume (SYSTEM.CNF and an executable), and an audio track
 of 100 sectors behind a pregap of 150 that is in the file.
 
@@ -18,7 +18,14 @@ of 100 sectors behind a pregap of 150 that is in the file.
   marked.bin, .sbi     the same with one replaced sub-channel Q
   short.bin            the same, over before the ninth minute
   dated.bin            a serial that has two keys, with the date of the second
+  marked.m3u           marked.bin alone
   unprotected.bin      a serial without a key
+  raw.chd, cooked.chd, sub.mds, sub.mdf
+                       that volume with the marks of a key recorded in the
+                       sub-channel, in each way it is kept
+  blank.chd, blank.mds, blank.mdf
+                       the volume of libcrypt.bin with a sub-channel that is
+                       all zeroes
   expect.txt           what the harness is to find"""
 import os
 import struct
@@ -267,8 +274,8 @@ put('patched.bin', bytes(patched))
 put('disc.sbi', b'SBI\x00' + bytes((0x00, 0x02, 0x10, 1)) + bytes((0x41, 0x01, 0x01, 0x00, 0x00, 0x10, 0x00, 0x00, 0x02, 0x11)))
 
 
-def volume(name, serial, sectors, created=b'0' * 16):
-    """A disc that is a hole in its file but for the volume."""
+def volume_sectors(serial, created=b'0' * 16):
+    """The sectors of a volume that has nothing but the name of its program."""
     cnf = b'BOOT = cdrom:\\' + serial + b';1\r\n'
     pvd = bytearray(2048)
     pvd[0:7] = b'\x01CD001\x01'
@@ -276,10 +283,16 @@ def volume(name, serial, sectors, created=b'0' * 16):
     pvd[813:829] = created
     records = dir_record(b'\x00', 18, 2048, 2) + dir_record(b'\x01', 18, 2048, 2) + \
         dir_record('SYSTEM.CNF;1', 20, len(cnf), 0)
+    return {lba: mode2_form1(lba, payload.ljust(2048, b'\x00'))
+            for lba, payload in ((16, bytes(pvd)), (18, records), (20, cnf))}
+
+
+def volume(name, serial, sectors, created=b'0' * 16):
+    """A disc that is a hole in its file but for the volume."""
     with open(os.path.join(work, name), 'wb') as f:
-        for lba, payload in ((16, bytes(pvd)), (18, records), (20, cnf)):
+        for lba, sector in volume_sectors(serial, created).items():
             f.seek(lba * SECTOR)
-            f.write(mode2_form1(lba, payload.ljust(2048, b'\x00')))
+            f.write(sector)
         f.truncate(sectors * SECTOR)
 
 
@@ -290,6 +303,98 @@ volume('dated.bin', b'SCES_028.35', 45000, b'0000102410135900')
 volume('unprotected.bin', b'SLES_000.00', 45000)
 # A sector that is not marked by the key.
 put('marked.sbi', b'SBI\x00' + bytes((0x03, 0x08, 0x05, 1)) + bytes((0x41, 0x01, 0x01, 0x03, 0x06, 0x05, 0x00, 0x03, 0x08, 0x04)))
+
+put('marked.m3u', b'marked.bin\n')
+
+# Where a LibCrypt disc can be marked, and the bits of a key.
+places = ((14105, 42045), (14231, 42166), (14485, 42432), (14579, 42580), (14649, 42671), (14899, 42813),
+          (15056, 43012), (15130, 43177), (15242, 43289), (15312, 43354), (15378, 43408), (15628, 43634),
+          (15919, 43963), (16031, 44054), (16101, 44159), (16167, 44312))
+KEY = 0x03E7
+
+
+def q_of(position, marked):
+    q = bytes((0x41, 1, 1)) + msf(position - 150) + b'\x00' + msf(position)
+    crc = 0
+    for b in q:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x1021 if crc & 0x8000 else 0)) & 0xFFFF
+    return q + struct.pack('>H', crc ^ (0x0080 if marked else 0xFFFF))
+
+
+def recorded():
+    """The 12 bytes of Q of each sector there can be a mark on, by LBA."""
+    out = {}
+    for bit, pair in enumerate(places):
+        for place in pair:
+            for position in (place, place + 5):
+                out[position - 150] = q_of(position, KEY >> (15 - bit) & 1)
+    return out
+
+
+def raw_subchannel(q):
+    return bytes(((q[i >> 3] >> (7 - (i & 7))) & 1) << 6 for i in range(96))
+
+
+def cooked_subchannel(q):
+    return bytes(12) + q + bytes(72)
+
+
+def frames(serial, subchannel):
+    """What there is of a disc with room for a sub-channel, by LBA: the sector, then 96 bytes."""
+    out = {lba: sector + bytes(96) for lba, sector in volume_sectors(serial).items()}
+    if subchannel:
+        for lba, q in recorded().items():
+            out[lba] = bytes(SECTOR) + subchannel(q)
+    return out
+
+
+def write_chd(name, serial, subtype, subchannel):
+    """Version 5, uncompressed. A hunk that is not in the map is zeroes."""
+    unit = SECTOR + 96
+    hunk = unit * 8
+    count = 45000 // 8
+    data = {}
+    for lba, frame in frames(serial, subchannel).items():
+        block = data.setdefault(lba // 8, bytearray(hunk))
+        block[lba % 8 * unit:(lba % 8 + 1) * unit] = frame
+    first = -(-(124 + 4 * count) // hunk)
+    table = [0] * count
+    for i, number in enumerate(sorted(data)):
+        table[number] = first + i
+    text = ('TRACK:1 TYPE:MODE2_RAW SUBTYPE:%s FRAMES:45000 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0' %
+            subtype).encode() + b'\x00'
+    meta_at = (first + len(data)) * hunk
+    head = struct.pack('>8sII4IQQQII', b'MComprHD', 124, 5, 0, 0, 0, 0, count * hunk, 124, meta_at, hunk, unit)
+    head = head.ljust(124, b'\x00') + struct.pack('>%dI' % count, *table)
+    put(name, head.ljust(first * hunk, b'\x00') + b''.join(bytes(data[n]) for n in sorted(data)) +
+        struct.pack('>4sIQ', b'CHT2', (1 << 24) | len(text), 0) + text)
+
+
+def write_mds(name, serial, subchannel):
+    entry = bytearray(80)
+    entry[0] = 0xAA
+    entry[1] = 8
+    entry[4] = 1
+    entry[9:12] = msf(150)
+    struct.pack_into('<I', entry, 12, 0x58 + 24 + 80)
+    session = bytearray(24)
+    struct.pack_into('<H', session, 14, 1)
+    struct.pack_into('<I', session, 20, 0x58 + 24)
+    put(name + '.mds', bytes(mds) + bytes(session) + bytes(entry) + struct.pack('<II', 150, 45000))
+    with open(os.path.join(work, name + '.mdf'), 'wb') as f:
+        for lba, frame in frames(serial, subchannel).items():
+            f.seek(lba * (SECTOR + 96))
+            f.write(frame)
+        f.truncate(45000 * (SECTOR + 96))
+
+
+write_chd('raw.chd', b'SLES_000.00', 'RW_RAW', raw_subchannel)
+write_chd('cooked.chd', b'SLES_000.00', 'RW', cooked_subchannel)
+write_chd('blank.chd', b'SLES_012.26', 'RW_RAW', None)
+write_mds('sub', b'SLES_000.00', raw_subchannel)
+write_mds('blank', b'SLES_012.26', None)
 
 put('expect.txt', ('%d %d %d\n' % (DATA, PREGAP, AUDIO)).encode() + cnf + b'\n')
 put('exe.bin', exe)

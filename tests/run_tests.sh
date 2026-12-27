@@ -876,9 +876,11 @@ case "$SUITE" in
     # Built twice: reading through the VFS's file mappings, and with plain reads.
     for mmap in -DHAVE_MMAP -UHAVE_MMAP; do
       "$CC" -O1 -g ${FRONTEND_CFLAGS:-} $mmap -D__LIBRETRO__ -I"$lrc/include" "$TESTS/harness/cd_formats.c" \
-        "$common/cd_image.c" "$common/cd_image_ecm.c" "$common/cd_image_pbp.c" "$common/cd_image_ppf.c" \
+        "$common/cd_image.c" "$common/cd_image_chd.c" "$common/cd_image_ecm.c" "$common/cd_image_pbp.c" "$common/cd_image_ppf.c" \
         "$common/iso_reader.c" "$common/libcrypt.c" "$common/log.c" "$lrc/streams/file_stream.c" "$lrc/vfs/vfs_implementation.c" \
         "$lrc/formats/data_transfer.c" "$lrc/encodings/encoding_deflate.c" "$lrc/encodings/encoding_crc32.c" \
+        "$lrc/formats/chd/rchd.c" "$lrc/encodings/encoding_huffman.c" "$lrc/encodings/encoding_rzstd.c" \
+        "$lrc/encodings/encoding_xxh64.c" "$lrc/formats/7z/r7z_lzma.c" "$lrc/formats/flac/rflac.c" \
         "$lrc/encodings/encoding_utf.c" "$lrc/features/features_cpu.c" "$lrc/file/file_path.c" \
         "$lrc/file/file_path_io.c" "$lrc/memmap/memmap.c" "$lrc/compat/compat_strl.c" "$lrc/compat/fopen_utf8.c" \
         "$lrc/string/stdstring.c" "$lrc/string/rstrtod.c" "$lrc/time/rtime.c" -o "$WORK/cd_formats"

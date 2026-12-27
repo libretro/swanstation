@@ -423,24 +423,30 @@ static void cd_image_pbp_destroy(cd_image_t *image)
       rinflate_free(pbp->inflater);
 }
 
-static bool cd_image_pbp_read_sector(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index)
+/* The sector where it is: in the block that was inflated last, or in the file when it is stored there
+ * and the file is mapped. Otherwise it is at *position in the file, or cannot be read if that is 0. */
+static const uint8_t *pbp_find_sector(cd_image_pbp_t *pbp, const cd_index_t *index, cd_lba_t lba_in_index,
+      uint64_t *position)
 {
-   cd_image_pbp_t         *pbp             = (cd_image_pbp_t*)image;
    const uint32_t          offset_in_file  = (uint32_t)index->file_offset + (lba_in_index * index->file_sector_size);
    const uint32_t          offset_in_block = offset_in_file % PBP_DECOMPRESSED_BLOCK_SIZE;
    const uint32_t          requested_block = offset_in_file / PBP_DECOMPRESSED_BLOCK_SIZE;
    const pbp_block_info_t *bi;
 
+   *position = 0;
    if (requested_block >= PBP_BLOCK_TABLE_NUM_ENTRIES || pbp->blocks[requested_block].size == 0)
    {
       Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "Invalid block %u requested", requested_block);
-      return false;
+      return NULL;
    }
    bi = &pbp->blocks[requested_block];
 
    /* A stored block (as long compressed as not) is read a sector at a time from where it is. */
    if (bi->size == PBP_DECOMPRESSED_BLOCK_SIZE)
-      return cd_image_file_read(&pbp->file, (uint64_t)bi->offset + offset_in_block, buffer, CD_RAW_SECTOR_SIZE);
+   {
+      *position = (uint64_t)bi->offset + offset_in_block;
+      return cd_image_file_lend(&pbp->file, *position, CD_RAW_SECTOR_SIZE);
+   }
 
    if (pbp->current_block != requested_block)
    {
@@ -454,7 +460,7 @@ static bool cd_image_pbp_read_sector(cd_image_t *image, void *buffer, const cd_i
       else if (!cd_image_file_read(&pbp->file, bi->offset, pbp->compressed_block, bi->size))
       {
          Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "Failed to decompress block %u", requested_block);
-         return false;
+         return NULL;
       }
 
       rinflate_reset(pbp->inflater, -15);
@@ -463,13 +469,30 @@ static bool cd_image_pbp_read_sector(cd_image_t *image, void *buffer, const cd_i
       if (rinflate_process(pbp->inflater, NULL, NULL) != RDEFLATE_PROCESS_END)
       {
          Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "Failed to decompress block %u", requested_block);
-         return false;
+         return NULL;
       }
       pbp->current_block = requested_block;
    }
 
-   memcpy(buffer, &pbp->decompressed_block[offset_in_block], CD_RAW_SECTOR_SIZE);
+   return &pbp->decompressed_block[offset_in_block];
+}
+
+static bool cd_image_pbp_read_sector(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   cd_image_pbp_t *pbp = (cd_image_pbp_t*)image;
+   uint64_t        position;
+   const uint8_t  *sector = pbp_find_sector(pbp, index, lba_in_index, &position);
+
+   if (!sector)
+      return position != 0 && cd_image_file_read(&pbp->file, position, buffer, CD_RAW_SECTOR_SIZE);
+   memcpy(buffer, sector, CD_RAW_SECTOR_SIZE);
    return true;
+}
+
+static const uint8_t *cd_image_pbp_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   uint64_t position;
+   return pbp_find_sector((cd_image_pbp_t*)image, index, lba_in_index, &position);
 }
 
 static size_t cd_image_pbp_get_metadata(const cd_image_t *image, const char *type, char *out, size_t out_size)
@@ -529,7 +552,7 @@ static size_t cd_image_pbp_get_sub_image_metadata(const cd_image_t *image, uint3
 static const cd_image_vtable_t s_pbp_vtable = {
    cd_image_pbp_destroy, cd_image_pbp_read_sector, NULL, cd_image_pbp_get_metadata,
    cd_image_pbp_get_sub_image_count, cd_image_pbp_get_current_sub_image, cd_image_pbp_switch_sub_image,
-   cd_image_pbp_get_sub_image_metadata
+   cd_image_pbp_get_sub_image_metadata, NULL, cd_image_pbp_lend_sector
 };
 
 static bool cd_image_pbp_open(cd_image_pbp_t *pbp, const char *filename, char *error)

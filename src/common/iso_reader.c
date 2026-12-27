@@ -68,7 +68,7 @@ bool iso_reader_open(iso_reader_t *iso, cd_image_t *image, uint32_t track_number
 
    for (i = 0; i < 256; i++)
    {
-      if (cd_image_read(image, CD_READ_DATA_ONLY, 1, iso->pvd) != 1)
+      if (cd_image_read_data(image, 1, iso->pvd) != 1)
          return false;
       if (iso->pvd[0] == 1)
          return true;
@@ -80,7 +80,7 @@ bool iso_reader_open(iso_reader_t *iso, cd_image_t *image, uint32_t track_number
 
 static bool iso_locate_file(iso_reader_t *iso, const char *path, iso_entry_t *entry)
 {
-   uint8_t  sector[ISO_SECTOR_SIZE];
+   uint8_t  raw_sector[CD_RAW_SECTOR_SIZE];
    unsigned depth;
 
    iso_entry_from_record(entry, &iso->pvd[ISO_PVD_ROOT_DIRECTORY]);
@@ -120,9 +120,10 @@ static bool iso_locate_file(iso_reader_t *iso, const char *path, iso_entry_t *en
 
       for (i = 0; i < num_sectors && !found; i++)
       {
-         uint32_t offset = 0;
+         const uint8_t *sector = cd_image_lend_data(iso->image, raw_sector);
+         uint32_t       offset = 0;
 
-         if (cd_image_read(iso->image, CD_READ_DATA_ONLY, 1, sector) != 1)
+         if (!sector)
          {
             Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "Failed to read LBA %u", entry->location + i);
             return false;
@@ -212,7 +213,7 @@ bool iso_reader_read_file(iso_reader_t *iso, const char *path, uint8_t **data, u
    if (num_sectors > iso->image->lba_count || !(buffer = (uint8_t*)malloc((size_t)num_sectors * ISO_SECTOR_SIZE)))
       return false;
 
-   if (cd_image_read(iso->image, CD_READ_DATA_ONLY, num_sectors, buffer) != num_sectors)
+   if (cd_image_read_data(iso->image, num_sectors, buffer) != num_sectors)
    {
       free(buffer);
       return false;

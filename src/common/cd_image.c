@@ -293,6 +293,13 @@ int64_t cd_image_file_size(cd_image_file_t *file)
    return filestream_get_size(file->fp);
 }
 
+const uint8_t *cd_image_file_lend(const cd_image_file_t *file, uint64_t position, uint32_t size)
+{
+   if (!file->map || position > file->map_size || size > (file->map_size - position))
+      return NULL;
+   return file->map + position;
+}
+
 bool cd_image_file_read(cd_image_file_t *file, uint64_t position, void *buffer, uint32_t size)
 {
    if (file->map)
@@ -334,7 +341,7 @@ uint16_t cd_subchannel_q_compute_crc(const uint8_t *data)
       value = (uint16_t)(s_crc16_table[(value >> 8) ^ data[i]] ^ (value << 8));
 
    v = value;
-   return (uint16_t)(~(v >> 8) | (~v << 8));
+   return (uint16_t)(((~v >> 8) & 0xFF) | (~v << 8));
 }
 
 static void cd_sbi_free(cd_sbi_t *sbi)
@@ -717,67 +724,130 @@ bool cd_image_read_raw_sector(cd_image_t *image, void *buffer, cd_subchannel_q_t
    return true;
 }
 
-uint32_t cd_image_read(cd_image_t *image, enum cd_read_mode read_mode, uint32_t sector_count, void *buffer)
+const uint8_t *cd_image_lend_data(cd_image_t *image, uint8_t *raw_sector)
 {
+   const uint8_t    *sector = NULL;
+   const cd_index_t *index;
+
+   if (image->position_in_index == image->current_index->length && !cd_image_seek(image, image->position_on_disc))
+      return NULL;
+   index = image->current_index;
+
+   if (image->vt->lend_sector && index->file_sector_size >= CD_RAW_SECTOR_SIZE)
+      sector = image->vt->lend_sector(image, index, image->position_in_index);
+   if (sector)
+   {
+      image->position_on_disc++;
+      image->position_in_index++;
+   }
+   else
+   {
+      if (!cd_image_read_raw_sector(image, raw_sector, NULL))
+         return NULL;
+      sector = raw_sector;
+   }
+   return sector + CD_SECTOR_SYNC_SIZE + 12;
+}
+
+uint32_t cd_image_read_data(cd_image_t *image, uint32_t sector_count, void *buffer)
+{
+   uint8_t  raw_sector[CD_RAW_SECTOR_SIZE];
    uint8_t *buffer_ptr   = (uint8_t*)buffer;
    uint32_t sectors_read = 0;
 
-   for (; sectors_read < sector_count; sectors_read++)
+   for (; sectors_read < sector_count; sectors_read++, buffer_ptr += CD_DATA_SECTOR_SIZE)
    {
-      /* Raw sectors are read where they are wanted; the rest are cut out of one. */
-      if (read_mode == CD_READ_RAW_SECTOR)
-      {
-         if (!cd_image_read_raw_sector(image, buffer_ptr, NULL))
-            break;
-         buffer_ptr += CD_RAW_SECTOR_SIZE;
-      }
-      else
-      {
-         uint8_t raw_sector[CD_RAW_SECTOR_SIZE];
-         if (!cd_image_read_raw_sector(image, raw_sector, NULL))
-            break;
-         if (read_mode == CD_READ_DATA_ONLY)
-         {
-            memcpy(buffer_ptr, raw_sector + 24, CD_DATA_SECTOR_SIZE);
-            buffer_ptr += CD_DATA_SECTOR_SIZE;
-         }
-         else
-         {
-            memcpy(buffer_ptr, raw_sector + CD_SECTOR_SYNC_SIZE, CD_RAW_SECTOR_SIZE - CD_SECTOR_SYNC_SIZE);
-            buffer_ptr += CD_RAW_SECTOR_SIZE - CD_SECTOR_SYNC_SIZE;
-         }
-      }
+      const uint8_t *data = cd_image_lend_data(image, raw_sector);
+      if (!data)
+         break;
+      memcpy(buffer_ptr, data, CD_DATA_SECTOR_SIZE);
    }
-
    return sectors_read;
 }
 
-static bool cd_image_libcrypt_read(void *userdata, uint32_t sector, uint8_t *data)
+typedef struct libcrypt_reader
 {
-   cd_image_t *image = (cd_image_t*)userdata;
-   return cd_image_seek_track(image, 1, sector) && cd_image_read(image, CD_READ_DATA_ONLY, 1, data) == 1;
+   cd_image_t *image;
+   uint8_t     raw_sector[CD_RAW_SECTOR_SIZE];
+} libcrypt_reader_t;
+
+static const uint8_t *cd_image_libcrypt_lend(void *userdata, uint32_t sector)
+{
+   libcrypt_reader_t *reader = (libcrypt_reader_t*)userdata;
+   return cd_image_seek_track(reader->image, 1, sector) ? cd_image_lend_data(reader->image, reader->raw_sector) : NULL;
+}
+
+void cd_image_deinterleave_q(const uint8_t *subchannel, uint8_t *q)
+{
+   unsigned i;
+
+   memset(q, 0, CD_SUBCHANNEL_BYTES_PER_FRAME);
+   for (i = 0; i < CD_SUBCHANNEL_BYTES_PER_FRAME * 8; i++)
+      q[i >> 3] |= (uint8_t)(((subchannel[i] >> 6) & 1) << (7 - (i & 7)));
+}
+
+/* A protected disc has this many marks at least: one for each bit that is set in its key. */
+#define LIBCRYPT_MIN_MARKS 8
+
+/* The sectors LibCrypt uses whose Q the image has recorded with a wrong CRC. None if that is so for
+ * more of them than a key has: such an image has room for a sub-channel, but nothing in it. */
+static unsigned cd_image_recorded_marks(cd_image_t *image, uint32_t end, uint32_t *sectors)
+{
+   static const libcrypt_disc_t all = {NULL, 0xFFFF, 0};
+   unsigned                     total, i;
+   unsigned                     count = 0;
+
+   if (!image->vt->read_recorded_q)
+      return 0;
+
+   total = libcrypt_sectors(&all, end, sectors);
+   for (i = 0; i < total; i++)
+   {
+      cd_subchannel_q_t q;
+
+      if (!cd_image_seek(image, sectors[i])
+            || !image->vt->read_recorded_q(image, q.data, image->current_index, image->position_in_index))
+         return 0;
+      if (!CD_SUBCHANNEL_Q_IS_CRC_VALID(&q))
+         sectors[count++] = sectors[i];
+   }
+   return (count >= LIBCRYPT_MIN_MARKS && count <= total / 2) ? count : 0;
 }
 
 /* Marks the sectors that hold the key of a LibCrypt disc, as an SBI file for it would. */
 static void cd_image_apply_libcrypt(cd_image_t *image)
 {
-   libcrypt_disc_t   disc;
-   uint32_t          sectors[LIBCRYPT_MAX_SECTORS];
-   unsigned          count, i;
-   const cd_track_t *track = image->tracks;
+   libcrypt_disc_t disc;
+   uint32_t        sectors[LIBCRYPT_MAX_SECTORS];
+   uint32_t        end;
+   unsigned        count, i;
 
-   if (image->num_tracks == 0 || !libcrypt_identify(cd_image_libcrypt_read, image, &disc))
+   if (image->num_tracks == 0)
       return;
-   if (disc.key == 0)
+   end   = image->tracks[0].start_lba + image->tracks[0].length;
+   count = cd_image_recorded_marks(image, end, sectors);
+   if (count > 0)
+      Log_Write(s_channel, s_channel, LOGLEVEL_INFO, "The image has the marks of LibCrypt in its sub-channel");
+   else
    {
-      Log_Writef(s_channel, s_channel, LOGLEVEL_WARNING,
-            "%s is protected with LibCrypt and its key is not known, it needs an SBI file", disc.serial);
-      return;
+      libcrypt_reader_t reader;
+
+      reader.image = image;
+      if (!libcrypt_identify(cd_image_libcrypt_lend, &reader, &disc))
+         return;
+      if (disc.key == 0)
+      {
+         Log_Writef(s_channel, s_channel, LOGLEVEL_WARNING,
+               "%s is protected with LibCrypt and its key is not known, it needs an SBI file", disc.serial);
+         return;
+      }
+      count = libcrypt_sectors(&disc, end, sectors);
+      Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "%s is protected with LibCrypt, key %04X", disc.serial,
+            disc.key);
    }
 
-   count             = libcrypt_sectors(&disc, track->start_lba + track->length, sectors);
-   image->sbi.lbas   = (cd_lba_t*)malloc(LIBCRYPT_MAX_SECTORS * sizeof(cd_lba_t));
-   image->sbi.subqs  = (cd_subchannel_q_t*)malloc(LIBCRYPT_MAX_SECTORS * sizeof(cd_subchannel_q_t));
+   image->sbi.lbas  = (cd_lba_t*)malloc(LIBCRYPT_MAX_SECTORS * sizeof(cd_lba_t));
+   image->sbi.subqs = (cd_subchannel_q_t*)malloc(LIBCRYPT_MAX_SECTORS * sizeof(cd_subchannel_q_t));
    if (!image->sbi.lbas || !image->sbi.subqs)
    {
       cd_sbi_free(&image->sbi);
@@ -791,10 +861,9 @@ static void cd_image_apply_libcrypt(cd_image_t *image)
       if (!cd_image_seek(image, sectors[i]))
          continue;
       cd_image_generate_subchannel_q(image, subq, image->current_index, image->position_in_index);
-      subq->crc                          = (uint16_t)(subq->crc ^ 0xFFFF);
+      subq->crc                           = (uint16_t)(subq->crc ^ 0xFFFF);
       image->sbi.lbas[image->sbi.count++] = sectors[i];
    }
-   Log_Writef(s_channel, s_channel, LOGLEVEL_INFO, "%s is protected with LibCrypt, key %04X", disc.serial, disc.key);
 }
 
 void cd_image_load_subchannel(cd_image_t *image, const char *image_path)
@@ -897,8 +966,14 @@ static bool cd_image_bin_read_sector(cd_image_t *image, void *buffer, const cd_i
          index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size), buffer, index->file_sector_size);
 }
 
+static const uint8_t *cd_image_bin_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   return cd_image_file_lend(&((cd_image_bin_t*)image)->file,
+         index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size), CD_RAW_SECTOR_SIZE);
+}
+
 static const cd_image_vtable_t s_bin_vtable = {
-   cd_image_bin_destroy, cd_image_bin_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_bin_destroy, cd_image_bin_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, NULL, cd_image_bin_lend_sector
 };
 
 static cd_image_t *cd_image_open_bin(const char *filename, uint8_t open_flags, char *error)
@@ -1418,8 +1493,14 @@ static bool cd_image_cue_read_sector(cd_image_t *image, void *buffer, const cd_i
          index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size), buffer, index->file_sector_size);
 }
 
+static const uint8_t *cd_image_cue_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   return cd_image_file_lend(&((cd_image_cue_t*)image)->files[index->file_index],
+         index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size), CD_RAW_SECTOR_SIZE);
+}
+
 static const cd_image_vtable_t s_cue_vtable = {
-   cd_image_cue_destroy, cd_image_cue_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_cue_destroy, cd_image_cue_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, NULL, cd_image_cue_lend_sector
 };
 
 static bool cd_image_cue_build(cd_image_cue_t *cue, cue_sheet_t *sheet, const char *filename, char *error)
@@ -1662,6 +1743,12 @@ static bool cd_image_m3u_read_sector(cd_image_t *image, void *buffer, const cd_i
    return current->vt->read_sector_from_index(current, buffer, index, lba_in_index);
 }
 
+static const uint8_t *cd_image_m3u_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   cd_image_t *current = ((cd_image_m3u_t*)image)->current_image;
+   return current->vt->lend_sector ? current->vt->lend_sector(current, index, lba_in_index) : NULL;
+}
+
 static bool cd_image_m3u_read_subchannel_q(cd_image_t *image, cd_subchannel_q_t *subq, const cd_index_t *index,
       cd_lba_t lba_in_index)
 {
@@ -1733,7 +1820,8 @@ static size_t cd_image_m3u_get_sub_image_metadata(const cd_image_t *image, uint3
 static const cd_image_vtable_t s_m3u_vtable = {
    cd_image_m3u_destroy, cd_image_m3u_read_sector, cd_image_m3u_read_subchannel_q,
    NULL, cd_image_m3u_get_sub_image_count,
-   cd_image_m3u_get_current_sub_image, cd_image_m3u_switch_sub_image, cd_image_m3u_get_sub_image_metadata
+   cd_image_m3u_get_current_sub_image, cd_image_m3u_switch_sub_image, cd_image_m3u_get_sub_image_metadata,
+   NULL, cd_image_m3u_lend_sector
 };
 
 static cd_image_t *cd_image_open_m3u(const char *filename, uint8_t open_flags, char *error)
@@ -1829,14 +1917,28 @@ static uint32_t cd_read_le32(const uint8_t *p)
 
 static bool cd_image_mds_read_sector(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index)
 {
-   /* A sector may be followed by its sub-channel data, which is not wanted. */
+   /* A sector may be followed by its sub-channel data, which is not wanted here. */
    return cd_image_file_read(&((cd_image_bin_t*)image)->file,
          index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size), buffer, CD_RAW_SECTOR_SIZE);
 }
 
+static bool cd_image_mds_read_recorded_q(cd_image_t *image, uint8_t *q, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   uint8_t subchannel[96];
+
+   if (index->file_sector_size != CD_RAW_SECTOR_SIZE + sizeof(subchannel)
+         || !cd_image_file_read(&((cd_image_bin_t*)image)->file,
+            index->file_offset + ((uint64_t)lba_in_index * index->file_sector_size) + CD_RAW_SECTOR_SIZE, subchannel,
+            sizeof(subchannel)))
+      return false;
+   cd_image_deinterleave_q(subchannel, q);
+   return true;
+}
+
 /* The same single file of sectors as a raw image. */
 static const cd_image_vtable_t s_mds_vtable = {
-   cd_image_bin_destroy, cd_image_mds_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_bin_destroy, cd_image_mds_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, cd_image_mds_read_recorded_q,
+   cd_image_bin_lend_sector
 };
 
 static bool cd_image_mds_parse(cd_image_t *image, const uint8_t *mds, size_t mds_size, const char *filename,
@@ -2029,8 +2131,17 @@ static bool cd_image_memory_read_sector(cd_image_t *image, void *buffer, const c
    return true;
 }
 
+static const uint8_t *cd_image_memory_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   const cd_image_memory_t *mem           = (const cd_image_memory_t*)image;
+   const uint64_t           sector_number = index->file_offset + lba_in_index;
+
+   return (sector_number < mem->memory_sectors) ? &mem->memory[(size_t)sector_number * CD_RAW_SECTOR_SIZE] : NULL;
+}
+
 static const cd_image_vtable_t s_memory_vtable = {
-   cd_image_memory_destroy, cd_image_memory_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_memory_destroy, cd_image_memory_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+   cd_image_memory_lend_sector
 };
 
 /* data_transfer source: whole decoded sectors up to the pacing hint, rounded up to one. Returns the
@@ -2091,9 +2202,12 @@ cd_image_t *cd_image_create_memory_image(cd_image_t *image, cd_image_progress_t 
    size_t             detached_len = 0;
    uint32_t           current_offset = 0;
    uint32_t           i;
+   const cd_image_t  *holder       = image;
 
    if (!mem)
       return NULL;
+   if (image->vt == &s_m3u_vtable)
+      holder = ((const cd_image_m3u_t*)image)->current_image;
 
    /* Blank pregaps take no room. */
    for (i = 0; i < image->num_indices; i++)
@@ -2167,7 +2281,19 @@ cd_image_t *cd_image_create_memory_image(cd_image_t *image, cd_image_progress_t 
    mem->base.lba_count = image->lba_count;
    if (!cd_image_set_filename(&mem->base, image->filename ? image->filename : ""))
       goto fail;
-   cd_image_load_subchannel(&mem->base, mem->base.filename);
+   /* What the source found next to it or in it, so that the copy reads the same. */
+   if (holder->sbi.count > 0)
+   {
+      const cd_sbi_t *sbi = &holder->sbi;
+
+      mem->base.sbi.lbas  = (cd_lba_t*)malloc(sbi->count * sizeof(cd_lba_t));
+      mem->base.sbi.subqs = (cd_subchannel_q_t*)malloc(sbi->count * sizeof(cd_subchannel_q_t));
+      if (!mem->base.sbi.lbas || !mem->base.sbi.subqs)
+         goto fail;
+      memcpy(mem->base.sbi.lbas, sbi->lbas, sbi->count * sizeof(cd_lba_t));
+      memcpy(mem->base.sbi.subqs, sbi->subqs, sbi->count * sizeof(cd_subchannel_q_t));
+      mem->base.sbi.count = sbi->count;
+   }
 
    if (cd_image_seek_to_start(&mem->base))
       return &mem->base;

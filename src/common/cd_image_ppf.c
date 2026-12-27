@@ -296,6 +296,17 @@ static bool cd_image_ppf_read_sector(cd_image_t *image, void *buffer, const cd_i
    return true;
 }
 
+static const uint8_t *cd_image_ppf_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   const cd_image_ppf_t *ppf    = (const cd_image_ppf_t*)image;
+   const uint32_t        sector = index->start_lba_on_disc + lba_in_index;
+   const uint32_t        pos    = ppf_lower_bound(ppf, sector);
+
+   if (pos < ppf->num_sectors && ppf->sectors[pos] == sector)
+      return &ppf->data[(size_t)ppf->slots[pos] * CD_RAW_SECTOR_SIZE];
+   return ppf->parent->vt->lend_sector ? ppf->parent->vt->lend_sector(ppf->parent, index, lba_in_index) : NULL;
+}
+
 static bool cd_image_ppf_read_subchannel_q(cd_image_t *image, cd_subchannel_q_t *subq, const cd_index_t *index,
       cd_lba_t lba_in_index)
 {
@@ -321,7 +332,8 @@ static size_t cd_image_ppf_get_sub_image_metadata(const cd_image_t *image, uint3
 
 static const cd_image_vtable_t s_ppf_vtable = {
    cd_image_ppf_destroy, cd_image_ppf_read_sector, cd_image_ppf_read_subchannel_q,
-   cd_image_ppf_get_metadata, NULL, NULL, NULL, cd_image_ppf_get_sub_image_metadata
+   cd_image_ppf_get_metadata, NULL, NULL, NULL, cd_image_ppf_get_sub_image_metadata,
+   NULL, cd_image_ppf_lend_sector
 };
 
 cd_image_t *cd_image_overlay_ppf_patch(const char *filename, cd_image_t *parent)

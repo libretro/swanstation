@@ -17,6 +17,16 @@
 
 #define CHD_NO_HUNK             0xFFFFFFFFu
 
+/* What the 96 bytes after a sector of the first track are. */
+enum chd_subchannel
+{
+   CHD_SUBCHANNEL_NONE = 0,
+   /* As they come off the disc, a bit of each channel in a byte. */
+   CHD_SUBCHANNEL_RAW,
+   /* 12 bytes of each channel, one after another. */
+   CHD_SUBCHANNEL_COOKED
+};
+
 typedef struct cd_image_chd
 {
    cd_image_t     base;
@@ -32,6 +42,7 @@ typedef struct cd_image_chd
    uint32_t       hunk_size;
    uint32_t       sectors_per_hunk;
    uint32_t       current_hunk_index;
+   enum chd_subchannel subchannel;
 } cd_image_chd_t;
 
 /* One track's metadata: "TRACK:%d TYPE:%s SUBTYPE:%s FRAMES:%d", and for the second form
@@ -43,6 +54,7 @@ typedef struct chd_track_metadata
    int  pregap_frames;
    int  postgap_frames;
    char type[32];
+   char subtype[32];
    char pgtype[32];
 } chd_track_metadata_t;
 
@@ -121,7 +133,7 @@ static bool chd_parse_track_metadata(const char *str, bool second_form, chd_trac
 
    p = chd_parse_int(chd_match(p, "TRACK:"), &meta->track_num);
    p = chd_parse_word(chd_match(p, "TYPE:"), meta->type, sizeof(meta->type));
-   p = chd_parse_word(chd_match(p, "SUBTYPE:"), NULL, 0);
+   p = chd_parse_word(chd_match(p, "SUBTYPE:"), meta->subtype, sizeof(meta->subtype));
    p = chd_parse_int(chd_match(p, "FRAMES:"), &meta->frames);
    if (second_form)
    {
@@ -231,12 +243,11 @@ static void chd_copy_and_swap(uint8_t *dst, const uint8_t *src, uint32_t data_si
 #endif
 }
 
-static bool cd_image_chd_read_sector(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index)
+/* A sector and what follows it, where the decoder has them; NULL when they cannot be read. */
+static const uint8_t *cd_image_chd_frame(cd_image_chd_t *chd, const cd_index_t *index, cd_lba_t lba_in_index)
 {
-   cd_image_chd_t *chd         = (cd_image_chd_t*)image;
-   const uint32_t  disc_frame  = (cd_lba_t)index->file_offset + lba_in_index;
-   const uint32_t  hunk_index  = disc_frame / chd->sectors_per_hunk;
-   const uint32_t  hunk_offset = (disc_frame % chd->sectors_per_hunk) * CHD_CD_SECTOR_DATA_SIZE;
+   const uint32_t disc_frame = (cd_lba_t)index->file_offset + lba_in_index;
+   const uint32_t hunk_index = disc_frame / chd->sectors_per_hunk;
 
    if (chd->current_hunk_index != hunk_index)
    {
@@ -246,20 +257,56 @@ static bool cd_image_chd_read_sector(cd_image_t *image, void *buffer, const cd_i
       {
          Log_Writef(s_channel, s_channel, LOGLEVEL_ERROR, "Failed to read CHD hunk %u", hunk_index);
          chd->current_hunk_index = CHD_NO_HUNK;
-         return false;
+         return NULL;
       }
       chd->current_hunk_index = hunk_index;
    }
+   return chd->hunk + (disc_frame % chd->sectors_per_hunk) * CHD_CD_SECTOR_DATA_SIZE;
+}
 
+static bool cd_image_chd_read_sector(cd_image_t *image, void *buffer, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   const uint8_t *frame = cd_image_chd_frame((cd_image_chd_t*)image, index, lba_in_index);
+
+   if (!frame)
+      return false;
    if (index->mode == CD_TRACK_AUDIO)
-      chd_copy_and_swap((uint8_t*)buffer, chd->hunk + hunk_offset, CD_RAW_SECTOR_SIZE);
+      chd_copy_and_swap((uint8_t*)buffer, frame, CD_RAW_SECTOR_SIZE);
    else
-      memcpy(buffer, chd->hunk + hunk_offset, CD_RAW_SECTOR_SIZE);
+      memcpy(buffer, frame, CD_RAW_SECTOR_SIZE);
+   return true;
+}
+
+/* Audio has its samples swapped on the way out, other than on a big-endian host. */
+static const uint8_t *cd_image_chd_lend_sector(cd_image_t *image, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+#if !defined(MSB_FIRST)
+   if (index->mode == CD_TRACK_AUDIO)
+      return NULL;
+#endif
+   return cd_image_chd_frame((cd_image_chd_t*)image, index, lba_in_index);
+}
+
+static bool cd_image_chd_read_recorded_q(cd_image_t *image, uint8_t *q, const cd_index_t *index, cd_lba_t lba_in_index)
+{
+   cd_image_chd_t *chd   = (cd_image_chd_t*)image;
+   const uint8_t  *frame = NULL;
+
+   if (chd->subchannel != CHD_SUBCHANNEL_NONE && index->file_sector_size > 0)
+      frame = cd_image_chd_frame(chd, index, lba_in_index);
+   if (!frame)
+      return false;
+
+   if (chd->subchannel == CHD_SUBCHANNEL_RAW)
+      cd_image_deinterleave_q(frame + CD_RAW_SECTOR_SIZE, q);
+   else
+      memcpy(q, frame + CD_RAW_SECTOR_SIZE + CD_SUBCHANNEL_BYTES_PER_FRAME, CD_SUBCHANNEL_BYTES_PER_FRAME);
    return true;
 }
 
 static const cd_image_vtable_t s_chd_vtable = {
-   cd_image_chd_destroy, cd_image_chd_read_sector, NULL, NULL, NULL, NULL, NULL, NULL
+   cd_image_chd_destroy, cd_image_chd_read_sector, NULL, NULL, NULL, NULL, NULL, NULL, cd_image_chd_read_recorded_q,
+   cd_image_chd_lend_sector
 };
 
 static bool cd_image_chd_open(cd_image_chd_t *chd, const char *filename, char *error)
@@ -381,6 +428,10 @@ static bool cd_image_chd_open(cd_image_chd_t *chd, const char *filename, char *e
          cd_image_error(error, s_channel, "Invalid track mode: '%s'", meta.type);
          return false;
       }
+      if (num_tracks == 0 && strcmp(meta.subtype, "RW_RAW") == 0)
+         chd->subchannel = CHD_SUBCHANNEL_RAW;
+      else if (num_tracks == 0 && strcmp(meta.subtype, "RW") == 0)
+         chd->subchannel = CHD_SUBCHANNEL_COOKED;
       mode    = s_track_modes[i].mode;
       control = (mode != CD_TRACK_AUDIO) ? CD_Q_CONTROL_DATA : 0;
 

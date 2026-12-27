@@ -1,5 +1,5 @@
 /* cd_formats dir: opens the disc that make_cd_formats.py wrote into dir in each
- * of its formats and checks every sector, the table of contents, the ISO 9660
+ * of its formats but CHD, which has a suite of its own, and checks every sector, the table of contents, the ISO 9660
  * files and the sub-channel against the raw image. */
 
 #include <stdarg.h>
@@ -17,15 +17,6 @@ static const char *s_dir;
 static unsigned    s_checks;
 static unsigned    s_failures;
 static unsigned    s_progress_calls;
-
-/* CHD has a suite of its own, and its decoders are not linked here. */
-cd_image_t *cd_image_open_chd(const char *filename, uint8_t open_flags, char *error)
-{
-   (void)filename;
-   (void)open_flags;
-   (void)error;
-   return NULL;
-}
 
 static void check(int ok, const char *format, ...)
 {
@@ -106,6 +97,18 @@ static void check_sectors(const char *what, cd_image_t *image, cd_lba_t first_lb
          bad++;
    }
    check(bad == 0, "%s: %u of %u sectors differ reading backwards", what, bad, count);
+
+   /* Lent, forwards; the buffer is for when a format has nothing to lend. */
+   bad = 0;
+   check(cd_image_seek(image, first_lba), "%s: seek to %u", what, first_lba);
+   for (i = 0; i < count; i++)
+   {
+      const uint8_t *data = cd_image_lend_data(image, sector);
+      if (!data || image->position_on_disc != first_lba + i + 1
+            || memcmp(data, expected + (size_t)i * CD_RAW_SECTOR_SIZE + 24, CD_DATA_SECTOR_SIZE))
+         bad++;
+   }
+   check(bad == 0, "%s: %u of %u sectors differ when lent", what, bad, count);
 }
 
 static void check_two_track_toc(const char *what, const cd_image_t *image, uint32_t data, uint32_t pregap,
@@ -163,6 +166,9 @@ static void check_libcrypt(void)
       14105, 14110, 14231, 14236, 14579, 14584, 14649, 14654, 14899, 14904, 15130, 15135, 15628, 15633, 16167, 16172,
       42045, 42050, 42166, 42171, 42580, 42585, 42671, 42676, 42813, 42818, 43177, 43182, 43634, 43639, 44312, 44317, 0
    };
+   static const char *const recorded[] = {"raw.chd", "cooked.chd", "sub.mds", "blank.chd", "blank.mds"};
+   unsigned    i;
+   cd_subchannel_q_t q;
    cd_lba_t    short_marks[17];
    cd_lba_t    file_marks[2];
    cd_image_t *image = cd_image_open(path_of("libcrypt.bin"), 0, NULL);
@@ -189,6 +195,28 @@ static void check_libcrypt(void)
    image = cd_image_open(path_of("dated.bin"), 0, NULL);
    check_marks("libcrypt, dated", image, dated_marks);
    cd_image_destroy(image);
+
+   /* The copy in memory of a playlist has what is next to the entry. */
+   image  = cd_image_open(path_of("marked.m3u"), 0, NULL);
+   memory = image ? cd_image_create_memory_image(image, NULL, NULL) : NULL;
+   check_marks("libcrypt with an SBI file, in memory", memory, file_marks);
+   cd_image_destroy(memory);
+   cd_image_destroy(image);
+
+   /* A Q as a disc has it, its CRC with it. */
+   memcpy(q.data, "\x41\x01\x01\x03\x06\x05\x00\x03\x08\x05\xb8\x38", sizeof(q.data));
+   check(CD_SUBCHANNEL_Q_IS_CRC_VALID(&q), "the CRC of a Q is %04X", cd_subchannel_q_compute_crc(q.data));
+
+   /* The marks a sub-channel has are taken without a known key; one with nothing in it has none. */
+   for (i = 0; i < sizeof(recorded) / sizeof(recorded[0]); i++)
+   {
+      image = cd_image_open(path_of(recorded[i]), 0, NULL);
+      check_marks(recorded[i], image, marks);
+      memory = image ? cd_image_create_memory_image(image, NULL, NULL) : NULL;
+      check_marks("its copy in memory", memory, marks);
+      cd_image_destroy(memory);
+      cd_image_destroy(image);
+   }
 
    image = cd_image_open(path_of("unprotected.bin"), 0, NULL);
    check_marks("no libcrypt", image, &file_marks[1]);
@@ -266,7 +294,7 @@ int main(int argc, char **argv)
          && !memcmp(file, exe, exe_size), "iso: executable, by a lower case name");
    free(file);
    check(!iso_reader_read_file(&iso, "MISSING.BIN", &file, &file_size) && !file, "iso: a file that is not there");
-   check(cd_image_seek_track(image, 1, 4) && cd_image_read(image, CD_READ_DATA_ONLY, 1, sector) == 1
+   check(cd_image_seek_track(image, 1, 4) && cd_image_read_data(image, 1, sector) == 1
          && !memcmp(sector, disc + 4 * CD_RAW_SECTOR_SIZE + 24, CD_DATA_SECTOR_SIZE), "cue: data-only read");
 
    /* A copy in RAM. */
