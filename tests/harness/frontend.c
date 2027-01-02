@@ -253,8 +253,6 @@ static bool env_cb(unsigned cmd, void* data)
         v->value = opt_cpu;
       else if (!strcmp(v->key, "swanstation_CPU_Overclock"))
         v->value = getenv("FE_OVERCLOCK");
-      else if (!strcmp(v->key, "swanstation_Hacks_OldMDECRoutines"))
-        v->value = getenv("FE_OLDMDEC");
       else if (getenv("FE_OPTIONS"))
         v->value = extra_option(v->key);
       return v->value != NULL;

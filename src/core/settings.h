@@ -78,7 +78,6 @@ typedef struct settings
    bool enable_8mb_ram;
    bool bios_patch_fast_boot;
    bool audio_fast_hook;
-   bool use_old_mdec_routines;
 
    bool cpu_overclock_enable;
    bool cpu_overclock_active;

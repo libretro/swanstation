@@ -2048,20 +2048,6 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {NULL, NULL},
    },
    "false"},
-  {"swanstation_Hacks_OldMDECRoutines",
-   "Use Old MDEC Routines",
-   NULL,
-   "Use old routines for MDEC content. The newer routines may look better with some games, worse with others. "
-   "As VRAM write texture replacements require either the old or new routines to function, it's adviced to toggle "
-   "this setting to the routines required.",
-   NULL,
-   "advanced",
-   {
-     {"true", "Enabled"},
-     {"false", "Disabled"},
-     {NULL, NULL},
-   },
-   "true"},
   {"swanstation_Audio_FastHook",
    "Use Per-Frame Audio Batching (Restart)",
    NULL,

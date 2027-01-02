@@ -5,7 +5,6 @@
 #include "common/fifo.h"
 #include "cpu_core.h"
 #include "dma.h"
-#include "settings.h"
 #include "timing_event.h"
 
 #define DATA_IN_FIFO_SIZE  1024
@@ -43,7 +42,7 @@
 #define COMMAND_WORD_PARAMETER_WORD_COUNT(bits) ((bits) & 0xFFFFu)
 
 #define SIGN_EXTEND_10(value) ((int32_t)((uint32_t)(value) << 22) >> 22)
-#define SIGN_EXTEND_9(value)  ((int32_t)((uint32_t)(value) << 23) >> 23)
+#define SIGN_EXTEND_17(value) ((int32_t)((uint32_t)(value) << 15) >> 15)
 #define CLAMP(value, low, high) (((value) < (low)) ? (low) : (((value) > (high)) ? (high) : (value)))
 
 typedef union mdec_status
@@ -85,6 +84,8 @@ static timing_event_t s_block_copy_out_event;
 static FIFO_DECLARE(uint16_t, DATA_IN_FIFO_SIZE / sizeof(uint16_t)) s_data_in_fifo;
 static FIFO_DECLARE(uint32_t, DATA_OUT_FIFO_SIZE / sizeof(uint32_t)) s_data_out_fifo;
 
+/* Each colour in 8 bits, unsigned. In bits 24 to 26, for 15 bits, whether red,
+ * green and blue were half a level less before they were rounded to that. */
 static uint32_t s_block_rgb[256];
 static mdec_status_t s_status;
 static uint32_t s_remaining_halfwords;
@@ -148,149 +149,24 @@ static void soft_reset(void)
    update_status();
 }
 
-static bool decode_rle_old(int16_t *blk, const uint8_t *qt)
+/* A coefficient from the 10 bits there are of it and what it is multiplied
+ * by, 0 for nothing at all: in 12 bits, and 3 more of precision, which are 0.
+ * One that comes out even is the odd one next to it, towards 0. */
+static INLINE int16_t scale_coefficient(uint16_t n, int32_t scale)
 {
-   static const uint8_t zagzig[64] = {
-      0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,
-      12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
-      35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
-      58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
+   const int32_t val = SIGN_EXTEND_10(n);
+   int32_t coeff     = val * 4;
 
-   if (s_current_coefficient == 64)
+   if (scale != 0)
    {
-      uint16_t n;
-      int32_t val;
-
-      memset(blk, 0, 64 * sizeof(int16_t));
-
-      /* Padding comes first. */
-      for (;;)
-      {
-         if (FIFO_IS_EMPTY(s_data_in_fifo) || s_remaining_halfwords == 0)
-            return false;
-
-         n = FIFO_POP(s_data_in_fifo);
-         s_remaining_halfwords--;
-
-         if (n != 0xFE00)
-            break;
-      }
-
-      s_current_coefficient = 0;
-      s_current_q_scale     = (n >> 10) & 0x3F;
-
-      if (s_current_q_scale == 0)
-         val = SIGN_EXTEND_10(n & 0x3FF) * 2;
-      else
-         val = SIGN_EXTEND_10(n & 0x3FF) * (int32_t)qt[0];
-
-      val = CLAMP(val, -0x400, 0x3FF);
-      if (s_current_q_scale > 0)
-         blk[zagzig[0]] = (int16_t)val;
-      else
-         blk[0] = (int16_t)val;
+      coeff = (val * scale) >> 2;
+      if (!(coeff & 1))
+         coeff -= (val > 0) - (val < 0);
    }
-
-   while (!FIFO_IS_EMPTY(s_data_in_fifo) && s_remaining_halfwords > 0)
-   {
-      const uint16_t n = FIFO_POP(s_data_in_fifo);
-      s_remaining_halfwords--;
-
-      s_current_coefficient += ((n >> 10) & 0x3F) + 1;
-      if (s_current_coefficient < 64)
-      {
-         int32_t val;
-
-         if (s_current_q_scale == 0)
-            val = SIGN_EXTEND_10(n & 0x3FF) * 2;
-         else
-            val = (SIGN_EXTEND_10(n & 0x3FF) * (int32_t)qt[s_current_coefficient] * (int32_t)s_current_q_scale + 4)
-                  / 8;
-
-         val = CLAMP(val, -0x400, 0x3FF);
-         if (s_current_q_scale > 0)
-            blk[zagzig[s_current_coefficient]] = (int16_t)val;
-         else
-            blk[s_current_coefficient] = (int16_t)val;
-      }
-
-      if (s_current_coefficient >= 63)
-      {
-         s_current_coefficient = 64;
-         return true;
-      }
-   }
-
-   return false;
+   return (int16_t)(CLAMP(coeff, -0x800, 0x7FF) * 8);
 }
 
-static void idct_old(int16_t *blk)
-{
-   int64_t temp_buffer[64];
-   uint32_t x, y, u;
-
-   for (x = 0; x < 8; x++)
-   {
-      for (y = 0; y < 8; y++)
-      {
-         int64_t sum = 0;
-         for (u = 0; u < 8; u++)
-            sum += (int32_t)blk[u * 8 + x] * (int32_t)s_scale_table[u * 8 + y];
-         temp_buffer[x + y * 8] = sum;
-      }
-   }
-   for (x = 0; x < 8; x++)
-   {
-      for (y = 0; y < 8; y++)
-      {
-         int64_t sum = 0;
-         int32_t val;
-         for (u = 0; u < 8; u++)
-            sum += temp_buffer[u + y * 8] * (int32_t)s_scale_table[u * 8 + x];
-
-         val            = SIGN_EXTEND_9((sum >> 32) + ((sum >> 31) & 1));
-         blk[x + y * 8] = (int16_t)CLAMP(val, -128, 127);
-      }
-   }
-}
-
-/* The console's decoder is fixed-point hardware, so this is too: the BT.601
- * matrix in Q14, dividing (which truncates towards zero) rather than shifting
- * (which floors, and is far off on negative chroma). */
-static void yuv_to_rgb_old(uint32_t xx, uint32_t yy, const int16_t *Crblk, const int16_t *Cbblk,
-      const int16_t *Yblk)
-{
-   const int32_t coef_cr_to_r = 22970;  /*  1.402  */
-   const int32_t coef_cb_to_b = 29032;  /*  1.772  */
-   const int32_t coef_cb_to_g = -5631;  /* -0.3437 */
-   const int32_t coef_cr_to_g = -11703; /* -0.7143 */
-   const int32_t coef_one     = 16384;
-   const int16_t addval       = s_status.data_output_signed ? 0 : 0x80;
-   uint32_t x, y;
-
-   for (y = 0; y < 8; y++)
-   {
-      for (x = 0; x < 8; x++)
-      {
-         const int32_t Cr = Crblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-         const int32_t Cb = Cbblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-
-         const int32_t Rc = (coef_cr_to_r * Cr) / coef_one;
-         const int32_t Bc = (coef_cb_to_b * Cb) / coef_one;
-         const int32_t Gc = ((coef_cb_to_g * Cb) + (coef_cr_to_g * Cr)) / coef_one;
-
-         const int32_t Y = Yblk[x + y * 8];
-         const int16_t R = (int16_t)((int16_t)CLAMP(Y + Rc, -128, 127) + addval);
-         const int16_t G = (int16_t)((int16_t)CLAMP(Y + Gc, -128, 127) + addval);
-         const int16_t B = (int16_t)((int16_t)CLAMP(Y + Bc, -128, 127) + addval);
-
-         s_block_rgb[(x + xx) + ((y + yy) * 16)] =
-            (uint32_t)(uint16_t)R | ((uint32_t)(uint16_t)G << 8) | ((uint32_t)(uint16_t)B << 16);
-      }
-   }
-}
-
-static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
+static bool decode_rle(int16_t *blk, const uint8_t *qt)
 {
    /* Row-major, so that the IDCT can be vectorized. */
    static const uint8_t zigzag[64] = {
@@ -302,7 +178,6 @@ static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
    if (s_current_coefficient == 64)
    {
       uint16_t n;
-      int32_t val, coeff;
 
       memset(blk, 0, 64 * sizeof(int16_t));
 
@@ -322,14 +197,7 @@ static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
       s_current_coefficient = 0;
       s_current_q_scale     = n >> 10;
 
-      /* The blocks hold 4 more bits of precision. val can be negative, so
-       * the shifts are done unsigned. */
-      val = SIGN_EXTEND_10(n);
-      if (s_current_q_scale == 0)
-         coeff = (int32_t)((uint32_t)val << 5);
-      else
-         coeff = (int32_t)((uint32_t)(val * qt[0]) << 4) + (val ? ((val < 0) ? 8 : -8) : 0);
-      blk[zigzag[0]] = (int16_t)CLAMP(coeff, -0x4000, 0x3FFF);
+      blk[zigzag[0]]        = scale_coefficient(n, s_current_q_scale ? qt[0] * 8 : 0);
    }
 
    while (!FIFO_IS_EMPTY(s_data_in_fifo) && s_remaining_halfwords > 0)
@@ -340,17 +208,10 @@ static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
       s_current_coefficient += (n >> 10) + 1;
       if (s_current_coefficient < 64)
       {
-         const int32_t val = SIGN_EXTEND_10(n);
-         const int32_t scq = (int32_t)(s_current_q_scale * qt[s_current_coefficient]);
-         int32_t coeff;
-
-         if (scq == 0)
-            coeff = (int32_t)((uint32_t)val << 5);
-         else
-            coeff = (int32_t)((uint32_t)((val * scq) >> 3) << 4) + (val ? ((val < 0) ? 8 : -8) : 0);
          /* Without a quantiser scale they come row by row, not in zigzag. */
          blk[s_current_q_scale == 0 ? ((s_current_coefficient & 7u) << 3) | (s_current_coefficient >> 3)
-                                    : zigzag[s_current_coefficient]] = (int16_t)CLAMP(coeff, -0x4000, 0x3FFF);
+                                    : zigzag[s_current_coefficient]] =
+            scale_coefficient(n, s_current_q_scale * qt[s_current_coefficient]);
       }
 
       if (s_current_coefficient >= 63)
@@ -363,40 +224,60 @@ static bool decode_rle_new(int16_t *blk, const uint8_t *qt)
    return false;
 }
 
-static void idct_new(int16_t *blk)
+/* As the console's circuit does it (github.com/emu-russia/psxcpu traced its
+ * multipliers): 13 bits by 12, and eight products added up in 17 bits, each
+ * without its lowest 7. Of a sum, 13 bits go to the second pass and 10 come
+ * out of that, which has 12 bits of the table; those are halved, rounded up. */
+static void idct(int16_t *blk)
 {
    int32_t temp[64];
    uint32_t x, y, z;
 
    for (x = 0; x < 8; x++)
    {
-      for (y = 0; y < 8; y++)
+      int32_t sums[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+      for (z = 0; z < 8; z++)
       {
-         int32_t sum = 0;
-         for (z = 0; z < 8; z++)
-            sum += ((int32_t)blk[x * 8 + z] * (int32_t)s_scale_table[z * 8 + y]) / 8;
-         temp[y * 8 + x] = (sum + 0x4000) >> 15;
+         const int32_t coeff = blk[x * 8 + z] >> 3;
+         if (coeff == 0)
+            continue;
+         for (y = 0; y < 8; y++)
+            sums[y] += (coeff * (s_scale_table[z * 8 + y] >> 3)) >> 7;
       }
+      for (y = 0; y < 8; y++)
+         temp[y * 8 + x] = SIGN_EXTEND_17(sums[y]) >> 4;
    }
    for (x = 0; x < 8; x++)
    {
+      int32_t sums[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+      for (z = 0; z < 8; z++)
+      {
+         const int32_t coeff = temp[x * 8 + z];
+         if (coeff == 0)
+            continue;
+         for (y = 0; y < 8; y++)
+            sums[y] += (coeff * (s_scale_table[z * 8 + y] >> 4)) >> 7;
+      }
       for (y = 0; y < 8; y++)
       {
-         int32_t sum = 0;
-         int32_t val;
-         for (z = 0; z < 8; z++)
-            sum += (temp[x * 8 + z] * (int32_t)s_scale_table[z * 8 + y]) / 8;
-         val            = SIGN_EXTEND_9((sum + 0x4000) >> 15);
-         blk[x * 8 + y] = (int16_t)CLAMP(val, -128, 127);
+         const int32_t val = ((SIGN_EXTEND_17(sums[y]) >> 7) + 1) >> 1;
+         blk[x * 8 + y]    = (int16_t)CLAMP(val, -128, 127);
       }
    }
 }
 
-/* BT.601, rounded as Mednafen does. */
-static void yuv_to_rgb_new(uint32_t xx, uint32_t yy, const int16_t *Crblk, const int16_t *Cbblk,
+/* A colour in halves, of which the console has 10 bits, as s_block_rgb has it */
+static INLINE uint32_t round_color(int32_t halves, uint32_t shift)
+{
+   const int32_t wrapped = SIGN_EXTEND_10(halves);
+   const int32_t val     = (wrapped + 1) >> 1;
+   return ((uint32_t)(CLAMP(val, -128, 127) + 0x80) << (shift * 8)) | ((uint32_t)(wrapped & 1) << (24 + shift));
+}
+
+/* BT.601, with the bits the console has of it. */
+static void yuv_to_rgb(uint32_t xx, uint32_t yy, const int16_t *Crblk, const int16_t *Cbblk,
       const int16_t *Yblk)
 {
-   const int32_t addval = s_status.data_output_signed ? 0 : 0x80;
    uint32_t x, y;
 
    for (y = 0; y < 8; y++)
@@ -407,28 +288,21 @@ static void yuv_to_rgb_new(uint32_t xx, uint32_t yy, const int16_t *Crblk, const
          const int32_t Cb = Cbblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
          const int32_t Y  = Yblk[x + y * 8];
 
-         const int32_t rv = SIGN_EXTEND_9(Y + (((359 * Cr) + 0x80) >> 8));
-         const int32_t gv = SIGN_EXTEND_9(Y + ((((-88 * Cb) & ~0x1F) + ((-183 * Cr) & ~0x07) + 0x80) >> 8));
-         const int32_t bv = SIGN_EXTEND_9(Y + (((454 * Cb) + 0x80) >> 8));
-         const int32_t r  = CLAMP(rv, -128, 127) + addval;
-         const int32_t g  = CLAMP(gv, -128, 127) + addval;
-         const int32_t b  = CLAMP(bv, -128, 127) + addval;
+         const int32_t r  = Y * 2 + ((359 * Cr) >> 7);
+         const int32_t g  = Y * 2 + ((((-88 * Cb) & ~0x1F) + ((-183 * Cr) & ~0x07)) >> 7);
+         const int32_t b  = Y * 2 + ((454 * Cb) >> 7);
 
-         s_block_rgb[(x + xx) + ((y + yy) * 16)] = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16);
+         s_block_rgb[(x + xx) + ((y + yy) * 16)] = round_color(r, 0) | round_color(g, 1) | round_color(b, 2);
       }
    }
 }
 
 static void yuv_to_mono(const int16_t *Yblk)
 {
-   const int32_t addval = s_status.data_output_signed ? 0 : 0x80;
    uint32_t i;
 
    for (i = 0; i < 64; i++)
-   {
-      const int32_t val = SIGN_EXTEND_9(Yblk[i]);
-      s_block_rgb[i]    = (uint32_t)(CLAMP(val, -128, 127) + addval);
-   }
+      s_block_rgb[i] = (uint32_t)(Yblk[i] + 0x80);
 }
 
 static bool decode_mono_macroblock(void)
@@ -436,18 +310,9 @@ static bool decode_mono_macroblock(void)
    if (!FIFO_IS_EMPTY(s_data_out_fifo))
       return false;
 
-   if (g_settings.use_old_mdec_routines)
-   {
-      if (!decode_rle_old(s_blocks[0], s_iq_y))
-         return false;
-      idct_old(s_blocks[0]);
-   }
-   else
-   {
-      if (!decode_rle_new(s_blocks[0], s_iq_y))
-         return false;
-      idct_new(s_blocks[0]);
-   }
+   if (!decode_rle(s_blocks[0], s_iq_y))
+      return false;
+   idct(s_blocks[0]);
 
    reset_decoder();
    s_state = STATE_WRITING_MACROBLOCK;
@@ -462,25 +327,14 @@ static bool decode_mono_macroblock(void)
 
 static bool decode_colored_macroblock(void)
 {
-   const bool old_routines = g_settings.use_old_mdec_routines;
-
    for (; s_current_block < NUM_BLOCKS; s_current_block++)
    {
       int16_t *blk      = s_blocks[s_current_block];
       const uint8_t *qt = (s_current_block >= 2) ? s_iq_y : s_iq_uv;
 
-      if (old_routines)
-      {
-         if (!decode_rle_old(blk, qt))
-            return false;
-         idct_old(blk);
-      }
-      else
-      {
-         if (!decode_rle_new(blk, qt))
-            return false;
-         idct_new(blk);
-      }
+      if (!decode_rle(blk, qt))
+         return false;
+      idct(blk);
    }
 
    if (!FIFO_IS_EMPTY(s_data_out_fifo))
@@ -489,20 +343,10 @@ static bool decode_colored_macroblock(void)
    reset_decoder();
    s_state = STATE_WRITING_MACROBLOCK;
 
-   if (old_routines)
-   {
-      yuv_to_rgb_old(0, 0, s_blocks[0], s_blocks[1], s_blocks[2]);
-      yuv_to_rgb_old(8, 0, s_blocks[0], s_blocks[1], s_blocks[3]);
-      yuv_to_rgb_old(0, 8, s_blocks[0], s_blocks[1], s_blocks[4]);
-      yuv_to_rgb_old(8, 8, s_blocks[0], s_blocks[1], s_blocks[5]);
-   }
-   else
-   {
-      yuv_to_rgb_new(0, 0, s_blocks[0], s_blocks[1], s_blocks[2]);
-      yuv_to_rgb_new(8, 0, s_blocks[0], s_blocks[1], s_blocks[3]);
-      yuv_to_rgb_new(0, 8, s_blocks[0], s_blocks[1], s_blocks[4]);
-      yuv_to_rgb_new(8, 8, s_blocks[0], s_blocks[1], s_blocks[5]);
-   }
+   yuv_to_rgb(0, 0, s_blocks[0], s_blocks[1], s_blocks[2]);
+   yuv_to_rgb(8, 0, s_blocks[0], s_blocks[1], s_blocks[3]);
+   yuv_to_rgb(0, 8, s_blocks[0], s_blocks[1], s_blocks[4]);
+   yuv_to_rgb(8, 8, s_blocks[0], s_blocks[1], s_blocks[5]);
 
    s_total_blocks_decoded += 4;
 
@@ -514,6 +358,8 @@ static bool decode_colored_macroblock(void)
 static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
 {
    const uint32_t *in_ptr = s_block_rgb;
+   /* Signed is the other way round in the highest bit of each value */
+   const uint32_t flip    = s_status.data_output_signed ? 0x80808080u : 0;
    uint32_t i;
 
    (void)param;
@@ -527,10 +373,13 @@ static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
       case DATA_OUTPUT_DEPTH_4BIT:
          for (i = 0; i < (64 / 8); i++, in_ptr += 8)
          {
-            const uint32_t value = (in_ptr[0] >> 4) | ((in_ptr[1] >> 4) << 4) | ((in_ptr[2] >> 4) << 8)
-                                   | ((in_ptr[3] >> 4) << 12) | ((in_ptr[4] >> 4) << 16) | ((in_ptr[5] >> 4) << 20)
-                                   | ((in_ptr[6] >> 4) << 24) | ((in_ptr[7] >> 4) << 28);
-            FIFO_PUSH(s_data_out_fifo, value);
+            uint32_t value = 0, j;
+            for (j = 0; j < 8; j++)
+            {
+               const uint32_t rounded = (in_ptr[j] + 8) >> 4;
+               value |= ((rounded < 0xF) ? rounded : 0xFu) << (j * 4);
+            }
+            FIFO_PUSH(s_data_out_fifo, value ^ (flip | (flip >> 4)));
          }
          break;
 
@@ -538,7 +387,7 @@ static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
          for (i = 0; i < (64 / 4); i++, in_ptr += 4)
          {
             const uint32_t value = in_ptr[0] | (in_ptr[1] << 8) | (in_ptr[2] << 16) | (in_ptr[3] << 24);
-            FIFO_PUSH(s_data_out_fifo, value);
+            FIFO_PUSH(s_data_out_fifo, value ^ flip);
          }
          break;
 
@@ -546,12 +395,12 @@ static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
          /* Four pixels of three bytes to every three words. */
          for (i = 0; i < 256; i += 4, in_ptr += 4)
          {
-            const uint32_t word0 = in_ptr[0] | ((in_ptr[1] & 0xFF) << 24);
-            const uint32_t word1 = (in_ptr[1] >> 8) | (in_ptr[2] << 16);
-            const uint32_t word2 = (in_ptr[2] >> 16) | (in_ptr[3] << 8);
-            FIFO_PUSH(s_data_out_fifo, word0);
-            FIFO_PUSH(s_data_out_fifo, word1);
-            FIFO_PUSH(s_data_out_fifo, word2);
+            const uint32_t word0 = (in_ptr[0] & 0xFFFFFF) | ((in_ptr[1] & 0xFF) << 24);
+            const uint32_t word1 = ((in_ptr[1] >> 8) & 0xFFFF) | (in_ptr[2] << 16);
+            const uint32_t word2 = ((in_ptr[2] >> 16) & 0xFF) | (in_ptr[3] << 8);
+            FIFO_PUSH(s_data_out_fifo, word0 ^ flip);
+            FIFO_PUSH(s_data_out_fifo, word1 ^ flip);
+            FIFO_PUSH(s_data_out_fifo, word2 ^ flip);
          }
          break;
 
@@ -559,33 +408,23 @@ static void copy_out_block(void *param, TickCount ticks, TickCount ticks_late)
       {
          /* The status flag goes to bit 15 of each pixel, where it is the
           * mask bit once the pixel is in VRAM. */
-         const uint32_t a = (uint32_t)s_status.data_output_bit15 << 15;
+         const uint32_t a      = (uint32_t)s_status.data_output_bit15 << 15;
+         const uint32_t flip15 = flip ? 0x42104210u : 0;
 
-         if (!g_settings.use_old_mdec_routines)
+/* (from what it was in halves, not rounded twice) */
+#define ROUND5(color, shift) \
+   (((((color) >> ((shift) * 8)) & 0xFFu) + 4 - (((color) >> (24 + (shift))) & 1u)) >> 3)
+#define E8TO5(color, shift) ((ROUND5(color, shift) < 0x1F) ? ROUND5(color, shift) : 0x1Fu)
+#define RGB8TO15(color) (E8TO5(color, 0) | (E8TO5(color, 1) << 5) | (E8TO5(color, 2) << 10) | a)
+         for (i = 0; i < 256; i += 2)
          {
-#define E8TO5(color) (((((color) + 4) >> 3) < 0x1F) ? (((color) + 4) >> 3) : 0x1Fu)
-#define RGB8TO15(color) \
-   (E8TO5((color) & 0xFFu) | (E8TO5(((color) >> 8) & 0xFFu) << 5) | (E8TO5(((color) >> 16) & 0xFFu) << 10) | a)
-            for (i = 0; i < 256; i += 2)
-            {
-               const uint32_t color15a = RGB8TO15(in_ptr[i]);
-               const uint32_t color15b = RGB8TO15(in_ptr[i + 1]);
-               FIFO_PUSH(s_data_out_fifo, color15a | (color15b << 16));
-            }
+            const uint32_t color15a = RGB8TO15(in_ptr[i]);
+            const uint32_t color15b = RGB8TO15(in_ptr[i + 1]);
+            FIFO_PUSH(s_data_out_fifo, (color15a | (color15b << 16)) ^ flip15);
+         }
 #undef RGB8TO15
 #undef E8TO5
-         }
-         else
-         {
-#define RGB8TO15(color) ((((color) >> 3) & 0x1Fu) | ((((color) >> 11) & 0x1Fu) << 5) | ((((color) >> 19) & 0x1Fu) << 10) | a)
-            for (i = 0; i < 256; i += 2)
-            {
-               const uint32_t color15a = RGB8TO15(in_ptr[i]);
-               const uint32_t color15b = RGB8TO15(in_ptr[i + 1]);
-               FIFO_PUSH(s_data_out_fifo, color15a | (color15b << 16));
-            }
-#undef RGB8TO15
-         }
+#undef ROUND5
       }
       break;
 

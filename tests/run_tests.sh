@@ -2,8 +2,9 @@
 # Regression tests that run the core headless with test ROMs in place of the BIOS.
 #
 # usage: tests/run_tests.sh core.so suite [args]
-#   mdec                              MDEC decode, compared with tests/mdec_decode.expected
-#                                     and, with the newer routines, tests/mdec_decode_new.expected
+#   mdec                              MDEC decode, compared with tests/mdec_decode.expected,
+#                                     and of what a console decoded (tests/mdec_console.expected: no
+#                                     value is another one)
 #   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected,
 #                                     and lines of every kind, with tests/vram_lines.expected
 #   polygon                           random triangles, quads and rectangles in every texture,
@@ -422,8 +423,7 @@ run_hardware() {
 case "$SUITE" in
   mdec)
     run_golden mdec_decode 1500 160 20 pairs=16
-    # The same streams through the newer decoding routines.
-    FE_OLDMDEC=false EXPECTED=mdec_decode_new run_golden mdec_decode 1500 160 20 pairs=16
+    run_golden mdec_console 60 160 6
     ;;
 
   dmashort)

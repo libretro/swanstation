@@ -196,7 +196,6 @@ void settings_load(void)
    s->cdrom_read_speedup      = (uint32_t)libretro_option_int("CDROM", "ReadSpeedup", 1);
    s->cdrom_seek_speedup      = (uint32_t)libretro_option_int("CDROM", "SeekSpeedup", 1);
 
-   s->use_old_mdec_routines   = libretro_option_bool("Hacks", "OldMDECRoutines", true);
 
    /* Android only makes options up when they are first looked at. */
 #ifdef __ANDROID__
